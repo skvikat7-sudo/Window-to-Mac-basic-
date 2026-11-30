@@ -26,6 +26,7 @@ public sealed class ShutdownVibeWindow : GlassWindowBase
     private SpringFloat _dodgeX = new(0f);
     private SpringFloat _orbBounce = new(0f);
     private float _pulseTime;
+    private float _pulseAccum;
     private bool _actionFired;
 
     protected override PanelMotionPreset MotionPreset => PanelMotionPreset.MacPopover;
@@ -126,7 +127,16 @@ public sealed class ShutdownVibeWindow : GlassWindowBase
             return false;
         }
 
-        return moving || Visible;
+        if (Visible && !instant)
+        {
+            _pulseAccum += dtSeconds;
+            if (_pulseAccum >= 0.032f)
+            {
+                _pulseAccum = 0f;
+                moving = true;
+            }
+        }
+        return moving;
     }
 
     protected override IReadOnlyList<GlassShapeItem> BuildGlassShapes()

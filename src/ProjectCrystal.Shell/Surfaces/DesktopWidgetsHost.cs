@@ -477,6 +477,17 @@ public sealed class DesktopWidgetsHost : IDisposable
         }
     }
 
+    public void SetMediaSnapshot(MediaSessionInfo media)
+    {
+        if (Equals(Media, media)) return;
+        Media = media;
+        if (_isOccluded) return;
+        foreach (var w in _windows)
+        {
+            if (w.WidgetId == "media") w.MarkDirty();
+        }
+    }
+
     public async Task RefreshMediaAsync()
     {
         Media = await _mediaSvc.GetCurrentAsync();

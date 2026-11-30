@@ -138,8 +138,19 @@ public sealed class MenuBarWindow : GlassWindowBase
         bool isMuted,
         int notifCount)
     {
+        string nextApp = fgWin?.ProcessName ?? "Crystal Desktop";
+        bool changed = _activeWindow?.Handle != (fgWin?.Handle ?? 0)
+            || _activeAppName != nextApp
+            || !Equals(_network, net)
+            || !Equals(_bluetooth, bt)
+            || !Equals(_battery, bat)
+            || !Equals(_media, media)
+            || MathF.Abs(_volumeScalar - volumeScalar) > 0.005f
+            || _isMuted != isMuted
+            || _notificationCount != notifCount;
+
         _activeWindow = fgWin;
-        _activeAppName = fgWin?.ProcessName ?? "Crystal Desktop";
+        _activeAppName = nextApp;
         _network = net;
         _bluetooth = bt;
         _battery = bat;
@@ -147,7 +158,8 @@ public sealed class MenuBarWindow : GlassWindowBase
         _volumeScalar = volumeScalar;
         _isMuted = isMuted;
         _notificationCount = notifCount;
-        MarkDirty();
+        if (changed && Visible)
+            MarkDirty();
     }
 
     /// <summary>

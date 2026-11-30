@@ -48,7 +48,11 @@ public sealed class GenieOverlayWindow : Form
         public required float DurationSec;
         public Action? OnComplete;
         public bool CompletionNotified;
+        public long HoldFadeStartTicks;
         public long HoldUntilTicks;
+        public int RenderedFrames;
+        public long LastRenderTicks;
+        public double MaxFrameGapMs;
 
         public void Dispose()
         {
@@ -79,6 +83,7 @@ public sealed class GenieOverlayWindow : Form
 
     public bool HasActiveAnimations => _active.Count > 0;
     public event Action<bool>? AnimationActiveChanged;
+    public event Action? VBlankTicked;
 
     protected override bool ShowWithoutActivation => true;
 
@@ -131,6 +136,7 @@ public sealed class GenieOverlayWindow : Form
         if (m.Msg == WM_GENIE_VBLANK)
         {
             Interlocked.Exchange(ref _vblankPosted, 0);
+            VBlankTicked?.Invoke();
             if (_active.Count > 0 && !IsDisposed)
                 TickAndRenderCore(fromVBlank: true, commitDComp: true);
             return;
@@ -351,17 +357,20 @@ public sealed class GenieOverlayWindow : Form
                     if (!item.CompletionNotified)
                     {
                         item.CompletionNotified = true;
-                        item.HoldUntilTicks = nowTicks + (long)(freq * 0.045);
+                        item.HoldFadeStartTicks = nowTicks + (long)(freq * 0.040);
+                        item.HoldUntilTicks = nowTicks + (long)(freq * 0.090);
                         completedCallbacks.Add(item.OnComplete);
                     }
                     else if (nowTicks >= item.HoldUntilTicks)
                     {
+                        LogCompletionMetrics(item, nowTicks, freq);
                         item.Dispose();
                         _active.RemoveAt(i);
                     }
                 }
                 else
                 {
+                    LogCompletionMetrics(item, nowTicks, freq);
                     completedCallbacks.Add(item.OnComplete);
                     item.Dispose();
                     _active.RemoveAt(i);
@@ -384,6 +393,13 @@ public sealed class GenieOverlayWindow : Form
         }
 
         return true;
+    }
+
+    private static void LogCompletionMetrics(ActiveGenieItem item, long nowTicks, double freq)
+    {
+        double totalSec = Math.Max(0.01, (nowTicks - item.StartTimestamp) / freq);
+        double avgFps = item.RenderedFrames / totalSec;
+        CrystalLogger.Debug("Genie", $"Finished {(item.Mode == 1 ? "Morph" : (item.IsEmerge ? "Emerge" : "Collapse"))} in {totalSec * 1000.0:F0}ms (frames={item.RenderedFrames}, avgFps={avgFps:F1}, maxGapMs={item.MaxFrameGapMs:F1})");
     }
 
     private void SetHighResTimerEnabled(bool enabled)
@@ -471,11 +487,26 @@ public sealed class GenieOverlayWindow : Form
 
                     foreach (var item in _active)
                     {
+                        if (item.LastRenderTicks != 0)
+                        {
+                            double gapMs = (nowTicks - item.LastRenderTicks) * 1000.0 / freq;
+                            if (gapMs > item.MaxFrameGapMs) item.MaxFrameGapMs = gapMs;
+                        }
+                        item.LastRenderTicks = nowTicks;
+                        item.RenderedFrames++;
+
                         float elapsed = (float)((nowTicks - item.StartTimestamp) / freq);
                         float normT = GenieMath.NormalizeTime(elapsed, item.DurationSec);
                         float progress = item.Mode == 1
                             ? EasingCurves.EaseOutQuint(normT)
                             : GenieMath.ComputeProgress(normT, item.IsEmerge);
+
+                        float itemOp = 1.0f;
+                        if (item.CompletionNotified && item.HoldUntilTicks > item.HoldFadeStartTicks && nowTicks > item.HoldFadeStartTicks)
+                        {
+                            float fadeT = (float)((nowTicks - item.HoldFadeStartTicks) / (double)(item.HoldUntilTicks - item.HoldFadeStartTicks));
+                            itemOp = 1.0f - Math.Clamp(fadeT, 0f, 1f);
+                        }
 
                         Rectangle liveTarget = item.TargetRectProvider?.Invoke() ?? item.FallbackTargetRect;
                         DockPosition livePos = item.DockPosProvider?.Invoke() ?? item.InitialDockPos;
@@ -493,12 +524,15 @@ public sealed class GenieOverlayWindow : Form
                             liveTarget.Width,
                             liveTarget.Height);
 
+                        bool nearFullscreen = winRect.Width >= Width - 16f && winRect.Height >= Height - 16f;
+                        float cornerR = nearFullscreen ? (4f + 10f * progress) : 11f;
+
                         var gpuConst = new GenieConstantsGpu
                         {
                             WinRect = new Vector4(winRect.X, winRect.Y, winRect.Width, winRect.Height),
                             TargetRect = new Vector4(targetRect.X, targetRect.Y, targetRect.Width, targetRect.Height),
                             OverlayParams = new Vector4(Width, Height, (int)edge, progress),
-                            EffectParams = new Vector4(item.Mode, 1.0f, 1.0f, 12f)
+                            EffectParams = new Vector4(item.Mode, itemOp, 1.0f, cornerR)
                         };
 
                         if (item.Mode == 0)

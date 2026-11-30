@@ -232,9 +232,9 @@ public sealed class ShellCoordinator : IDisposable
             {
                 _backdrop.PausedForHeavyTransition = active;
                 GlassWindowBase.PausePassiveBackdropUpdates = active;
-                int baseInterval = Math.Max(15, 1000 / Math.Clamp(_configMgr.Current.Performance.TargetFps, 24, 90));
-                _renderTimer.Interval = active ? 16 : baseInterval;
+                _renderTimer.Enabled = !active;
             };
+            _genieOverlay.VBlankTicked += OnGenieVBlankTick;
         }
         _contextMenu = new ContextMenuWindow(_gpu, _configMgr, _backdrop);
 
@@ -416,6 +416,13 @@ public sealed class ShellCoordinator : IDisposable
         _widgetsHost?.MarkAllDirty();
     }
 
+    private void OnGenieVBlankTick()
+    {
+        if (_disposed) return;
+        foreach (var d in _docks) d.TickAndRenderIfNeeded(commitDComp: false);
+        foreach (var mb in _menuBars) mb.TickAndRenderIfNeeded(commitDComp: false);
+    }
+
     private void TickRenderLoop()
     {
         bool anyRendered = false;
@@ -479,7 +486,7 @@ public sealed class ShellCoordinator : IDisposable
                 d.RebuildItems(openWins);
 
             _widgetsHost?.UpdateMetrics();
-            if (_widgetsHost != null) await _widgetsHost.RefreshMediaAsync();
+            _widgetsHost?.SetMediaSnapshot(media);
             CleanupExpiredHiddenWindows();
         }
         catch (Exception ex)
@@ -510,12 +517,41 @@ public sealed class ShellCoordinator : IDisposable
         {
             var targets = visibleOpen.Take(10).ToList();
             _showDesktopMinimizedHwnds.Clear();
-            for (int i = 0; i < targets.Count; i++)
+
+            // Pre-capture all visible windows cleanly before Genie / Minimize mutates desktop state
+            var preSnaps = new List<(WindowInfo Win, WindowSnapshot? Snap)>(targets.Count);
+            foreach (var win in targets)
             {
-                var win = targets[i];
+                SuppressMinimizeEvents(win.Handle, 1500);
+                _pendingRestoreHwnds.Remove(win.Handle);
+                EnsureDwmTransitionSuppressed(win.Handle);
+                var snap = WindowSnapshotService.CaptureWindow(win.Handle, allowScreenFallback: true, wgcFallback: _backdrop)
+                           ?? WindowSnapshotService.GetCached(win.Handle, TimeSpan.FromSeconds(12));
+                preSnaps.Add((win, snap));
                 _showDesktopMinimizedHwnds.Add(win.Handle);
-                MinimizeWindowWithGenie(win.Handle, knownWinInfo: win, flushDwm: i == targets.Count - 1);
             }
+
+            PeekDockForGenie(targets[0].Handle);
+            bool anyPlayed = false;
+            foreach (var (win, snap) in preSnaps)
+            {
+                if (snap != null && _genieOverlay != null && !_safeMode)
+                {
+                    var (hintExe, hintTitle, fallbackIconRect, dock) = ResolveWindowGenieTarget(win.Handle, win, ensureSlotExists: false);
+                    _genieOverlay.PlayGenieCollapse(
+                        snap,
+                        fallbackIconRect,
+                        _configMgr.Current.Dock.Position,
+                        liveTargetRectProvider: dock != null ? () => dock.GetIconScreenRectForWindow(win.Handle, hintExe, hintTitle) : null,
+                        dockPosProvider: () => _configMgr.Current.Dock.Position);
+                    anyPlayed = true;
+                }
+            }
+            if (anyPlayed)
+                Win32Interop.DwmFlush();
+
+            foreach (var win in targets)
+                _windowMgr.MinimizeWindow(win.Handle);
         }
         else if (_showDesktopMinimizedHwnds.Count > 0)
         {

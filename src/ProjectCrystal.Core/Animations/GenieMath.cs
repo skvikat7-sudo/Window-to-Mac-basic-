@@ -52,11 +52,11 @@ public static class GenieMath
         if (!isEmerge)
             return SmoothStep3(t);
 
-        // Balanced core-animation emerge: crisp launch out of dock icon while lingering visibly through the S-curve waist
+        // Feather-soft ProMotion deceleration: quick un-dock out of icon followed by long velvet landing
         float inv = 1f - t;
         float smooth = SmoothStep5(inv);
-        float power = MathF.Pow(inv, 2.4f);
-        return Clamp01(0.55f * smooth + 0.45f * power);
+        float power = MathF.Pow(inv, 2.75f);
+        return Clamp01(0.45f * smooth + 0.55f * power);
     }
 
     /// <summary>
@@ -109,8 +109,8 @@ public static class GenieMath
 
         float p = Clamp01(progress);
 
-        // Phase 1: Funnel walls curve inward smoothly first while the window stays near full height
-        float pinch = SmoothStep5(Clamp01(p / 0.36f));
+        // Phase 1: Funnel walls curve inward smoothly first while the window preserves proud top shoulders
+        float pinch = SmoothStep5(Clamp01(p / 0.44f));
 
         // Phase 2: Dock-facing edge leads cleanly into the icon throat; far edge follows behind along the S-rail
         float nearT = SmoothStep3(Clamp01(p / 0.62f));
@@ -126,7 +126,7 @@ public static class GenieMath
         if (botY < topY + 2f)
             botY = topY + 2f;
 
-        // Anchor funnel convergence right at targetTop so slices glide naturally down an unbroken S-curve into the icon
+        // Anchor funnel convergence right at targetTop so slices glide naturally down an unbroken champagne-flute S-curve
         float denom = targetTop - cWin.Y;
         float stretchAmp = pinch * 0.07f * MathF.Sin(p * MathF.PI);
 
@@ -138,7 +138,8 @@ public static class GenieMath
             float axisPos = topY + (botY - topY) * vWarped;
 
             float s = denom > 1f ? Clamp01((axisPos - cWin.Y) / denom) : 1f;
-            float rail = SmoothStep5(s);
+            float shapedS = MathF.Pow(s, 1.24f);
+            float rail = SmoothStep5(shapedS);
 
             float bend = rail * pinch;
             float left = cWin.X + (cIcon.X - cWin.X) * bend;

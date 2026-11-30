@@ -40,6 +40,7 @@ VSOut VS(uint id : SV_VertexID)
     }
 
     // Genuine 40x16 GPU Grid Mesh driven by GenieMath slices
+    // Outer columns c=0 and c=16 provide a curved soft-shadow apron cleanly outside window bounds [0..1]
     uint quadIdx = id / 6u;
     uint vInQuad = id % 6u;
 
@@ -52,9 +53,29 @@ VSOut VS(uint id : SV_VertexID)
     uint r = min(40u, row + dRow);
     uint c = col + dCol;
 
-    float u = (float)c / (float)NUM_COLS;
     float4 slice = RowSlices[r];
-    float px = lerp(slice.x, slice.y, u);
+    float sliceW = max(2.0, slice.y - slice.x);
+    float progress = saturate(OverlayParams.w);
+    float padPx = 16.0 * (1.0 - 0.72 * progress);
+
+    float u;
+    float px;
+    if (c == 0u)
+    {
+        px = slice.x - padPx;
+        u = -padPx / sliceW;
+    }
+    else if (c == 16u)
+    {
+        px = slice.y + padPx;
+        u = 1.0 + (padPx / sliceW);
+    }
+    else
+    {
+        u = (float)(c - 1u) / 14.0;
+        px = lerp(slice.x, slice.y, u);
+    }
+
     float py = slice.z;
     float v  = slice.w;
 
@@ -85,15 +106,20 @@ VSOut VS(uint id : SV_VertexID)
     o.pos    = float4(ndc, 0.0, 1.0);
     o.texUV  = sampleUV;
     o.rectUV = float2(u, v);
-    o.sizePx = float2(max(2.0, slice.y - slice.x), max(2.0, RowSlices[40].z - RowSlices[0].z));
+    o.sizePx = float2(sliceW, max(2.0, RowSlices[40].z - RowSlices[0].z));
     return o;
+}
+
+float RoundedRectSignedDist(float2 p, float2 size, float radius)
+{
+    float r = min(radius, min(size.x, size.y) * 0.5);
+    float2 q = abs(p - size * 0.5) - (size * 0.5 - r);
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
 
 float RoundedRectMask(float2 p, float2 size, float radius)
 {
-    float r = min(radius, min(size.x, size.y) * 0.5);
-    float2 q = abs(p - size * 0.5) - (size * 0.5 - r);
-    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+    float d = RoundedRectSignedDist(p, size, radius);
     return 1.0 - smoothstep(-0.65, 0.65, d);
 }
 
@@ -141,24 +167,33 @@ float4 PS(VSOut input) : SV_TARGET
     }
 
     // ---------------------------------------------------------
-    // MODE 0: Genuine 40x16 Genie Mesh Fragment
+    // MODE 0: Genuine 40x16 Genie Mesh Fragment + Soft Curved Drop Shadow
     // ---------------------------------------------------------
     float2 ruv = input.rectUV;
 
-    // Crisp single-pass analytic rounded corners along the deformed mesh surface (no blurry double edge fade)
     float curCorner = cornerR * (1.0 - 0.55 * progress);
     float2 localApprox = ruv * input.sizePx;
-    float cornerMask = RoundedRectMask(localApprox, input.sizePx, curCorner);
+    float d = RoundedRectSignedDist(localApprox, input.sizePx, curCorner);
+    float cornerMask = 1.0 - smoothstep(-0.65, 0.65, d);
+
+    float endFade = 1.0 - smoothstep(0.84, 1.0, progress);
+    float shadowFade = (1.0 - smoothstep(0.55, 0.90, progress)) * endFade * globalOp;
+    float shadowEdgeOut = 1.0 - smoothstep(10.0, 15.5, d);
+    float shadowA = exp(-max(d, 0.0) * 0.24) * 0.34 * shadowFade * shadowEdgeOut * step(0.0, d);
+
+    if (cornerMask <= 0.002)
+        return float4(0.0, 0.0, 0.0, shadowA);
 
     float3 col = WindowTex.Sample(SampleClamp, saturate(input.texUV)).rgb;
 
-    // Subtle specular glass rim highlight during curvature peak + clean entry/exit feather inside the dock icon
+    // Subtle specular funnel sheen + crisp 1px glass edge highlight + subtle throat depth
     float motionPulse = sin(progress * 3.14159265);
-    float centerSheen = pow(saturate(1.0 - abs(ruv.x - 0.5) * 2.0), 2.5);
+    float centerSheen = pow(saturate(1.0 - abs(saturate(ruv.x) - 0.5) * 2.0), 2.5);
     float throatDepth = 1.0 - saturate(ruv.y * progress * 0.14);
-    col = col * throatDepth + float3(0.94, 0.97, 1.0) * (centerSheen * motionPulse * sheenAmt * 0.045);
+    float edgeRim = smoothstep(1.8, 0.0, abs(d)) * (0.04 + 0.05 * motionPulse);
+    col = col * throatDepth + float3(0.94, 0.97, 1.0) * (centerSheen * motionPulse * sheenAmt * 0.045 + edgeRim);
 
-    float endFade = 1.0 - smoothstep(0.84, 1.0, progress);
-    float a = cornerMask * endFade * globalOp;
-    return float4(col * a, a);
+    float winA = cornerMask * endFade * globalOp;
+    float outA = max(winA, shadowA * (1.0 - winA));
+    return float4(col * winA, outA);
 }

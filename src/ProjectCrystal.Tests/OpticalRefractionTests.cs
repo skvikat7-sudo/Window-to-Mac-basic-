@@ -187,7 +187,7 @@ public sealed class OpticalRefractionTests
                     });
 
                 Assert.True(overlay.HasActiveAnimations);
-                for (int i = 0; i < 80 && overlay.HasActiveAnimations; i++)
+                for (int i = 0; i < 120 && overlay.HasActiveAnimations; i++)
                 {
                     Thread.Sleep(16);
                     overlay.TickAndRenderIfNeeded(commitDComp: true);

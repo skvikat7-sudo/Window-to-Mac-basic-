@@ -18,6 +18,7 @@ public sealed record WindowSnapshot(
 
 public static class WindowSnapshotService
 {
+    private const int MaxCachedSnapshots = 6;
     private static readonly ConcurrentDictionary<nint, WindowSnapshot> _cache = new();
 
     public static WindowSnapshot? GetCached(nint hwnd, TimeSpan maxAge)
@@ -96,6 +97,7 @@ public static class WindowSnapshotService
             if (_cache.TryGetValue(hwnd, out var prev) && prev.GpuTexture != null && !ReferenceEquals(prev.GpuTexture, gpuTex))
                 ScheduleDelayedDispose(prev.GpuTexture);
             _cache[hwnd] = snap;
+            PruneCacheIfNeeded(hwnd);
             return snap;
         }
         catch (Exception ex)
@@ -105,25 +107,55 @@ public static class WindowSnapshotService
         }
     }
 
+    private static void PruneCacheIfNeeded(nint keepHwnd)
+    {
+        if (_cache.Count <= MaxCachedSnapshots) return;
+        foreach (var kv in _cache.OrderBy(k => k.Value.CapturedUtc).ToArray())
+        {
+            if (_cache.Count <= MaxCachedSnapshots) break;
+            if (kv.Key == keepHwnd) continue;
+            if (_cache.TryRemove(kv.Key, out var evicted) && evicted.GpuTexture != null)
+                ScheduleDelayedDispose(evicted.GpuTexture);
+        }
+    }
+
     public static bool TryGetRenderBounds(nint hwnd, out Rectangle bounds)
     {
         bounds = Rectangle.Empty;
         if (hwnd == 0) return false;
 
+        bool gotBounds = false;
         if (Win32Interop.DwmGetWindowAttribute(hwnd, Win32Interop.DWMWA_EXTENDED_FRAME_BOUNDS, out Win32Interop.RECT ext, Marshal.SizeOf<Win32Interop.RECT>()) == 0
             && ext.Width >= 40 && ext.Height >= 40)
         {
             bounds = new Rectangle(ext.Left, ext.Top, ext.Width, ext.Height);
-            return true;
+            gotBounds = true;
         }
-
-        if (Win32Interop.GetWindowRect(hwnd, out var wr) && wr.Width >= 40 && wr.Height >= 40)
+        else if (Win32Interop.GetWindowRect(hwnd, out var wr) && wr.Width >= 40 && wr.Height >= 40)
         {
             bounds = new Rectangle(wr.Left, wr.Top, wr.Width, wr.Height);
-            return true;
+            gotBounds = true;
         }
 
-        return false;
+        if (!gotBounds) return false;
+
+        // Clamp maximized / overhanging Electron resize borders neatly to the owning monitor rectangle
+        nint hMon = Win32Interop.MonitorFromWindow(hwnd, 2);
+        if (hMon != 0)
+        {
+            var mi = new Win32Interop.MONITORINFO { cbSize = Marshal.SizeOf<Win32Interop.MONITORINFO>() };
+            if (Win32Interop.GetMonitorInfo(hMon, ref mi))
+            {
+                var mon = new Rectangle(mi.rcMonitor.Left, mi.rcMonitor.Top, mi.rcMonitor.Width, mi.rcMonitor.Height);
+                if (bounds.Width > mon.Width || bounds.Height > mon.Height || Win32Interop.IsZoomed(hwnd))
+                {
+                    var clipped = Rectangle.Intersect(bounds, mon);
+                    if (clipped.Width >= 40 && clipped.Height >= 40)
+                        bounds = clipped;
+                }
+            }
+        }
+        return true;
     }
 
     private static unsafe byte[]? CaptureViaGdi(nint hwnd, Rectangle rect, int w, int h, bool allowScreenFallback)
