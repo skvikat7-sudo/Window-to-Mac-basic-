@@ -105,4 +105,53 @@ public sealed class OpticalRefractionTests
             gpu, 800, 600, snap, new Rectangle(370, 520, 50, 50), ProjectCrystal.Core.Configuration.DockPosition.Bottom, 0.45f);
         Assert.Equal(800 * 600 * 4, rendered.Length);
     }
+
+    [Fact]
+    public void GenieOverlayWindow_PlayAndTickCollapse_CompletesCleanlyOnLiveSwapChain()
+    {
+        Exception? threadEx = null;
+        var sta = new Thread(() =>
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "ProjectCrystalGenie_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                System.Windows.Forms.Application.SetHighDpiMode(System.Windows.Forms.HighDpiMode.PerMonitorV2);
+                using var gpu = new GpuDeviceContext();
+                var cfgMgr = new ConfigManager(tempDir);
+                cfgMgr.Update(c => c.Accessibility.MotionMode = ReducedMotionMode.AlwaysFull, false);
+
+                using var overlay = new ProjectCrystal.Rendering.UI.GenieOverlayWindow(gpu, cfgMgr);
+                byte[] dummy = new byte[320 * 240 * 4];
+                Array.Fill(dummy, (byte)180);
+                var snap = new ProjectCrystal.Native.Capture.WindowSnapshot(0, dummy, 320, 240, new Rectangle(200, 120, 320, 240), DateTime.UtcNow);
+
+                bool completed = false;
+                int providerCalls = 0;
+                overlay.PlayGenieCollapse(
+                    snap,
+                    new Rectangle(920, 1009, 50, 50),
+                    DockPosition.Bottom,
+                    liveTargetRectProvider: () => { providerCalls++; return new Rectangle(920, 1009, 50, 50); },
+                    dockPosProvider: () => DockPosition.Bottom,
+                    onComplete: () => completed = true);
+
+                Assert.True(overlay.HasActiveAnimations);
+                for (int i = 0; i < 60 && overlay.HasActiveAnimations; i++)
+                {
+                    Thread.Sleep(16);
+                    overlay.TickAndRenderIfNeeded(commitDComp: true);
+                }
+
+                Assert.False(overlay.HasActiveAnimations);
+                Assert.True(completed, "Expected Genie completion callback to run.");
+                Assert.True(providerCalls >= 2, $"Expected live target provider queried per frame, got {providerCalls}");
+            }
+            catch (Exception ex) { threadEx = ex; }
+            finally { try { Directory.Delete(tempDir, true); } catch { } }
+        });
+        sta.SetApartmentState(ApartmentState.STA);
+        sta.Start();
+        sta.Join();
+        Assert.Null(threadEx);
+    }
 }
