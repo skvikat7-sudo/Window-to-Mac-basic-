@@ -21,6 +21,7 @@ public sealed class RecoveryGuard
     private readonly string _lockPath;
     private readonly string _crashCountPath;
     private readonly string _taskbarBackupPath;
+    private bool _sessionEnded;
 
     public bool PreviousSessionCrashed { get; private set; }
     public int ConsecutiveCrashCount { get; private set; }
@@ -54,11 +55,14 @@ public sealed class RecoveryGuard
                 File.WriteAllText(_crashCountPath, "0");
         }
 
+        _sessionEnded = false;
         File.WriteAllText(_lockPath, $"{Environment.ProcessId}|{DateTimeOffset.UtcNow:O}");
     }
 
     public void EndSessionCleanly()
     {
+        if (_sessionEnded) return;
+        _sessionEnded = true;
         try
         {
             if (File.Exists(_lockPath)) File.Delete(_lockPath);
@@ -67,6 +71,7 @@ public sealed class RecoveryGuard
         }
         catch (Exception ex)
         {
+            _sessionEnded = false;
             CrystalLogger.Error("Recovery", "Failed to clear session lock", ex);
         }
     }

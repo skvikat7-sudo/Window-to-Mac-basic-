@@ -180,7 +180,11 @@ public sealed class LauncherWindow : GlassWindowBase
         {
             var app = _filtered[_selectedIdx];
             var running = FindRunningWindow(app);
-            HideAnimated(-12f);
+            bool usingGenie = (running != null && running.IsMinimized && RestoreWindowRequested != null)
+                              || (running == null && LaunchAppRequested != null);
+            if (usingGenie) Hide();
+            else HideAnimated(-12f);
+
             if (running != null)
             {
                 if (running.IsMinimized && RestoreWindowRequested != null)
@@ -336,8 +340,11 @@ public sealed class LauncherWindow : GlassWindowBase
             onTogglePin: app => { TogglePinToDock(app); MarkDirty(); },
             onLaunchApp: app =>
             {
-                HideAnimated(-12f);
                 var running = FindRunningWindow(app);
+                bool usingGenie = (running != null && running.IsMinimized && RestoreWindowRequested != null)
+                                  || (running == null && LaunchAppRequested != null);
+                if (usingGenie) Hide();
+                else HideAnimated(-12f);
                 if (running != null)
                 {
                     if (running.IsMinimized && RestoreWindowRequested != null) RestoreWindowRequested(running.Handle);
@@ -540,7 +547,8 @@ public sealed class LauncherWindow : GlassWindowBase
                     new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.92f),
                     new Color4(pal.Accent.R * 0.5f, pal.Accent.G * 0.5f, pal.Accent.B * 0.8f, 0.96f),
                     new Color4(0.08f, 0.12f, 0.24f, 0.98f));
-                CrystalUIHelpers.DrawTextCrisp(d2d, dw, app.Name[..1].ToUpperInvariant(), ix, iy, iconSz, iconSz, 16f, new Color4(1f, 1f, 1f, 1f), FontWeight.Bold, TextAlignment.Center);
+                string fallbackLetter = string.IsNullOrEmpty(app.Name) ? "A" : app.Name[..1].ToUpperInvariant();
+                CrystalUIHelpers.DrawTextCrisp(d2d, dw, fallbackLetter, ix, iy, iconSz, iconSz, 16f, new Color4(1f, 1f, 1f, 1f), FontWeight.Bold, TextAlignment.Center);
             }
 
             CrystalUIHelpers.DrawTextCrisp(d2d, dw, app.Name, cardR.X + 8f, cardR.Bottom - 26f, cardR.Width - 16f, 17f, 11.2f, pal.PrimaryText, selected ? FontWeight.SemiBold : FontWeight.Medium, TextAlignment.Center);

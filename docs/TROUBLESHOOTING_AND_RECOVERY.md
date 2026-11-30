@@ -4,7 +4,7 @@
 Project Crystal is designed so a crash or power loss never leaves your Windows desktop unusable:
 - Windows Explorer (`explorer.exe`) is never terminated or replaced in the Winlogon registry.
 - If Mode B Taskbar Auto-Hide was enabled, the original Windows Taskbar state is backed up to `%LocalAppData%\ProjectCrystal\taskbar_backup.json` before modification.
-- If two consecutive unclean exits are detected (`session.lock` / `crash_count.txt`), Project Crystal automatically launches in **Safe Mode** (disabling WGC capture and restoring the Windows Taskbar).
+- If four or more consecutive unclean exits are detected (`session.lock` / `crash_count.txt`), Project Crystal automatically launches in **Safe Mode** (disabling WGC capture and skipping live Genie hooks for recovery).
 
 ## Quick Recovery Paths
 1. **System Tray Exit**: Right-click the Project Crystal icon in the Windows notification tray and select **Safe Exit & Restore Windows Desktop**.

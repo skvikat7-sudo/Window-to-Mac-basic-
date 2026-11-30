@@ -606,13 +606,13 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
     {
         float y = 68f;
         y = AddToggleRow(d2d, pal, "mbEn", "Enable Floating Glass Menu Bar", cx, y, cw, Config.MenuBar.Enabled, v => { ConfigMgr.Update(c => c.MenuBar.Enabled = v, true); _onRestartShellSurfaces(); });
-        y = AddToggleRow(d2d, pal, "mbHide", "Auto-Hide Menu Bar (Zero Title-Bar Overlap)", cx, y, cw, Config.MenuBar.AutoHide, v => ConfigMgr.Update(c => c.MenuBar.AutoHide = v));
+        y = AddToggleRow(d2d, pal, "mbHide", "Auto-Hide Menu Bar (Zero Title-Bar Overlap)", cx, y, cw, Config.MenuBar.AutoHide, v => { ConfigMgr.Update(c => c.MenuBar.AutoHide = v, true); _onRestartShellSurfaces(); });
 
         CrystalUIHelpers.DrawHairlineCard(d2d, cx, y + 2f, cw, 160f, 14f, pal);
         float sy = y + 14f;
         sy = AddSliderRow(d2d, pal, "mbDelay", "Auto-Hide Dwell Delay", cx + 14f, sy, cw - 28f, 150f, 2000f, () => Config.MenuBar.AutoHideDelayMs, v => ConfigMgr.Update(c => c.MenuBar.AutoHideDelayMs = (int)v), $"{Config.MenuBar.AutoHideDelayMs} ms", 44f, showTicks: true);
         sy = AddSliderRow(d2d, pal, "mbSens", "Top Edge Reveal Zone", cx + 14f, sy, cw - 28f, 1f, 12f, () => Config.MenuBar.RevealSensitivityPx, v => ConfigMgr.Update(c => c.MenuBar.RevealSensitivityPx = (int)v), $"{Config.MenuBar.RevealSensitivityPx} px", 44f);
-        AddSliderRow(d2d, pal, "mbH", "Menu Bar Height", cx + 14f, sy, cw - 28f, 26f, 42f, () => Config.MenuBar.Height, v => { ConfigMgr.Update(c => c.MenuBar.Height = (int)v); _onRestartShellSurfaces(); }, $"{Config.MenuBar.Height} px", 44f);
+        AddSliderRow(d2d, pal, "mbH", "Menu Bar Height", cx + 14f, sy, cw - 28f, 26f, 42f, () => Config.MenuBar.Height, v => ConfigMgr.Update(c => c.MenuBar.Height = (int)MathF.Round(v)), $"{Config.MenuBar.Height} px", 44f);
         y += 170f;
 
         y = AddSegmentedRow(d2d, pal, "Display Scope", cx, y, cw, new[] { "PrimaryOnly", "AllMonitors" }, Config.MenuBar.MonitorMode.ToString(), val =>

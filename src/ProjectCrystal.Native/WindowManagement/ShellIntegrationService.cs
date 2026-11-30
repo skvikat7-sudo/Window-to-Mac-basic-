@@ -66,7 +66,7 @@ public sealed class ShellIntegrationService
                 if (!origAutoHide)
                 {
                     SetWindowsTaskbarAutoHide(true);
-                    Thread.Sleep(100);
+                    Thread.Sleep(160);
                 }
 
                 SetAllTaskbarWindowsVisible(!replaceWindow);

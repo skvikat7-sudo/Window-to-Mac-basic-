@@ -431,4 +431,83 @@ public sealed class DockAndGlassRegressionTests
         sta.Join();
         if (threadEx != null) throw new Exception("SettingsGlassLabWindow test failed", threadEx);
     }
+
+    [Fact]
+    public void DockWindow_OverflowingPins_AutoFitsWithinNarrowMonitorBoundsWithoutClipping()
+    {
+        Exception? threadEx = null;
+        var sta = new Thread(() =>
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "ProjectCrystalDockFit_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+                using var gpu = new GpuDeviceContext();
+                var cfgMgr = new ConfigManager(tempDir);
+                cfgMgr.Update(c =>
+                {
+                    c.Dock.IconSize = 64f;
+                    c.Dock.PinnedApps.Clear();
+                    for (int i = 0; i < 24; i++)
+                        c.Dock.PinnedApps.Add(new PinnedAppEntry { Id = $"app-{i}", Name = $"App {i}", Target = $@"C:\Apps\App{i}.exe" });
+                }, false);
+
+                var apps = new InstalledAppsService();
+                var icons = new IconTextureRegistry(apps);
+                var winMgr = new WindowManagerService();
+                var mon = new Rectangle(0, 0, 1024, 768);
+                using var dock = new DockWindow(
+                    gpu, cfgMgr, null, mon, icons, apps, winMgr,
+                    () => false, _ => false, (_, __) => { }, (_, __) => { }, () => { }, () => { });
+
+                dock.RebuildItems(Array.Empty<WindowInfo>());
+                dock.Show();
+                dock.TickAndRenderIfNeeded();
+
+                var rect = dock.GetIconScreenRectForWindow(0, @"C:\Apps\App0.exe", "App 0");
+                Assert.True(rect.Left >= mon.Left && rect.Right <= mon.Right,
+                    $"Expected auto-fitted first Dock icon inside {mon}, got {rect}");
+
+                dock.Close();
+            }
+            catch (Exception ex) { threadEx = ex; }
+            finally { try { Directory.Delete(tempDir, true); } catch { } }
+        });
+        sta.SetApartmentState(ApartmentState.STA);
+        sta.Start();
+        sta.Join();
+        if (threadEx != null) throw new Exception("Dock overflow fit test failed", threadEx);
+    }
+
+    [Fact]
+    public void ControlCenterWindow_ClosedAndExpanded_KeepPowerPillInsideBounds()
+    {
+        Exception? threadEx = null;
+        var sta = new Thread(() =>
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "ProjectCrystalCC_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+                using var gpu = new GpuDeviceContext();
+                var cfgMgr = new ConfigManager(tempDir);
+                using var cc = new ControlCenterWindow(
+                    gpu, cfgMgr, null,
+                    new CoreAudioService(), new DisplayBrightnessService(),
+                    new NetworkRadioService(), new MediaSessionService(),
+                    new WindowManagerService(), () => { }, () => { });
+
+                cc.ToggleAt(new Rectangle(0, 0, 1920, 1080), 32);
+                cc.TickAndRenderIfNeeded();
+                Assert.True(cc.Height >= 566, $"Expected ControlCenter height >= 566 so Power pill never clips, got {cc.Height}");
+                cc.Close();
+            }
+            catch (Exception ex) { threadEx = ex; }
+            finally { try { Directory.Delete(tempDir, true); } catch { } }
+        });
+        sta.SetApartmentState(ApartmentState.STA);
+        sta.Start();
+        sta.Join();
+        if (threadEx != null) throw new Exception("ControlCenter test failed", threadEx);
+    }
 }

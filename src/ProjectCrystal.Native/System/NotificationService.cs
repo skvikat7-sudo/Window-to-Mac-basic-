@@ -10,6 +10,7 @@ public sealed class NotificationService
     private UserNotificationListener? _listener;
     private readonly List<NotificationItem> _items = new();
     private readonly HashSet<uint> _locallyDismissed = new();
+    private int _refreshing;
 
     public bool IsSupportedAndAllowed { get; private set; }
     public string StatusNote { get; private set; } = "Not initialized";
@@ -47,6 +48,7 @@ public sealed class NotificationService
     public async Task RefreshAsync()
     {
         if (!IsSupportedAndAllowed || _listener is null) return;
+        if (Interlocked.Exchange(ref _refreshing, 1) == 1) return;
         try
         {
             var platformNotifs = await _listener.GetNotificationsAsync(NotificationKinds.Toast);
@@ -54,7 +56,9 @@ public sealed class NotificationService
 
             foreach (var n in platformNotifs)
             {
-                if (_locallyDismissed.Contains(n.Id)) continue;
+                bool dismissed;
+                lock (_items) dismissed = _locallyDismissed.Contains(n.Id);
+                if (dismissed) continue;
                 string appName = n.AppInfo?.DisplayInfo?.DisplayName ?? "Windows";
                 string appId = n.AppInfo?.AppUserModelId ?? "windows";
 
@@ -97,6 +101,10 @@ public sealed class NotificationService
         {
             CrystalLogger.Debug("Notifications", $"RefreshAsync failed: {ex.Message}");
         }
+        finally
+        {
+            Interlocked.Exchange(ref _refreshing, 0);
+        }
     }
 
     public IReadOnlyList<NotificationItem> GetNotifications(int maxCount = 60)
@@ -106,19 +114,27 @@ public sealed class NotificationService
 
     public void Dismiss(uint platformId)
     {
-        _locallyDismissed.Add(platformId);
+        lock (_items)
+        {
+            _locallyDismissed.Add(platformId);
+            _items.RemoveAll(x => x.PlatformId == platformId);
+        }
         try { _listener?.RemoveNotification(platformId); } catch { }
-        lock (_items) { _items.RemoveAll(x => x.PlatformId == platformId); }
         NotificationsChanged?.Invoke();
     }
 
     public void ClearAll()
     {
         uint[] ids;
-        lock (_items) { ids = _items.Select(x => x.PlatformId).ToArray(); _items.Clear(); }
+        lock (_items)
+        {
+            ids = _items.Select(x => x.PlatformId).ToArray();
+            foreach (uint id in ids)
+                _locallyDismissed.Add(id);
+            _items.Clear();
+        }
         foreach (uint id in ids)
         {
-            _locallyDismissed.Add(id);
             try { _listener?.RemoveNotification(id); } catch { }
         }
         NotificationsChanged?.Invoke();

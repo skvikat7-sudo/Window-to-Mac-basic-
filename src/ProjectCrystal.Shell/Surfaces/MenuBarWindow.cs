@@ -51,6 +51,7 @@ public sealed class MenuBarWindow : GlassWindowBase
     private bool _wantVisible;
     private float _mediaPulseSec;
     private float _mediaPulseAccum;
+    private string _lastClockText = "";
     private DateTime _lastActiveMouseUtc = DateTime.UtcNow;
 
     public MenuBarWindow(
@@ -162,6 +163,22 @@ public sealed class MenuBarWindow : GlassWindowBase
             MarkDirty();
     }
 
+    private string FormatClockText()
+    {
+        string timeFmt = Config.MenuBar.Use24HourClock
+            ? (Config.MenuBar.ShowSeconds ? "ddd dd MMM  HH:mm:ss" : "ddd dd MMM  HH:mm")
+            : (Config.MenuBar.ShowSeconds ? "ddd dd MMM  h:mm:ss tt" : "ddd dd MMM  h:mm tt");
+        return DateTime.Now.ToString(timeFmt);
+    }
+
+    public void RefreshClockIfChanged()
+    {
+        if (!Visible) return;
+        string nowText = FormatClockText();
+        if (!string.Equals(nowText, _lastClockText, StringComparison.Ordinal))
+            MarkDirty();
+    }
+
     /// <summary>
     /// Called continuously by ShellCoordinator's global pointer edge sensor even when MenuBar is hidden,
     /// ensuring ZERO overlap with application title bars while hidden.
@@ -270,6 +287,8 @@ public sealed class MenuBarWindow : GlassWindowBase
                 moving = true;
             }
         }
+        if (Visible && !string.Equals(FormatClockText(), _lastClockText, StringComparison.Ordinal))
+            moving = true;
         return moving;
     }
 
@@ -375,10 +394,8 @@ public sealed class MenuBarWindow : GlassWindowBase
             rx -= 5f;
         }
 
-        string timeFmt = Config.MenuBar.Use24HourClock
-            ? (Config.MenuBar.ShowSeconds ? "ddd dd MMM  HH:mm:ss" : "ddd dd MMM  HH:mm")
-            : (Config.MenuBar.ShowSeconds ? "ddd dd MMM  h:mm:ss tt" : "ddd dd MMM  h:mm tt");
-        string clockText = DateTime.Now.ToString(timeFmt);
+        string clockText = FormatClockText();
+        _lastClockText = clockText;
         float clockW = Config.MenuBar.ShowSeconds ? 182f : 162f;
         rx -= clockW;
         var clockRect = new RectangleF(rx, barTop + 3f, clockW, barH - 6f);

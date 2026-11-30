@@ -45,10 +45,23 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
     private bool _loggedBlankFrameSkip;
     private DateTime _lastAcceptedFrameUtc = DateTime.MinValue;
     private DateTime _lastBlankCheckUtc = DateTime.MinValue;
+    private DateTime _resumedFromPauseUtc = DateTime.MinValue;
+    private volatile bool _pausedForHeavyTransition;
     private int _minIntervalMs = 16;
 
     public object SyncRoot { get; } = new();
-    public volatile bool PausedForHeavyTransition;
+    public bool PausedForHeavyTransition
+    {
+        get => _pausedForHeavyTransition;
+        set
+        {
+            if (_pausedForHeavyTransition == value) return;
+            _pausedForHeavyTransition = value;
+            if (!value)
+                _resumedFromPauseUtc = DateTime.UtcNow;
+        }
+    }
+    public bool HasFreshPostPauseFrame => _hasValidNonBlackFrame && _lastAcceptedFrameUtc > _resumedFromPauseUtc;
     public bool IsLiveCaptureActive { get; private set; }
     public bool HasValidCaptureFrame => _hasValidNonBlackFrame;
     public long FrameSequence => Interlocked.Read(ref _frameSequence);

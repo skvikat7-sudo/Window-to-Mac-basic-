@@ -338,12 +338,14 @@ public sealed class DockWindow : GlassWindowBase
             for (int i = 0; i < _items.Count; i++)
             {
                 var item = _items[i];
-                if (item.ActiveWindowHandle == hwnd)
+                bool matches = item.ActiveWindowHandle == hwnd
+                    || (item.WindowHandles != null && item.WindowHandles.Contains(hwnd));
+                if (matches)
                 {
                     bool allSingle = item.WindowHandles == null || item.WindowHandles.Count <= 1;
                     _items[i] = item with
                     {
-                        IsForeground = false,
+                        IsForeground = item.ActiveWindowHandle == hwnd ? false : item.IsForeground,
                         IsMinimized = allSingle ? true : item.IsMinimized
                     };
                     changed = true;
@@ -639,7 +641,7 @@ public sealed class DockWindow : GlassWindowBase
         float pad = 13f;
         bool vertical = Config.Dock.Position != DockPosition.Bottom;
 
-        float totalSpan = pad * 2;
+        float totalSpan = pad * 2f;
         var scaledSizes = new float[snapshot.Length];
         for (int i = 0; i < snapshot.Length; i++)
         {
@@ -652,6 +654,24 @@ public sealed class DockWindow : GlassWindowBase
             }
             totalSpan += scaledSizes[i];
             if (i < snapshot.Length - 1) totalSpan += gap;
+        }
+
+        // Prevent horizontal/vertical clipping when many apps are pinned/open
+        float maxSpan = Math.Max(200f, (vertical ? Height : Width) - 16f);
+        if (totalSpan > maxSpan && totalSpan > pad * 2f)
+        {
+            float contentSpan = totalSpan - pad * 2f;
+            float availContent = Math.Max(160f, maxSpan - pad * 2f);
+            float fit = Math.Clamp(availContent / contentSpan, 0.52f, 1.0f);
+            baseSize *= fit;
+            gap *= fit;
+            totalSpan = pad * 2f;
+            for (int i = 0; i < snapshot.Length; i++)
+            {
+                scaledSizes[i] *= fit;
+                totalSpan += scaledSizes[i];
+                if (i < snapshot.Length - 1) totalSpan += gap;
+            }
         }
 
         float slide = _autoHideSlide.Value;
@@ -991,7 +1011,7 @@ public sealed class DockWindow : GlassWindowBase
             }
             else
             {
-                if (Win32Interop.IsIconic(target) && GenieRestoreRequested != null)
+                if ((Win32Interop.IsIconic(target) || (item.IsMinimized && (handles == null || handles.Count <= 1))) && GenieRestoreRequested != null)
                 {
                     GenieRestoreRequested.Invoke(target, iconScreenRect);
                     handledByGenie = true;

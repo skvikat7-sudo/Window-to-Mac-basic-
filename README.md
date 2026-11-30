@@ -19,14 +19,16 @@ Project Crystal transforms the Windows desktop into a cohesive, fluid workspace 
 
 ## Key Capabilities
 - **Genuine Liquid Glass Optical Engine**: Real-time screen-space refraction of live desktop windows via `Windows.Graphics.Capture` + `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` with analytic superellipse SDFs, 3D meniscus + convex dome surface normals, magnification, spectral R/G/B chromatic dispersion, Fresnel rim lighting, internal bounce reflections, and adaptive background luminance tinting.
+- **Fluid 40×16 GPU Genie Effect**: VBlank-paced, DirectComposition-synchronized macOS-style Genie minimize, restore, cold-launch emerge, and close animations rendered via a 40×16 HLSL mesh ([`GenieEffect.hlsl`](src/ProjectCrystal.Rendering/Shaders/GenieEffect.hlsl)) with pure S-curve slice math ([`GenieMath.cs`](src/ProjectCrystal.Core/Animations/GenieMath.cs)), zero-copy WGC GPU texture snapshots, pre-warmed SwapChain presentation, curved drop shadows, and automatic Dock target tracking across Bottom/Left/Right edges.
 - **Cohesive Desktop Shell**:
-  - **Top Menu Bar**: Crystal system menu, active application menu, media mini-pill, network/Bluetooth/volume/battery indicators, search, Control Center, Notification Center, and clock.
-  - **Animated Liquid Glass Dock**: Spring-physics parabolic hover magnification, running/active indicators, drag-and-drop pinning/reordering, folder stacks (`Downloads`), right-click context menus, Bottom/Left/Right positioning, and auto-hide.
+  - **Top Menu Bar**: Crystal system menu, active application menu, media mini-pill, network/Bluetooth/volume/battery indicators, search, Control Center, Notification Center, Desktop toggle, Power Vibes trigger, and auto-updating clock.
+  - **Animated Liquid Glass Dock**: Spring-physics parabolic hover magnification, auto-fit overflow layout, running/active/minimized indicators, instant foreground/minimize state sync, drag-and-drop pinning/reordering, folder stacks (`Downloads`), right-click context menus, Bottom/Left/Right positioning, and auto-hide.
+  - **Interactive Shutdown & Power Vibes** (`ShutdownVibeWindow`): Playful liquid-glass power dialog accessed from the Menu Bar, Control Center, or Crystal Menu — features dodging confirmation stages, press-and-hold charging ring, cancelable 3-second countdown, Sleep/Reboot, and safe taskbar-restoring Crystal Exit.
   - **Application Launcher** (`Alt+Space`): Instant search across installed Win32 & UWP applications (`shell:AppsFolder`), categories, recent apps, quick math (`=...`), and keyboard navigation.
-  - **Control Center** (`Ctrl+Alt+C`): Real Windows audio volume & output device switching, DDC/CI monitor brightness, Wi-Fi/Ethernet & Bluetooth hardware status/toggles, Dark/Light mode switching, SMTC media controls, and quick window tiling.
-  - **Notification Center** (`Ctrl+Alt+N`): Windows Action Center integration via `UserNotificationListener`, mini-calendar, app grouping, Do Not Disturb, individual dismissal, and Clear All.
-  - **Exposé & Window Management** (`Ctrl+Alt+Up`, `Ctrl+Alt+Left/Right/M`): Live `DwmRegisterThumbnail` window overview, window snapping, and virtual desktop switching.
-  - **Desktop Widgets**: Draggable Clock, Open-Meteo Live Weather, System Telemetry (CPU/RAM/Network/Disk), SMTC Media Player, and Calendar.
+  - **Control Center** (`Ctrl+Alt+C`): Real Windows audio volume & output device switching, DDC/CI monitor brightness, Wi-Fi/Ethernet & Bluetooth hardware status/toggles, Dark/Light mode switching, SMTC media controls, quick window tiling, and Power Vibes launcher.
+  - **Notification Center** (`Ctrl+Alt+N`): Windows Action Center integration via `UserNotificationListener`, mini-calendar (full 6-row month support), DeskMinder focus timer & checklist, app grouping, Do Not Disturb, individual dismissal, and Clear All.
+  - **Exposé & Window Management** (`Ctrl+Alt+Up`, `Ctrl+Alt+Left/Right/M`): Live `DwmRegisterThumbnail` window overview with Genie restore/close integration, window snapping, and virtual desktop switching.
+  - **Desktop Widgets**: Draggable Clock (smooth sweeping second hand when visible), Open-Meteo Live Weather, System Telemetry (CPU/RAM/Network/Disk), SMTC Media Player, and Calendar with occlusion-aware throttling.
   - **Glass Appearance Lab**: Real-time tuning of Transparency, Refraction, Distortion, Magnification, Blur, Dispersion, Tint, Reflections, Edge Lighting, Depth, and Animation Speed with presets and a live GPU test lens.
 
 ---

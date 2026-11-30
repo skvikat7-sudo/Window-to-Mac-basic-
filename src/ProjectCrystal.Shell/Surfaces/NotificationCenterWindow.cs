@@ -244,7 +244,7 @@ public sealed class NotificationCenterWindow : GlassWindowBase
         ny += 34f;
         if (items.Count == 0)
         {
-            float emptyH = Math.Max(78f, height - ny - 18f);
+            float emptyH = Math.Max(48f, height - ny - 18f);
             CrystalUIHelpers.DrawHairlineCard(d2d, 18, ny + 4, width - 36, emptyH, 15, pal);
             CrystalUIHelpers.DrawBellIcon(d2d, width * 0.5f, ny + emptyH * 0.34f, 20, pal.Accent);
             CrystalUIHelpers.DrawTextCrisp(d2d, dw, notifSupported
@@ -304,21 +304,21 @@ public sealed class NotificationCenterWindow : GlassWindowBase
         var first = new DateTime(now.Year, now.Month, 1);
         int startCol = (int)first.DayOfWeek;
         int dim = DateTime.DaysInMonth(now.Year, now.Month);
-        float ry = y + 16f;
+        float ry = y + 15f;
         for (int day = 1; day <= dim; day++)
         {
             int cell = startCol + day - 1;
             int col = cell % 7;
             int row = cell / 7;
-            if (row > 4) break;
+            if (row > 5) break;
             float cx = x + col * colW;
-            float cy = ry + row * 15.5f;
+            float cy = ry + row * 13.0f;
             if (day == now.Day)
             {
                 using var acc = d2d.CreateSolidColorBrush(pal.Accent);
-                d2d.FillEllipse(new Ellipse(new System.Numerics.Vector2(cx + colW * 0.5f, cy + 7.5f), 7.2f, 7.2f), acc);
+                d2d.FillEllipse(new Ellipse(new System.Numerics.Vector2(cx + colW * 0.5f, cy + 6.5f), 6.8f, 6.8f), acc);
             }
-            CrystalUIHelpers.DrawTextCrisp(d2d, dw, day.ToString(), cx, cy, colW, 14, 10.2f, day == now.Day ? new Color4(1f, 1f, 1f, 1f) : pal.PrimaryText, day == now.Day ? FontWeight.Bold : FontWeight.Regular, TextAlignment.Center);
+            CrystalUIHelpers.DrawTextCrisp(d2d, dw, day.ToString(), cx, cy, colW, 13, 10.0f, day == now.Day ? new Color4(1f, 1f, 1f, 1f) : pal.PrimaryText, day == now.Day ? FontWeight.Bold : FontWeight.Regular, TextAlignment.Center);
         }
     }
 }

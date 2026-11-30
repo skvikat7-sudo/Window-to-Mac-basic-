@@ -7,6 +7,8 @@ namespace ProjectCrystal.Native.System;
 public sealed class MediaSessionService
 {
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
+    private string _cachedTrackKey = "";
+    private byte[]? _cachedThumb;
 
     public async Task InitializeAsync()
     {
@@ -36,26 +38,43 @@ public sealed class MediaSessionService
             bool playing = playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
             var controls = playback.Controls;
 
-            byte[]? thumb = null;
-            if (props.Thumbnail != null)
+            string srcApp = session.SourceAppUserModelId ?? "Media";
+            string title = string.IsNullOrWhiteSpace(props.Title) ? "Active Media" : props.Title;
+            string artist = props.Artist ?? "";
+            string album = props.AlbumTitle ?? "";
+            string trackKey = $"{srcApp}|{title}|{artist}|{album}";
+
+            // Reuse existing thumbnail buffer across 1.5s polls when track hasn't changed so record equality stays true
+            byte[]? thumb;
+            if (string.Equals(_cachedTrackKey, trackKey, StringComparison.Ordinal))
             {
-                try
+                thumb = _cachedThumb;
+            }
+            else
+            {
+                thumb = null;
+                if (props.Thumbnail != null)
                 {
-                    using var stream = await props.Thumbnail.OpenReadAsync();
-                    using var netStream = stream.AsStreamForRead();
-                    using var ms = new MemoryStream();
-                    await netStream.CopyToAsync(ms);
-                    thumb = ms.ToArray();
+                    try
+                    {
+                        using var stream = await props.Thumbnail.OpenReadAsync();
+                        using var netStream = stream.AsStreamForRead();
+                        using var ms = new MemoryStream();
+                        await netStream.CopyToAsync(ms);
+                        thumb = ms.ToArray();
+                    }
+                    catch { }
                 }
-                catch { }
+                _cachedTrackKey = trackKey;
+                _cachedThumb = thumb;
             }
 
             return new MediaSessionInfo(
                 HasSession: true,
-                SourceApp: session.SourceAppUserModelId ?? "Media",
-                Title: string.IsNullOrWhiteSpace(props.Title) ? "Active Media" : props.Title,
-                Artist: props.Artist ?? "",
-                Album: props.AlbumTitle ?? "",
+                SourceApp: srcApp,
+                Title: title,
+                Artist: artist,
+                Album: album,
                 IsPlaying: playing,
                 CanPlayPause: controls.IsPauseEnabled || controls.IsPlayEnabled,
                 CanNext: controls.IsNextEnabled,

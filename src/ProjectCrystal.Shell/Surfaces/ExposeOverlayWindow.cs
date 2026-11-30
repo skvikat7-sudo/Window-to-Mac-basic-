@@ -113,10 +113,11 @@ public sealed class ExposeOverlayWindow : GlassWindowBase
         _dwmThumbnails.Clear();
     }
 
-    private void CloseOverlay()
+    private void CloseOverlay(bool instant = false)
     {
         UnregisterThumbnails();
-        HideAnimated(0f);
+        if (instant) Hide();
+        else HideAnimated(0f);
     }
 
     private void ComputeCardLayout()
@@ -211,7 +212,7 @@ public sealed class ExposeOverlayWindow : GlassWindowBase
         _headerButtons.Add((prevSpace, () => { CloseOverlay(); _windowMgr.SwitchVirtualDesktop(false); }));
         _headerButtons.Add((nextSpace, () => { CloseOverlay(); _windowMgr.SwitchVirtualDesktop(true); }));
         _headerButtons.Add((deskBtn, () => { CloseOverlay(); _windowMgr.ToggleShowDesktop(); }));
-        _headerButtons.Add((closeBtn, CloseOverlay));
+        _headerButtons.Add((closeBtn, () => CloseOverlay()));
 
         if (_cards.Count == 0)
         {
@@ -287,17 +288,26 @@ public sealed class ExposeOverlayWindow : GlassWindowBase
         {
             if (closeR.Contains(e.X, e.Y))
             {
-                if (CloseWindowRequested != null) CloseWindowRequested(win.Handle);
-                else _windowMgr.CloseWindow(win.Handle);
-                RefreshWindowCards();
-                RegisterThumbnails();
-                MarkDirty();
+                nint closingHwnd = win.Handle;
+                _windows.RemoveAll(w => w.Handle == closingHwnd);
+                UnregisterThumbnails();
+                if (_windows.Count == 0)
+                    CloseOverlay(instant: true);
+                else
+                {
+                    ComputeCardLayout();
+                    RegisterThumbnails();
+                    MarkDirty();
+                }
+                if (CloseWindowRequested != null) CloseWindowRequested(closingHwnd);
+                else _windowMgr.CloseWindow(closingHwnd);
                 return;
             }
             if (card.Contains(e.X, e.Y))
             {
-                CloseOverlay();
-                if (win.IsMinimized && RestoreWindowRequested != null) RestoreWindowRequested(win.Handle);
+                bool useGenie = win.IsMinimized && RestoreWindowRequested != null;
+                CloseOverlay(instant: useGenie);
+                if (useGenie) RestoreWindowRequested!(win.Handle);
                 else _windowMgr.FocusWindow(win.Handle);
                 return;
             }

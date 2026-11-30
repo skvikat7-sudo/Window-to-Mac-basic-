@@ -85,6 +85,23 @@ public sealed class GenieOverlayWindow : Form
     public event Action<bool>? AnimationActiveChanged;
     public event Action? VBlankTicked;
 
+    public bool IsAnimatingHwnd(nint hwnd, out bool isEmerge)
+    {
+        if (hwnd != 0)
+        {
+            for (int i = 0; i < _active.Count; i++)
+            {
+                if (_active[i].Hwnd == hwnd)
+                {
+                    isEmerge = _active[i].IsEmerge;
+                    return true;
+                }
+            }
+        }
+        isEmerge = false;
+        return false;
+    }
+
     protected override bool ShowWithoutActivation => true;
 
     public GenieOverlayWindow(GpuDeviceContext gpu, ConfigManager configMgr, Func<nint>? insertBelowHwndProvider = null)
@@ -230,9 +247,10 @@ public sealed class GenieOverlayWindow : Form
             _ = Handle;
 
         var screen = Screen.FromRectangle(snapshot.ScreenBounds);
-        if (Bounds != screen.Bounds)
+        var desiredBounds = _active.Count == 0 ? screen.Bounds : Rectangle.Union(Bounds, screen.Bounds);
+        if (Bounds != desiredBounds)
         {
-            Bounds = screen.Bounds;
+            Bounds = desiredBounds;
             ResizeSwapChain();
         }
 
@@ -254,7 +272,8 @@ public sealed class GenieOverlayWindow : Form
                     {
                         var stale = _active[i];
                         _active.RemoveAt(i);
-                        stale.OnComplete?.Invoke();
+                        if (stale.IsEmerge != isEmerge || stale.Mode != mode)
+                            stale.OnComplete?.Invoke();
                         stale.Dispose();
                     }
                 }
@@ -368,8 +387,8 @@ public sealed class GenieOverlayWindow : Form
                     if (!item.CompletionNotified)
                     {
                         item.CompletionNotified = true;
-                        item.HoldFadeStartTicks = nowTicks + (long)(freq * 0.040);
-                        item.HoldUntilTicks = nowTicks + (long)(freq * 0.090);
+                        item.HoldFadeStartTicks = nowTicks + (long)(freq * 0.018);
+                        item.HoldUntilTicks = nowTicks + (long)(freq * 0.056);
                         completedCallbacks.Add(item.OnComplete);
                     }
                     else if (nowTicks >= item.HoldUntilTicks)
@@ -399,8 +418,8 @@ public sealed class GenieOverlayWindow : Form
 
         if (_active.Count == 0)
         {
-            SetHighResTimerEnabled(false);
             if (Visible) Hide();
+            SetHighResTimerEnabled(false);
         }
 
         return true;

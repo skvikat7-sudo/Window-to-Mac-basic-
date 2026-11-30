@@ -20,6 +20,7 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
     private bool _dragging;
     private Point _dragStartMouseScreen;
     private Point _dragStartWinPos;
+    private float _clockPulseAccum;
     private float _mediaPulseAccum;
     private readonly List<(RectangleF Rect, Action OnClick)> _buttons = new();
 
@@ -66,7 +67,12 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
             if (_dragging)
             {
                 var cur = PointToScreen(e.Location);
-                Location = new Point(_dragStartWinPos.X + (cur.X - _dragStartMouseScreen.X), _dragStartWinPos.Y + (cur.Y - _dragStartMouseScreen.Y));
+                int nx = _dragStartWinPos.X + (cur.X - _dragStartMouseScreen.X);
+                int ny = _dragStartWinPos.Y + (cur.Y - _dragStartMouseScreen.Y);
+                var wa = Screen.FromPoint(cur).Bounds;
+                nx = Math.Clamp(nx, wa.Left + 4, Math.Max(wa.Left + 4, wa.Right - Width - 4));
+                ny = Math.Clamp(ny, wa.Top + 42, Math.Max(wa.Top + 42, wa.Bottom - Height - 12));
+                Location = new Point(nx, ny);
                 MarkDirty();
             }
         };
@@ -80,7 +86,7 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
                 {
                     var item = cfg.Widgets.Items.FirstOrDefault(w => w.Id == _placement.Id);
                     if (item != null) { item.X = Left; item.Y = Top; }
-                });
+                }, saveNow: true);
             }
         };
     }
@@ -90,6 +96,15 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
 
     protected override bool StepAnimations(float dtSeconds)
     {
+        if (_placement.Kind == WidgetKind.Clock && Visible && !_host.IsOccluded && !ShouldReduceMotion())
+        {
+            _clockPulseAccum += dtSeconds;
+            if (_clockPulseAccum >= 0.25f)
+            {
+                _clockPulseAccum = 0f;
+                return true;
+            }
+        }
         if (_placement.Kind == WidgetKind.Media && Visible && !_host.IsOccluded && _host.Media.HasSession && _host.Media.IsPlaying && !ShouldReduceMotion())
         {
             _mediaPulseAccum += dtSeconds;
@@ -358,8 +373,8 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
             int col = cell % 7;
             int row = cell / 7;
             float cx = 18f + col * colW;
-            float cy = 82f + row * 23.5f;
-            if (cy + 20f > height - 8f) break;
+            float cy = 82f + row * 21.0f;
+            if (cy + 18f > height - 4f) break;
             if (d == now.Day)
             {
                 CrystalUIHelpers.FillEllipseRadialGradient(d2d, cx + colW * 0.5f, cy + 10.5f, 11f, 11f,

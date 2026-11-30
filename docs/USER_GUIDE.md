@@ -10,6 +10,9 @@
 - **Original Windows Taskbar Integration**: In default **AutoHideAndReplace** mode, Project Crystal expands the desktop working area via `SHAppBarMessage(ABM_SETSTATE, ABS_AUTOHIDE)` and hides `Shell_TrayWnd` / `Shell_SecondaryTrayWnd` so the old Windows taskbar does not collide with the Dock. You can temporarily peek at the original taskbar anytime via **Crystal Menu -> Peek Original Windows Taskbar** or the System Tray icon, and exiting, crashing, or uninstalling always restores the original Windows taskbar automatically.
 - **Real Windows Pinned Apps**: On startup (and via **Sync Pinned Apps from Windows Taskbar** in Settings), Project Crystal imports your actual pinned Windows Taskbar shortcuts and Store/UWP apps (`%APPDATA%\...\User Pinned\TaskBar` and `Taskband\Favorites`), deduplicating multi-window instances cleanly.
 
+- **Genie Minimize, Restore & Cold Launch**: Minimizing, restoring, closing, or launching apps from the Dock, Launcher, or Exposé plays a GPU-accelerated curved Genie transition directly to/from the app's live Dock slot across Bottom, Left, or Right Dock positions.
+- **Interactive Power Vibes**: Click the top-right Power icon on the Menu Bar, the **Pull the Plug / Power Vibes...** pill in Control Center, or Crystal Menu to sleep, restart, safely exit Crystal, or shut down Windows after restoring the taskbar cleanly.
+
 ## Keyboard Shortcuts
 | Shortcut | Action |
 |---|---|

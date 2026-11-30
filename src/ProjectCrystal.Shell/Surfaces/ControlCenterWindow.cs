@@ -42,6 +42,9 @@ public sealed class ControlCenterWindow : GlassWindowBase
     private RectangleF _brightTrackRect;
     private bool _showDevicePicker;
 
+    private const int ClosedHeight = 566;
+    private const int ExpandedHeight = 632;
+
     protected override PanelMotionPreset MotionPreset => PanelMotionPreset.MacPopover;
 
     public event Action<SnapTarget>? SnapRequested;
@@ -68,13 +71,25 @@ public sealed class ControlCenterWindow : GlassWindowBase
         _onOpenSettings = onOpenSettings;
         _onOpenExpose = onOpenExpose;
 
-        SetBounds(0, 0, 368, 566);
+        SetBounds(0, 0, 368, ClosedHeight);
 
-        Deactivate += (_, __) => { _showDevicePicker = false; HideAnimated(-10f); };
+        Deactivate += (_, __) =>
+        {
+            _showDevicePicker = false;
+            Height = ClosedHeight;
+            HideAnimated(-10f);
+        };
         MouseDown += OnCcMouseDown;
         MouseMove += OnCcMouseMove;
         MouseUp += (_, __) => { _draggingSlider = ""; MarkDirty(); };
         MouseLeave += (_, __) => { _hoverId = ""; MarkDirty(); };
+    }
+
+    private int ComputeDesiredHeight()
+    {
+        int h = _showDevicePicker ? ExpandedHeight : ClosedHeight;
+        if (!string.IsNullOrEmpty(_statusMessage)) h += 20;
+        return h;
     }
 
     public void ToggleAt(Rectangle monitorBounds, int menuBarHeight)
@@ -84,9 +99,12 @@ public sealed class ControlCenterWindow : GlassWindowBase
             HideAnimated(-10f);
             return;
         }
+        _showDevicePicker = false;
+        _statusMessage = "";
+        int desiredH = Math.Min(ClosedHeight, monitorBounds.Height - menuBarHeight - 24);
         int x = monitorBounds.Right - Width - 12;
         int y = monitorBounds.Y + menuBarHeight + 10;
-        SetBounds(x, y, Width, Height);
+        SetBounds(x, y, Width, desiredH);
         _ = RefreshStateAsync();
         ShowAnimated(-12f);
     }
@@ -195,7 +213,8 @@ public sealed class ControlCenterWindow : GlassWindowBase
 
         if (!string.IsNullOrEmpty(_statusMessage))
         {
-            CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, _statusMessage, 20, Height - 26, Width - 40, 18, 10.5f, pal.SecondaryText, FontWeight.Medium, TextAlignment.Center);
+            Height = ComputeDesiredHeight();
+            CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, _statusMessage, 20, Height - 24, Width - 40, 18, 10.5f, pal.SecondaryText, FontWeight.Medium, TextAlignment.Center);
         }
     }
 
@@ -353,7 +372,7 @@ public sealed class ControlCenterWindow : GlassWindowBase
         var devBtn = new RectangleF(x + 12, y + 8, w - 24, 20);
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, defName, x + 14, y + 8, w - 92, 18, 11.5f, pal.SecondaryText, FontWeight.SemiBold);
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, _showDevicePicker ? "Hide" : "Output", x + w - 72, y + 8, 58, 18, 11f, pal.Accent, FontWeight.SemiBold, TextAlignment.Trailing);
-        _controls.Add(("audioDevices", devBtn, _ => { _showDevicePicker = !_showDevicePicker; Height = _showDevicePicker ? 586 : 520; MarkDirty(); }));
+        _controls.Add(("audioDevices", devBtn, _ => { _showDevicePicker = !_showDevicePicker; Height = ComputeDesiredHeight(); MarkDirty(); }));
 
         var muteBtn = new RectangleF(x + 10, y + 36, 26, 26);
         CrystalUIHelpers.DrawVolumeIcon(d2d, x + 22, y + 50, 15, _muted ? pal.Danger : pal.PrimaryText, _volume, _muted);
