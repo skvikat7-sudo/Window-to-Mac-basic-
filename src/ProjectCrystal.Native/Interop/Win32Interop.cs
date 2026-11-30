@@ -46,6 +46,8 @@ public static class Win32Interop
 
     public const int WM_HOTKEY = 0x0312;
     public const int WM_CLOSE = 0x0010;
+    public const int WM_SYSCOMMAND = 0x0112;
+    public const nint SC_MINIMIZE = 0xF020;
     public const int WM_SETTINGCHANGE = 0x001A;
     public const int WM_NCHITTEST = 0x0084;
     public const int HTTRANSPARENT = -1;
@@ -67,6 +69,9 @@ public static class Win32Interop
     public const uint EVENT_OBJECT_CREATE = 0x8000;
     public const uint EVENT_OBJECT_DESTROY = 0x8001;
     public const uint EVENT_OBJECT_SHOW = 0x8002;
+    public const uint EVENT_OBJECT_HIDE = 0x8003;
+    public const uint EVENT_OBJECT_CLOAKED = 0x8017;
+    public const uint EVENT_OBJECT_UNCLOAKED = 0x8018;
     public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
     public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
     public const int OBJID_WINDOW = 0;
@@ -223,6 +228,9 @@ public static class Win32Interop
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool SetLayeredWindowAttributes(nint hWnd, uint crKey, byte bAlpha, uint dwFlags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool GetLayeredWindowAttributes(nint hWnd, out uint pcrKey, out byte pbAlpha, out uint pdwFlags);
 
     [DllImport("user32.dll")]
     public static extern bool ShowWindow(nint hWnd, int nCmdShow);

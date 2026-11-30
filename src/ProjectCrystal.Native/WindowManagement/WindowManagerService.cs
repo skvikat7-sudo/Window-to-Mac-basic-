@@ -27,9 +27,60 @@ public sealed class WindowManagerService
 {
     private readonly uint _ownPid = (uint)Environment.ProcessId;
     private readonly List<nint> _desktopHiddenWindows = new();
+    private readonly Dictionary<nint, DateTime> _closingWindows = new();
+    private readonly object _closingLock = new();
     private nint _lastExternalForeground;
 
     public nint LastExternalForeground => _lastExternalForeground;
+
+    public void MarkWindowClosing(nint hwnd, int ttlMs = 4000)
+    {
+        if (hwnd == 0) return;
+        lock (_closingLock)
+            _closingWindows[hwnd] = DateTime.UtcNow.AddMilliseconds(Math.Clamp(ttlMs, 500, 15000));
+        if (_lastExternalForeground == hwnd)
+            _lastExternalForeground = 0;
+    }
+
+    public void UnmarkWindowClosing(nint hwnd)
+    {
+        if (hwnd == 0) return;
+        lock (_closingLock)
+            _closingWindows.Remove(hwnd);
+    }
+
+    public void NotifyWindowClosed(nint hwnd)
+    {
+        if (hwnd == 0) return;
+        lock (_closingLock)
+            _closingWindows.Remove(hwnd);
+        _desktopHiddenWindows.Remove(hwnd);
+        if (_lastExternalForeground == hwnd)
+            _lastExternalForeground = 0;
+    }
+
+    private bool IsWindowClosingOrAlphaHidden(nint hwnd, int exStyle)
+    {
+        lock (_closingLock)
+        {
+            if (_closingWindows.TryGetValue(hwnd, out var until))
+            {
+                if (DateTime.UtcNow < until)
+                    return true;
+                _closingWindows.Remove(hwnd);
+            }
+        }
+
+        if ((exStyle & Win32Interop.WS_EX_LAYERED) != 0
+            && Win32Interop.GetLayeredWindowAttributes(hwnd, out _, out byte alpha, out uint lwaFlags)
+            && (lwaFlags & Win32Interop.LWA_ALPHA) != 0
+            && alpha == 0)
+        {
+            return true;
+        }
+
+        return false;
+    }
 
     public IReadOnlyList<WindowInfo> GetOpenWindows()
     {
@@ -60,6 +111,9 @@ public sealed class WindowManagerService
                 return true;
 
             if (Win32Interop.DwmGetWindowAttribute(hwnd, Win32Interop.DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0)
+                return true;
+
+            if (IsWindowClosingOrAlphaHidden(hwnd, exStyle))
                 return true;
 
             int len = Win32Interop.GetWindowTextLength(hwnd);
@@ -125,7 +179,7 @@ public sealed class WindowManagerService
                 if (screens[i].Bounds.Contains(cx, cy)) { monIdx = i; break; }
             }
 
-            if (hwnd == fgHwnd)
+            if (hwnd == fgHwnd && !isMinimized)
                 _lastExternalForeground = hwnd;
 
             results.Add(new WindowInfo(
@@ -137,9 +191,9 @@ public sealed class WindowManagerService
                 Y: rect.Top,
                 Width: rect.Width,
                 Height: rect.Height,
-                IsMinimized: Win32Interop.IsIconic(hwnd),
+                IsMinimized: isMinimized,
                 IsMaximized: Win32Interop.IsZoomed(hwnd),
-                IsForeground: hwnd == fgHwnd,
+                IsForeground: hwnd == fgHwnd && !isMinimized,
                 MonitorIndex: monIdx,
                 ExecutablePath: exePath));
 
@@ -149,24 +203,50 @@ public sealed class WindowManagerService
         return results;
     }
 
-    public WindowInfo? GetForegroundExternalWindow()
+    public WindowInfo? GetForegroundExternalWindow(IReadOnlyList<WindowInfo>? cachedOpenWindows = null)
     {
         nint fg = Win32Interop.GetForegroundWindow();
         if (fg != 0)
         {
-            Win32Interop.GetWindowThreadProcessId(fg, out uint pid);
-            if (pid != _ownPid)
-                _lastExternalForeground = fg;
+            if (fg == Win32Interop.GetShellWindow())
+            {
+                _lastExternalForeground = 0;
+            }
+            else
+            {
+                Win32Interop.GetWindowThreadProcessId(fg, out uint pid);
+                if (pid != _ownPid)
+                {
+                    var clsSb = new StringBuilder(64);
+                    Win32Interop.GetClassName(fg, clsSb, clsSb.Capacity);
+                    string cls = clsSb.ToString();
+                    if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd")
+                        _lastExternalForeground = 0;
+                    else
+                        _lastExternalForeground = fg;
+                }
+            }
         }
 
         nint target = _lastExternalForeground;
         if (target == 0) return null;
-        return GetOpenWindows().FirstOrDefault(w => w.Handle == target);
+        if (!Win32Interop.IsWindow(target) || !Win32Interop.IsWindowVisible(target) || Win32Interop.IsIconic(target))
+        {
+            _lastExternalForeground = 0;
+            return null;
+        }
+
+        var openList = cachedOpenWindows ?? GetOpenWindows();
+        var match = openList.FirstOrDefault(w => w.Handle == target && !w.IsMinimized);
+        if (match == null)
+            _lastExternalForeground = 0;
+        return match;
     }
 
     public void FocusWindow(nint hwnd)
     {
         if (hwnd == 0) return;
+        UnmarkWindowClosing(hwnd);
         try
         {
             if (Win32Interop.IsIconic(hwnd))
@@ -201,7 +281,11 @@ public sealed class WindowManagerService
 
     public void MinimizeWindow(nint hwnd)
     {
-        if (hwnd != 0) Win32Interop.ShowWindowAsync(hwnd, Win32Interop.SW_MINIMIZE);
+        if (hwnd == 0 || !Win32Interop.IsWindow(hwnd)) return;
+        if (_lastExternalForeground == hwnd)
+            _lastExternalForeground = 0;
+        if (!Win32Interop.ShowWindowAsync(hwnd, Win32Interop.SW_MINIMIZE))
+            Win32Interop.PostMessage(hwnd, Win32Interop.WM_SYSCOMMAND, Win32Interop.SC_MINIMIZE, 0);
     }
 
     public bool ToggleShowDesktop()

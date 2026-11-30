@@ -273,7 +273,8 @@ public sealed class DockWindow : GlassWindowBase
                     var b = next[i];
                     if (a.Id != b.Id || a.IsRunning != b.IsRunning || a.IsForeground != b.IsForeground
                         || a.IsMinimized != b.IsMinimized || a.WindowCount != b.WindowCount
-                        || a.ActiveWindowHandle != b.ActiveWindowHandle || a.Name != b.Name)
+                        || a.ActiveWindowHandle != b.ActiveWindowHandle || a.Name != b.Name
+                        || !AreHandleListsEqual(a.WindowHandles, b.WindowHandles))
                     {
                         changed = true;
                         break;
@@ -282,8 +283,16 @@ public sealed class DockWindow : GlassWindowBase
             }
             if (changed)
             {
+                bool shrunkOrShifted = _items.Count != next.Count
+                    || (_hoverSlotIdx >= 0 && _hoverSlotIdx < _renderedSlots.Count
+                        && !next.Any(n => n.Id == _renderedSlots[_hoverSlotIdx].Item.Id && n.IsRunning));
                 _items.Clear();
                 _items.AddRange(next);
+                if (shrunkOrShifted)
+                {
+                    _hoverSlotIdx = -1;
+                    _lastTooltipText = "";
+                }
             }
         }
         if (changed)
@@ -291,6 +300,19 @@ public sealed class DockWindow : GlassWindowBase
             ComputeLayoutAndSlots();
             MarkDirty();
         }
+    }
+
+    private static bool AreHandleListsEqual(IReadOnlyList<nint>? a, IReadOnlyList<nint>? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        int ca = a?.Count ?? 0;
+        int cb = b?.Count ?? 0;
+        if (ca != cb) return false;
+        for (int i = 0; i < ca; i++)
+        {
+            if (a![i] != b![i]) return false;
+        }
+        return true;
     }
 
     public IReadOnlyList<DockItemView> GetCurrentItems()
@@ -353,6 +375,89 @@ public sealed class DockWindow : GlassWindowBase
             }
         }
         if (changed) MarkDirty();
+    }
+
+    public void NotifyWindowClosed(nint hwnd)
+    {
+        if (hwnd == 0) return;
+        bool changed = false;
+        bool hoverRemoved = false;
+        string? hoveredId = (_hoverSlotIdx >= 0 && _hoverSlotIdx < _renderedSlots.Count)
+            ? _renderedSlots[_hoverSlotIdx].Item.Id
+            : null;
+
+        lock (_items)
+        {
+            for (int i = _items.Count - 1; i >= 0; i--)
+            {
+                var item = _items[i];
+                bool matches = item.ActiveWindowHandle == hwnd
+                    || (item.WindowHandles != null && item.WindowHandles.Contains(hwnd));
+                if (!matches) continue;
+
+                var remaining = item.WindowHandles != null
+                    ? item.WindowHandles.Where(h => h != hwnd && Win32Interop.IsWindow(h) && Win32Interop.IsWindowVisible(h)).ToArray()
+                    : Array.Empty<nint>();
+
+                if (remaining.Length > 0)
+                {
+                    nint fg = Win32Interop.GetForegroundWindow();
+                    nint nextPrimary = remaining.FirstOrDefault(h => h == fg);
+                    if (nextPrimary == 0) nextPrimary = remaining.FirstOrDefault(h => !Win32Interop.IsIconic(h));
+                    if (nextPrimary == 0) nextPrimary = remaining[0];
+                    _items[i] = item with
+                    {
+                        ActiveWindowHandle = nextPrimary,
+                        WindowCount = remaining.Length,
+                        WindowHandles = remaining,
+                        IsForeground = remaining.Contains(fg) && !Win32Interop.IsIconic(fg),
+                        IsMinimized = remaining.All(Win32Interop.IsIconic)
+                    };
+                    changed = true;
+                }
+                else if (item.IsPinned)
+                {
+                    _items[i] = item with
+                    {
+                        IsRunning = false,
+                        IsForeground = false,
+                        IsMinimized = false,
+                        ActiveWindowHandle = 0,
+                        WindowCount = 1,
+                        WindowHandles = null
+                    };
+                    if (hoveredId == item.Id) hoverRemoved = true;
+                    changed = true;
+                }
+                else
+                {
+                    if (hoveredId == item.Id) hoverRemoved = true;
+                    _items.RemoveAt(i);
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                // Remove sep-run if no unpinned running windows remain
+                int sepIdx = _items.FindIndex(x => x.Id == "sep-run");
+                if (sepIdx >= 0 && !_items.Any(x => x.Id.StartsWith("win:", StringComparison.Ordinal)))
+                    _items.RemoveAt(sepIdx);
+            }
+        }
+
+        if (changed)
+        {
+            if (hoverRemoved)
+            {
+                _hoverSlotIdx = -1;
+                _lastTooltipText = "";
+                _tooltipAlpha.Target = 0f;
+                _hoverPillAlpha.Target = 0f;
+            }
+            ComputeLayoutAndSlots();
+            MarkDirty();
+        }
     }
 
     private static List<WindowInfo> FindAllMatchingWindows(PinnedAppEntry pin, IReadOnlyList<WindowInfo> windows, HashSet<nint> alreadyUsed)
@@ -570,6 +675,8 @@ public sealed class DockWindow : GlassWindowBase
 
         _tooltipAlpha.Target = (_hoverSlotIdx >= 0 && _hoverSlotIdx < _renderedSlots.Count) ? 1f : 0f;
         moving |= _tooltipAlpha.Step(dtSeconds, 520f, 34f, instant);
+        if (_hoverSlotIdx < 0 && _tooltipAlpha.Value <= 0.04f && !string.IsNullOrEmpty(_lastTooltipText))
+            _lastTooltipText = "";
 
         if (_hoverSlotIdx >= 0 && _hoverSlotIdx < _renderedSlots.Count)
         {
@@ -973,8 +1080,22 @@ public sealed class DockWindow : GlassWindowBase
         }
         else if (item.IsRunning && item.ActiveWindowHandle != 0)
         {
-            var handles = item.WindowHandles;
             nint target = item.ActiveWindowHandle;
+            if (!Win32Interop.IsWindow(target) || !Win32Interop.IsWindowVisible(target))
+            {
+                NotifyWindowClosed(target);
+                RebuildItems(_windowMgr.GetOpenWindows());
+                if (item.IsPinned)
+                {
+                    if (GenieLaunchRequested != null)
+                        GenieLaunchRequested.Invoke(item, iconScreenRect);
+                    else
+                        _appsService.LaunchApp(item.Target, item.Arguments);
+                }
+                return;
+            }
+
+            var handles = item.WindowHandles;
             bool handledByGenie = false;
             if (item.IsForeground && !item.IsMinimized)
             {

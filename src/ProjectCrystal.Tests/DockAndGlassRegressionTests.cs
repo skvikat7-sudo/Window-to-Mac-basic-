@@ -510,4 +510,105 @@ public sealed class DockAndGlassRegressionTests
         sta.Join();
         if (threadEx != null) throw new Exception("ControlCenter test failed", threadEx);
     }
+
+    [Fact]
+    public void DockWindow_NotifyWindowClosed_ImmediatelyClearsRunningStateWhileDockRemainsHovered()
+    {
+        Exception? threadEx = null;
+        var sta = new Thread(() =>
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "ProjectCrystalCloseSync_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+                using var gpu = new GpuDeviceContext();
+                var cfgMgr = new ConfigManager(tempDir);
+                cfgMgr.Update(c =>
+                {
+                    c.Dock.Enabled = true;
+                    c.Dock.Position = DockPosition.Bottom;
+                    c.Dock.AutoHide = true;
+                    c.Dock.AutoHideDelayMs = 650;
+                    c.Dock.ShowRecentApps = true;
+                    c.Dock.ShowSeparators = true;
+                    c.Dock.PinnedApps = new List<PinnedAppEntry>
+                    {
+                        new() { Id = "vscode", Name = "VS Code", Target = @"C:\Apps\Code.exe" }
+                    };
+                }, false);
+
+                var apps = new InstalledAppsService();
+                var icons = new IconTextureRegistry(apps);
+                var winMgr = new WindowManagerService();
+                var mon = new Rectangle(0, 0, 1920, 1080);
+
+                using var dock = new DockWindow(
+                    gpu, cfgMgr, null, mon, icons, apps, winMgr,
+                    () => false, _ => false, (_, __) => { }, (_, __) => { }, () => { }, () => { });
+
+                nint vsCodeHwnd = 0x112233;
+                nint vsIdeHwnd = 0x445566;
+                var openWindows = new[]
+                {
+                    new WindowInfo(vsCodeHwnd, "Program.cs - VS Code", "VS Code", 101, 0, 0, 1920, 1080, false, true, false, 0, @"C:\Apps\Code.exe"),
+                    new WindowInfo(vsIdeHwnd, "Solution - Microsoft Visual Studio", "devenv", 102, 0, 0, 1920, 1080, false, true, true, 0, @"C:\Program Files\Microsoft Visual Studio\devenv.exe")
+                };
+
+                dock.PollEdgeTrigger(new Point(960, mon.Bottom - 4));
+                dock.RebuildItems(openWindows);
+                Application.DoEvents();
+                dock.TickAndRenderIfNeeded();
+                Assert.True(dock.Visible);
+
+                var beforeItems = dock.GetCurrentItems();
+                Assert.Contains(beforeItems, i => i.IsPinned && i.IsRunning && i.ActiveWindowHandle == vsCodeHwnd);
+                Assert.Contains(beforeItems, i => !i.IsPinned && i.IsRunning && i.IsForeground && i.ActiveWindowHandle == vsIdeHwnd);
+
+                // Simulate cursor staying inside the Dock while closing unpinned Visual Studio
+                dock.PollEdgeTrigger(new Point(960, mon.Bottom - 24));
+                dock.NotifyWindowClosed(vsIdeHwnd);
+                dock.TickAndRenderIfNeeded();
+
+                var afterUnpinnedClose = dock.GetCurrentItems();
+                Assert.DoesNotContain(afterUnpinnedClose, i => i.ActiveWindowHandle == vsIdeHwnd);
+                Assert.DoesNotContain(afterUnpinnedClose, i => i.Id == "sep-run");
+                Assert.True(dock.Visible);
+
+                // Close pinned VS Code as well: pinned slot must remain, with running/foreground cleared immediately
+                dock.NotifyWindowClosed(vsCodeHwnd);
+                dock.TickAndRenderIfNeeded();
+                var afterPinnedClose = dock.GetCurrentItems();
+                var pinSlot = Assert.Single(afterPinnedClose, i => i.Id == "pin:vscode");
+                Assert.False(pinSlot.IsRunning);
+                Assert.False(pinSlot.IsForeground);
+                Assert.False(pinSlot.IsMinimized);
+                Assert.Equal(0, pinSlot.ActiveWindowHandle);
+                Assert.Null(pinSlot.WindowHandles);
+
+                dock.Close();
+            }
+            catch (Exception ex) { threadEx = ex; }
+            finally { try { Directory.Delete(tempDir, true); } catch { } }
+        });
+        sta.SetApartmentState(ApartmentState.STA);
+        sta.Start();
+        sta.Join();
+        if (threadEx != null) throw new Exception("Dock close sync test failed", threadEx);
+    }
+
+    [Fact]
+    public void WindowManagerService_MarkWindowClosingAndNotifyClosed_ClearsTrackedForeground()
+    {
+        var winMgr = new WindowManagerService();
+        nint fakeHwnd = 0x778899;
+
+        winMgr.MarkWindowClosing(fakeHwnd, 2000);
+        winMgr.NotifyWindowClosed(fakeHwnd);
+        winMgr.UnmarkWindowClosing(fakeHwnd);
+
+        Assert.Equal(0, winMgr.LastExternalForeground);
+        // Must not treat a non-existent or desktop handle as active external foreground
+        var fg = winMgr.GetForegroundExternalWindow(Array.Empty<WindowInfo>());
+        Assert.Null(fg);
+    }
 }

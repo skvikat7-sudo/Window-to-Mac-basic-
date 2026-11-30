@@ -84,8 +84,17 @@ public sealed class ShellCoordinator : IDisposable
     private readonly Dictionary<uint, string> _pidStemCache = new();
     private readonly Dictionary<nint, WindowInfo> _trackedWindows = new();
     private readonly HashSet<nint> _transitionsDisabledHwnds = new();
+    private readonly Dictionary<nint, DateTime> _closingHwnds = new();
     private readonly Control _uiMarshaler = new();
     private bool _deferredDockSyncAfterGenie;
+    private bool _isPollingStatus;
+    private NetworkStatusInfo _lastNetStatus = new(false, false, false, false, "Checking...", "Offline", "-", 0, 0);
+    private BluetoothStatusInfo _lastBtStatus = new(false, false, "Unavailable", 0);
+    private BatteryStatusInfo _lastBatStatus = new(false, true, 100, -1, "AC Desktop");
+    private MediaSessionInfo _lastMediaStatus = new(false, "", "", "", "", false, false, false, false, null);
+    private float _lastVolumeScalar = 0.5f;
+    private bool _lastIsMuted;
+    private int _lastNotifCount;
 
     private readonly HotkeyMessageWindow _hotkeyWin = new();
     private readonly NotifyIcon _trayIcon;
@@ -155,6 +164,11 @@ public sealed class ShellCoordinator : IDisposable
         {
             if (!_uiMarshaler.IsDisposed && _preHiddenLaunchHwnds.ContainsKey(hwnd))
                 _uiMarshaler.BeginInvoke(() => OnExternalWindowShown(hwnd));
+        };
+        _lifecycleMonitor.WindowHidden += hwnd =>
+        {
+            if (!_uiMarshaler.IsDisposed)
+                _uiMarshaler.BeginInvoke(() => OnExternalWindowHidden(hwnd));
         };
         _lifecycleMonitor.WindowDestroyed += hwnd =>
         {
@@ -459,6 +473,8 @@ public sealed class ShellCoordinator : IDisposable
 
     private async Task PollSystemStatusAsync()
     {
+        if (_isPollingStatus || _disposed) return;
+        _isPollingStatus = true;
         try
         {
             if (_genieOverlay?.HasActiveAnimations ?? false)
@@ -467,8 +483,9 @@ public sealed class ShellCoordinator : IDisposable
             if (!_safeMode)
                 _shellSvc.EnsureTaskbarRemainsHiddenIfNeeded(_configMgr.Current.ShellMode);
 
+            // Push live window/Dock/MenuBar state immediately BEFORE async network/BT/media/notification queries
             var openWins = _windowMgr.GetOpenWindows();
-            var fgWin = _windowMgr.GetForegroundExternalWindow();
+            var fgWin = _windowMgr.GetForegroundExternalWindow(openWins);
 
             _trackedWindows.Clear();
             foreach (var w in openWins)
@@ -482,45 +499,84 @@ public sealed class ShellCoordinator : IDisposable
                 _widgetsHost.IsOccluded = fgWin != null && !fgWin.IsMinimized
                     && (fgWin.IsMaximized || (fgWin.Width >= 1400 && fgWin.Height >= 860));
             }
-            var net = await _networkSvc.GetNetworkStatusAsync();
-            var bt = await _networkSvc.GetBluetoothStatusAsync();
-            var bat = PowerBatteryService.GetBatteryStatus();
-            var media = await _mediaSvc.GetCurrentAsync();
-            var (vol, muted, _) = _audioSvc.GetMasterVolumeState();
-            if (_notifSvc.IsSupportedAndAllowed)
-                await _notifSvc.RefreshAsync();
-            int notifCount = _notifSvc.GetNotifications().Count;
 
-            if (_genieOverlay?.HasActiveAnimations ?? false)
+            foreach (var d in _docks)
+                d.RebuildItems(openWins);
+
+            foreach (var mb in _menuBars)
+            {
+                mb.UpdateLiveStatus(fgWin, _lastNetStatus, _lastBtStatus, _lastBatStatus, _lastMediaStatus, _lastVolumeScalar, _lastIsMuted, _lastNotifCount);
+                mb.RefreshClockIfChanged();
+            }
+
+            CleanupExpiredHiddenWindows();
+
+            try
+            {
+                _lastNetStatus = await _networkSvc.GetNetworkStatusAsync();
+                _lastBtStatus = await _networkSvc.GetBluetoothStatusAsync();
+                _lastBatStatus = PowerBatteryService.GetBatteryStatus();
+                _lastMediaStatus = await _mediaSvc.GetCurrentAsync();
+                var (vol, muted, _) = _audioSvc.GetMasterVolumeState();
+                _lastVolumeScalar = vol;
+                _lastIsMuted = muted;
+                if (_notifSvc.IsSupportedAndAllowed)
+                    await _notifSvc.RefreshAsync();
+                _lastNotifCount = _notifSvc.GetNotifications().Count;
+            }
+            catch (Exception ex)
+            {
+                CrystalLogger.Debug("StatusPoll", $"Async telemetry poll skipped: {ex.Message}");
+            }
+
+            if (_disposed || (_genieOverlay?.HasActiveAnimations ?? false))
             {
                 _deferredDockSyncAfterGenie = true;
                 return;
             }
 
+            var latestWins = _windowMgr.GetOpenWindows();
+            var latestFg = _windowMgr.GetForegroundExternalWindow(latestWins);
             foreach (var mb in _menuBars)
             {
-                mb.UpdateLiveStatus(fgWin, net, bt, bat, media, vol, muted, notifCount);
+                mb.UpdateLiveStatus(latestFg, _lastNetStatus, _lastBtStatus, _lastBatStatus, _lastMediaStatus, _lastVolumeScalar, _lastIsMuted, _lastNotifCount);
                 mb.RefreshClockIfChanged();
             }
 
             foreach (var d in _docks)
-                d.RebuildItems(openWins);
+                d.RebuildItems(latestWins);
 
             _widgetsHost?.UpdateMetrics();
-            _widgetsHost?.SetMediaSnapshot(media);
-            CleanupExpiredHiddenWindows();
+            _widgetsHost?.SetMediaSnapshot(_lastMediaStatus);
         }
         catch (Exception ex)
         {
             CrystalLogger.Debug("StatusPoll", $"Poll skipped: {ex.Message}");
+        }
+        finally
+        {
+            _isPollingStatus = false;
         }
     }
 
     private void RefreshDockWindows()
     {
         var openWins = _windowMgr.GetOpenWindows();
+        var fgWin = _windowMgr.GetForegroundExternalWindow(openWins);
+        _trackedWindows.Clear();
+        foreach (var w in openWins)
+            _trackedWindows[w.Handle] = w;
+        if (_widgetsHost != null)
+        {
+            _widgetsHost.IsOccluded = fgWin != null && !fgWin.IsMinimized
+                && (fgWin.IsMaximized || (fgWin.Width >= 1400 && fgWin.Height >= 860));
+        }
         foreach (var d in _docks) d.RebuildItems(openWins);
-        foreach (var mb in _menuBars) mb.MarkDirty();
+        foreach (var mb in _menuBars)
+        {
+            mb.UpdateLiveStatus(fgWin, _lastNetStatus, _lastBtStatus, _lastBatStatus, _lastMediaStatus, _lastVolumeScalar, _lastIsMuted, _lastNotifCount);
+            mb.RefreshClockIfChanged();
+        }
     }
 
     private void ToggleShowDesktop()
@@ -933,18 +989,51 @@ public sealed class ShellCoordinator : IDisposable
     private void CleanupExpiredHiddenWindows()
     {
         DateTime now = DateTime.UtcNow;
+        bool syncNeeded = false;
+
+        foreach (var ckv in _closingHwnds.ToArray())
+        {
+            nint ch = ckv.Key;
+            if (!Win32Interop.IsWindow(ch) || !Win32Interop.IsWindowVisible(ch))
+            {
+                _closingHwnds.Remove(ch);
+                _hiddenTempWindows.Remove(ch);
+                _windowMgr.NotifyWindowClosed(ch);
+                WindowSnapshotService.Invalidate(ch);
+                syncNeeded = true;
+            }
+            else if (now >= ckv.Value)
+            {
+                _closingHwnds.Remove(ch);
+                _windowMgr.UnmarkWindowClosing(ch);
+                syncNeeded = true;
+            }
+        }
+
         if (_hiddenTempWindows.Count > 0)
         {
             foreach (var kv in _hiddenTempWindows.ToArray())
             {
-                if (now >= kv.Value.RestoreDeadlineUtc || !Win32Interop.IsWindow(kv.Key))
+                nint h = kv.Key;
+                bool isAlive = Win32Interop.IsWindow(h) && Win32Interop.IsWindowVisible(h);
+                if (!isAlive)
                 {
-                    if (Win32Interop.IsWindow(kv.Key))
+                    _hiddenTempWindows.Remove(h);
+                    continue;
+                }
+
+                nint popup = Win32Interop.GetLastActivePopup(h);
+                bool hasModalPrompt = popup != 0 && popup != h && Win32Interop.IsWindowVisible(popup);
+                if (hasModalPrompt || now >= kv.Value.RestoreDeadlineUtc)
+                {
+                    CrystalLogger.Debug("Genie", $"Failsafe restoring hidden temp window 0x{h:X} (modalPrompt={hasModalPrompt})");
+                    Win32Interop.RestoreWindowVisibility(h, kv.Value.PrevExStyle, kv.Value.UsedDwmCloak);
+                    _hiddenTempWindows.Remove(h);
+                    if (_closingHwnds.Remove(h))
                     {
-                        CrystalLogger.Debug("Genie", $"Failsafe restoring hidden temp window 0x{kv.Key:X}");
-                        Win32Interop.RestoreWindowVisibility(kv.Key, kv.Value.PrevExStyle, kv.Value.UsedDwmCloak);
+                        _windowMgr.UnmarkWindowClosing(h);
+                        syncNeeded = true;
                     }
-                    _hiddenTempWindows.Remove(kv.Key);
                 }
             }
         }
@@ -963,6 +1052,8 @@ public sealed class ShellCoordinator : IDisposable
         }
 
         _pendingLaunches.RemoveAll(l => now >= l.ExpiresUtc);
+        if (syncNeeded && !(_genieOverlay?.HasActiveAnimations ?? false))
+            RefreshDockWindows();
     }
 
     private void RestoreAllHiddenWindows()
@@ -970,6 +1061,7 @@ public sealed class ShellCoordinator : IDisposable
         foreach (var kv in _hiddenTempWindows.ToArray())
             Win32Interop.RestoreWindowVisibility(kv.Key, kv.Value.PrevExStyle, kv.Value.UsedDwmCloak);
         _hiddenTempWindows.Clear();
+        _closingHwnds.Clear();
 
         foreach (var kv in _preHiddenLaunchHwnds.ToArray())
             Win32Interop.RestoreWindowVisibility(kv.Key, kv.Value.PrevExStyle, kv.Value.UsedDwmCloak);
@@ -1100,7 +1192,7 @@ public sealed class ShellCoordinator : IDisposable
         if (hwnd == 0 || !Win32Interop.IsWindow(hwnd) || Win32Interop.IsIconic(hwnd)) return;
         if (_genieOverlay != null && _genieOverlay.IsAnimatingHwnd(hwnd, out bool curIsEmerge) && !curIsEmerge)
             return;
-        SuppressMinimizeEvents(hwnd, 1500);
+        SuppressMinimizeEvents(hwnd, 2200);
         _pendingRestoreHwnds.Remove(hwnd);
         EnsureDwmTransitionSuppressed(hwnd);
 
@@ -1120,12 +1212,31 @@ public sealed class ShellCoordinator : IDisposable
                 fallbackIconRect,
                 _configMgr.Current.Dock.Position,
                 liveTargetRectProvider: dock != null ? () => dock.GetIconScreenRectForWindow(hwnd, hintExe, hintTitle) : null,
-                dockPosProvider: () => _configMgr.Current.Dock.Position);
+                dockPosProvider: () => _configMgr.Current.Dock.Position,
+                onComplete: () => _deferredDockSyncAfterGenie = true);
             if (flushDwm)
                 Win32Interop.DwmFlush(); // Present Frame 0 before hiding real HWND to prevent 1-frame empty flash
         }
         foreach (var d in _docks) d.NotifyWindowMinimized(hwnd);
         _windowMgr.MinimizeWindow(hwnd);
+
+        // Verify async minimize took effect (e.g. Electron / Visual Studio frameless windows) without letting Dock drift stale
+        _ = Task.Delay(180).ContinueWith(_ =>
+        {
+            if (_uiMarshaler.IsDisposed || _disposed) return;
+            _uiMarshaler.BeginInvoke(() =>
+            {
+                if (_disposed || _pendingRestoreHwnds.Contains(hwnd) || !Win32Interop.IsWindow(hwnd)) return;
+                if (Win32Interop.IsWindowVisible(hwnd) && !Win32Interop.IsIconic(hwnd) && IsSuppressed(_suppressedMinimizeHwnds, hwnd))
+                {
+                    Win32Interop.PostMessage(hwnd, Win32Interop.WM_SYSCOMMAND, Win32Interop.SC_MINIMIZE, 0);
+                }
+                if (!(_genieOverlay?.HasActiveAnimations ?? false))
+                    RefreshDockWindows();
+                else
+                    _deferredDockSyncAfterGenie = true;
+            });
+        });
     }
 
     private void RestoreWindowWithGenie(nint hwnd, Rectangle? explicitIconRect = null)
@@ -1249,17 +1360,23 @@ public sealed class ShellCoordinator : IDisposable
         if (hwnd == 0 || !Win32Interop.IsWindow(hwnd)) return;
         if (_genieOverlay != null && _genieOverlay.IsAnimatingHwnd(hwnd, out bool curIsEmerge) && !curIsEmerge)
             return;
-        SuppressMinimizeEvents(hwnd, 1500);
-        SuppressDestroyEvents(hwnd, 2000);
+        SuppressMinimizeEvents(hwnd, 2500);
+        SuppressDestroyEvents(hwnd, 4000);
         EnsureDwmTransitionSuppressed(hwnd);
+
+        _closingHwnds[hwnd] = DateTime.UtcNow.AddMilliseconds(3200);
+        _windowMgr.MarkWindowClosing(hwnd, 3200);
+        _trackedWindows.Remove(hwnd);
+        _pendingRestoreHwnds.Remove(hwnd);
 
         PeekDockForGenie(hwnd);
         bool allowWgc = !(_genieOverlay?.HasActiveAnimations ?? false);
         var snap = WindowSnapshotService.CaptureWindow(hwnd, allowScreenFallback: allowWgc, wgcFallback: _backdrop)
                    ?? WindowSnapshotService.GetCached(hwnd, TimeSpan.FromSeconds(12));
-        var winInfo = _windowMgr.GetOpenWindows().FirstOrDefault(w => w.Handle == hwnd)
-                      ?? (_trackedWindows.TryGetValue(hwnd, out var tracked) ? tracked : null);
-        var (hintExe, hintTitle, fallbackIconRect, dock) = ResolveWindowGenieTarget(hwnd, winInfo, explicitIconRect, ensureSlotExists: true);
+        var winInfo = _windowMgr.GetOpenWindows().FirstOrDefault(w => w.Handle == hwnd);
+        var (hintExe, hintTitle, fallbackIconRect, dock) = ResolveWindowGenieTarget(hwnd, winInfo, explicitIconRect, ensureSlotExists: false);
+
+        foreach (var d in _docks) d.NotifyWindowClosed(hwnd);
 
         if (snap != null && _genieOverlay != null && !_safeMode)
         {
@@ -1271,18 +1388,48 @@ public sealed class ShellCoordinator : IDisposable
                 dockPosProvider: () => _configMgr.Current.Dock.Position,
                 onComplete: () =>
                 {
-                    RestoreHiddenWindow(hwnd);
+                    // Never unconditionally unhide on collapse completion (slow-closing Visual Studio / VS Code
+                    // windows take >420ms to teardown); CleanupExpiredHiddenWindows reveals only if an owned modal
+                    // save prompt spawns or close is aborted after timeout.
                     WindowSnapshotService.Invalidate(hwnd);
                     _deferredDockSyncAfterGenie = true;
                 });
             Win32Interop.DwmFlush();
             if (Win32Interop.TryHideWindowVisually(hwnd, out int prevExStyle, out bool usedDwmCloak))
-                TrackHiddenWindow(hwnd, prevExStyle, usedDwmCloak, failsafeMs: 1800);
+                TrackHiddenWindow(hwnd, prevExStyle, usedDwmCloak, failsafeMs: 2800);
             _windowMgr.CloseWindow(hwnd);
+
+            _ = Task.Delay(300).ContinueWith(_ =>
+            {
+                if (_uiMarshaler.IsDisposed || _disposed) return;
+                _uiMarshaler.BeginInvoke(() =>
+                {
+                    if (!Win32Interop.IsWindow(hwnd) || !Win32Interop.IsWindowVisible(hwnd))
+                    {
+                        _closingHwnds.Remove(hwnd);
+                        _hiddenTempWindows.Remove(hwnd);
+                        _windowMgr.NotifyWindowClosed(hwnd);
+                        if (!(_genieOverlay?.HasActiveAnimations ?? false))
+                            RefreshDockWindows();
+                        return;
+                    }
+
+                    nint popup = Win32Interop.GetLastActivePopup(hwnd);
+                    if (popup != 0 && popup != hwnd && Win32Interop.IsWindowVisible(popup))
+                    {
+                        _closingHwnds.Remove(hwnd);
+                        _windowMgr.UnmarkWindowClosing(hwnd);
+                        RestoreHiddenWindow(hwnd);
+                        RefreshDockWindows();
+                    }
+                });
+            });
         }
         else
         {
+            WindowSnapshotService.Invalidate(hwnd);
             _windowMgr.CloseWindow(hwnd);
+            RefreshDockWindows();
         }
     }
 
@@ -1327,7 +1474,7 @@ public sealed class ShellCoordinator : IDisposable
 
     private void OnExternalForegroundChanged(nint hwnd)
     {
-        if (hwnd == 0 || _safeMode) return;
+        if (hwnd == 0 || _safeMode || _closingHwnds.ContainsKey(hwnd)) return;
 
         // Avoid blocking UI-thread EnumWindows (~80-120ms) while Genie VBlank frames are actively rendering
         if (_genieOverlay?.HasActiveAnimations ?? false)
@@ -1337,7 +1484,7 @@ public sealed class ShellCoordinator : IDisposable
             return;
         }
 
-        // Fast path: if all Docks already know this window and it's tracked, update Dock state in microseconds
+        // Fast path: if all Docks already know this window and it's tracked, update Dock & MenuBar cleanly
         bool anyDockMissed = false;
         foreach (var d in _docks)
         {
@@ -1353,10 +1500,38 @@ public sealed class ShellCoordinator : IDisposable
             winInfo = openWins.FirstOrDefault(w => w.Handle == hwnd);
         }
 
-        if (winInfo == null || winInfo.IsMinimized || winInfo.Width < 100 || winInfo.Height < 80) return;
+        if (winInfo == null || winInfo.IsMinimized || winInfo.Width < 100 || winInfo.Height < 80)
+        {
+            // When focus transitions to the desktop (e.g. closing the last app window), sync Dock/MenuBar/Widgets immediately
+            if (openWins != null)
+            {
+                var fgWin = _windowMgr.GetForegroundExternalWindow(openWins);
+                if (_widgetsHost != null)
+                {
+                    _widgetsHost.IsOccluded = fgWin != null && !fgWin.IsMinimized
+                        && (fgWin.IsMaximized || (fgWin.Width >= 1400 && fgWin.Height >= 860));
+                }
+                foreach (var d in _docks) d.RebuildItems(openWins);
+                foreach (var mb in _menuBars)
+                {
+                    mb.UpdateLiveStatus(fgWin, _lastNetStatus, _lastBtStatus, _lastBatStatus, _lastMediaStatus, _lastVolumeScalar, _lastIsMuted, _lastNotifCount);
+                    mb.RefreshClockIfChanged();
+                }
+            }
+            return;
+        }
 
         _trackedWindows[hwnd] = winInfo;
         EnsureDwmTransitionSuppressed(hwnd);
+
+        if (_widgetsHost != null)
+            _widgetsHost.IsOccluded = winInfo.IsMaximized || (winInfo.Width >= 1400 && winInfo.Height >= 860);
+
+        foreach (var mb in _menuBars)
+        {
+            mb.UpdateLiveStatus(winInfo, _lastNetStatus, _lastBtStatus, _lastBatStatus, _lastMediaStatus, _lastVolumeScalar, _lastIsMuted, _lastNotifCount);
+            mb.RefreshClockIfChanged();
+        }
 
         if (anyDockMissed && openWins != null)
         {
@@ -1379,9 +1554,10 @@ public sealed class ShellCoordinator : IDisposable
 
     private void OnExternalMinimizeStarted(nint hwnd)
     {
-        if (IsSuppressed(_suppressedMinimizeHwnds, hwnd) || _genieOverlay == null || _safeMode) return;
+        if (_closingHwnds.ContainsKey(hwnd) || IsSuppressed(_suppressedMinimizeHwnds, hwnd) || _genieOverlay == null || _safeMode) return;
+        if (!Win32Interop.IsWindow(hwnd) || !Win32Interop.IsWindowVisible(hwnd)) return;
         if (_genieOverlay.IsAnimatingHwnd(hwnd, out bool curEmerge) && !curEmerge) return;
-        SuppressMinimizeEvents(hwnd, 1400);
+        SuppressMinimizeEvents(hwnd, 2000);
         _pendingRestoreHwnds.Remove(hwnd);
         EnsureDwmTransitionSuppressed(hwnd);
 
@@ -1401,7 +1577,10 @@ public sealed class ShellCoordinator : IDisposable
             fallbackIconRect,
             _configMgr.Current.Dock.Position,
             liveTargetRectProvider: dock != null ? () => dock.GetIconScreenRectForWindow(hwnd, hintExe, hintTitle) : null,
-            dockPosProvider: () => _configMgr.Current.Dock.Position);
+            dockPosProvider: () => _configMgr.Current.Dock.Position,
+            onComplete: () => _deferredDockSyncAfterGenie = true);
+        foreach (var d in _docks) d.NotifyWindowMinimized(hwnd);
+        _deferredDockSyncAfterGenie = true;
     }
 
     private void PreHideForExternalRestore(nint hwnd)
@@ -1663,31 +1842,59 @@ public sealed class ShellCoordinator : IDisposable
         });
     }
 
+    private void OnExternalWindowHidden(nint hwnd)
+    {
+        if (hwnd == 0 || _disposed) return;
+        // Ignore Crystal's own temporary hide states used during Genie emerge/close transitions
+        if (_hiddenTempWindows.ContainsKey(hwnd) || _preHiddenLaunchHwnds.ContainsKey(hwnd))
+            return;
+
+        if (!_trackedWindows.ContainsKey(hwnd) && !_closingHwnds.ContainsKey(hwnd))
+            return;
+
+        bool isVisibleUncloaked = Win32Interop.IsWindow(hwnd)
+            && Win32Interop.IsWindowVisible(hwnd)
+            && !(Win32Interop.DwmGetWindowAttribute(hwnd, Win32Interop.DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0);
+        if (isVisibleUncloaked)
+            return;
+
+        CleanupClosedOrHiddenWindow(hwnd);
+    }
+
     private void OnExternalWindowDestroyed(nint hwnd)
     {
-        bool hadNoTrans = _transitionsDisabledHwnds.Remove(hwnd);
-        _pendingRestoreHwnds.Remove(hwnd);
+        if (hwnd == 0 || _disposed) return;
+        _transitionsDisabledHwnds.Remove(hwnd);
         _suppressedMinimizeHwnds.Remove(hwnd);
         _suppressedRestoreHwnds.Remove(hwnd);
-        _hiddenTempWindows.Remove(hwnd);
-        _preHiddenLaunchHwnds.Remove(hwnd);
+        _suppressedDestroyHwnds.Remove(hwnd);
+        CleanupClosedOrHiddenWindow(hwnd);
+    }
 
-        if (IsSuppressed(_suppressedDestroyHwnds, hwnd) || _genieOverlay == null || _safeMode) return;
-        if (!_trackedWindows.TryGetValue(hwnd, out var winInfo)) return;
-        _trackedWindows.Remove(hwnd);
+    private void CleanupClosedOrHiddenWindow(nint hwnd)
+    {
+        bool wasTrackedOrClosing = _trackedWindows.Remove(hwnd)
+            | _closingHwnds.Remove(hwnd)
+            | _pendingRestoreHwnds.Remove(hwnd)
+            | _hiddenTempWindows.Remove(hwnd)
+            | _preHiddenLaunchHwnds.Remove(hwnd);
 
-        var snap = WindowSnapshotService.GetCached(hwnd, TimeSpan.FromSeconds(15));
         WindowSnapshotService.Invalidate(hwnd);
-        if (!hadNoTrans || snap == null) return;
+        _windowMgr.NotifyWindowClosed(hwnd);
 
-        PeekDockForGenie(hwnd);
-        var (hintExe, hintTitle, fallbackIconRect, dock) = ResolveWindowGenieTarget(hwnd, winInfo);
-        _genieOverlay.PlayGenieCollapse(
-            snap,
-            fallbackIconRect,
-            _configMgr.Current.Dock.Position,
-            liveTargetRectProvider: dock != null ? () => dock.GetIconScreenRectForWindow(hwnd, hintExe, hintTitle) : null,
-            dockPosProvider: () => _configMgr.Current.Dock.Position);
+        if (!wasTrackedOrClosing)
+            return;
+
+        foreach (var d in _docks)
+            d.NotifyWindowClosed(hwnd);
+
+        if (!_safeMode)
+        {
+            if (_genieOverlay?.HasActiveAnimations ?? false)
+                _deferredDockSyncAfterGenie = true;
+            else
+                RefreshDockWindows();
+        }
     }
 
     private NotifyIcon BuildTrayIcon()

@@ -14,6 +14,7 @@ public sealed class WindowLifecycleMonitor : IDisposable
     public event Action<nint>? WindowMinimizeEnded;
     public event Action<nint>? WindowCreated;
     public event Action<nint>? WindowShown;
+    public event Action<nint>? WindowHidden;
     public event Action<nint>? WindowDestroyed;
 
     public WindowLifecycleMonitor()
@@ -28,7 +29,8 @@ public sealed class WindowLifecycleMonitor : IDisposable
         uint flags = Win32Interop.WINEVENT_OUTOFCONTEXT | Win32Interop.WINEVENT_SKIPOWNPROCESS;
         AddHook(Win32Interop.EVENT_SYSTEM_FOREGROUND, Win32Interop.EVENT_SYSTEM_FOREGROUND, flags);
         AddHook(Win32Interop.EVENT_SYSTEM_MINIMIZESTART, Win32Interop.EVENT_SYSTEM_MINIMIZEEND, flags);
-        AddHook(Win32Interop.EVENT_OBJECT_CREATE, Win32Interop.EVENT_OBJECT_SHOW, flags);
+        AddHook(Win32Interop.EVENT_OBJECT_CREATE, Win32Interop.EVENT_OBJECT_HIDE, flags);
+        AddHook(Win32Interop.EVENT_OBJECT_CLOAKED, Win32Interop.EVENT_OBJECT_UNCLOAKED, flags);
     }
 
     private void AddHook(uint min, uint max, uint flags)
@@ -59,8 +61,10 @@ public sealed class WindowLifecycleMonitor : IDisposable
                 WindowMinimizeEnded?.Invoke(hwnd);
             else if (eventType == Win32Interop.EVENT_OBJECT_CREATE)
                 WindowCreated?.Invoke(hwnd);
-            else if (eventType == Win32Interop.EVENT_OBJECT_SHOW)
+            else if (eventType == Win32Interop.EVENT_OBJECT_SHOW || eventType == Win32Interop.EVENT_OBJECT_UNCLOAKED)
                 WindowShown?.Invoke(hwnd);
+            else if (eventType == Win32Interop.EVENT_OBJECT_HIDE || eventType == Win32Interop.EVENT_OBJECT_CLOAKED)
+                WindowHidden?.Invoke(hwnd);
             else if (eventType == Win32Interop.EVENT_OBJECT_DESTROY)
                 WindowDestroyed?.Invoke(hwnd);
         }
