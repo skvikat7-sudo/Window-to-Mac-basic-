@@ -47,17 +47,18 @@ public static class WindowSnapshotService
             int w = Math.Clamp(rect.Width, 16, 3840);
             int h = Math.Clamp(rect.Height, 16, 2160);
 
-            // 1. Prefer direct 1:1 GPU framebuffer crop via WGC for visible uncloaked windows
-            //    (prevents Chromium/WinUI3 PrintWindow GDI scaling blur)
+            // 1. Prefer direct 1:1 GPU framebuffer crop via WGC when window lies inside the WGC-captured primary monitor
+            var wgcBounds = new Rectangle(0, 0, Math.Max(1, wgcFallback?.TextureWidth ?? 1), Math.Max(1, wgcFallback?.TextureHeight ?? 1));
             if (allowScreenFallback && !isCloaked && wgcFallback != null
                 && wgcFallback.IsLiveCaptureActive
-                && Win32Interop.IsWindowVisible(hwnd) && !Win32Interop.IsIconic(hwnd))
+                && Win32Interop.IsWindowVisible(hwnd) && !Win32Interop.IsIconic(hwnd)
+                && wgcBounds.Contains(new Point(rect.Left + rect.Width / 2, rect.Top + rect.Height / 2)))
             {
                 var clamped = new Rectangle(
                     Math.Max(0, rect.Left),
                     Math.Max(0, rect.Top),
-                    Math.Clamp(rect.Right, 1, Math.Max(1, wgcFallback.TextureWidth)) - Math.Max(0, rect.Left),
-                    Math.Clamp(rect.Bottom, 1, Math.Max(1, wgcFallback.TextureHeight)) - Math.Max(0, rect.Top));
+                    Math.Clamp(rect.Right, 1, wgcBounds.Width) - Math.Max(0, rect.Left),
+                    Math.Clamp(rect.Bottom, 1, wgcBounds.Height) - Math.Max(0, rect.Top));
                 if (clamped.Width >= 16 && clamped.Height >= 16)
                 {
                     pixels = wgcFallback.CaptureRegionBgra(clamped);

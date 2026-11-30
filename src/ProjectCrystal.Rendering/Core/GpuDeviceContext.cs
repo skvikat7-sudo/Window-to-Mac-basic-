@@ -34,6 +34,7 @@ public sealed class GpuDeviceContext : IDisposable
     public ID3D11Buffer GlassConstantBuffer { get; }
     public ID3D11Buffer GenieConstantBuffer { get; }
     public ID3D11BlendState PremultipliedBlendState { get; }
+    public ID3D11RasterizerState NoCullRasterizerState { get; }
 
     public string AdapterName { get; }
     public double AdapterMemoryMb { get; }
@@ -120,10 +121,17 @@ public sealed class GpuDeviceContext : IDisposable
 
         GenieConstantBuffer = D3DDevice.CreateBuffer(new BufferDescription
         {
-            ByteWidth = 64, // 4 x float4
+            ByteWidth = (4 + 41) * 16, // 4 header float4s + 41 RowSlices float4s = 720 bytes
             Usage = ResourceUsage.Dynamic,
             BindFlags = BindFlags.ConstantBuffer,
             CPUAccessFlags = CpuAccessFlags.Write
+        });
+
+        NoCullRasterizerState = D3DDevice.CreateRasterizerState(new RasterizerDescription
+        {
+            FillMode = Vortice.Direct3D11.FillMode.Solid,
+            CullMode = CullMode.None,
+            DepthClipEnable = true
         });
 
         var blendDesc = new Vortice.Direct3D11.BlendDescription();
@@ -233,6 +241,7 @@ public sealed class GpuDeviceContext : IDisposable
         {
             _fallbackSrv?.Dispose();
             _fallbackTex?.Dispose();
+            NoCullRasterizerState.Dispose();
             PremultipliedBlendState.Dispose();
             GenieConstantBuffer.Dispose();
             GeniePixelShader.Dispose();

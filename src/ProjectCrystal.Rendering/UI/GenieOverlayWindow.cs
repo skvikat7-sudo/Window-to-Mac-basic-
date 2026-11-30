@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using ProjectCrystal.Core.Animations;
 using ProjectCrystal.Core.Configuration;
 using ProjectCrystal.Core.Diagnostics;
 using ProjectCrystal.Native.Capture;
@@ -15,28 +17,35 @@ using Vortice.DXGI;
 namespace ProjectCrystal.Rendering.UI;
 
 [StructLayout(LayoutKind.Sequential)]
-internal struct GenieConstantsGpu
+internal unsafe struct GenieConstantsGpu
 {
     public Vector4 WinRect;
-    public Vector4 IconRect;
+    public Vector4 TargetRect;
     public Vector4 OverlayParams;
     public Vector4 EffectParams;
+    public fixed float RowSlices[GenieMath.DefaultSliceCount * 4];
 }
 
 public sealed class GenieOverlayWindow : Form
 {
+    private const int MeshRows = GenieMath.DefaultSliceCount - 1; // 40 rows
+    private const int MeshCols = 16;
+    private const int MeshVertexCount = MeshRows * MeshCols * 6; // 3840 verts
+
     private sealed class ActiveGenieItem : IDisposable
     {
         public required nint Hwnd;
         public required ID3D11Texture2D Texture;
         public required ID3D11ShaderResourceView Srv;
         public required Rectangle WinScreenRect;
-        public required Rectangle TargetScreenRect; // IconRect for Genie, TargetRect for Morph
-        public required int DockEdge;             // 0=Bottom, 1=Left, 2=Right
-        public required int Mode;                 // 0=Genie, 1=Morph
+        public required Rectangle FallbackTargetRect;
+        public Func<Rectangle>? TargetRectProvider;
+        public Func<DockPosition>? DockPosProvider;
+        public required DockPosition InitialDockPos;
+        public required int Mode; // 0=MeshGenie, 1=Morph
         public required bool IsEmerge;
-        public float ElapsedSec;
-        public float DurationSec;
+        public required long StartTimestamp;
+        public required float DurationSec;
         public Action? OnComplete;
 
         public void Dispose()
@@ -50,20 +59,24 @@ public sealed class GenieOverlayWindow : Form
     private readonly ConfigManager _configMgr;
     private readonly List<ActiveGenieItem> _active = new();
     private readonly Dictionary<nint, ID3D11RenderTargetView> _rtvCache = new();
+    private readonly GenieSlice[] _scratchSlices = new GenieSlice[GenieMath.DefaultSliceCount];
 
     private IDXGISwapChain1? _swapChain;
     private IDCompositionTarget? _dcompTarget;
     private IDCompositionVisual? _dcompVisual;
-    private DateTime _lastTickUtc = DateTime.UtcNow;
+    private Func<nint>? _insertBelowHwndProvider;
+    private bool _highResTimerActive;
 
     public bool HasActiveAnimations => _active.Count > 0;
+    public event Action<bool>? AnimationActiveChanged;
 
     protected override bool ShowWithoutActivation => true;
 
-    public GenieOverlayWindow(GpuDeviceContext gpu, ConfigManager configMgr)
+    public GenieOverlayWindow(GpuDeviceContext gpu, ConfigManager configMgr, Func<nint>? insertBelowHwndProvider = null)
     {
         _gpu = gpu;
         _configMgr = configMgr;
+        _insertBelowHwndProvider = insertBelowHwndProvider;
 
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
@@ -72,9 +85,10 @@ public sealed class GenieOverlayWindow : Form
         DoubleBuffered = false;
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.Opaque, true);
 
-        var bounds = (Screen.PrimaryScreen ?? Screen.AllScreens[0]).Bounds;
-        Bounds = bounds;
+        Bounds = (Screen.PrimaryScreen ?? Screen.AllScreens[0]).Bounds;
     }
+
+    public void SetInsertBelowProvider(Func<nint>? provider) => _insertBelowHwndProvider = provider;
 
     protected override CreateParams CreateParams
     {
@@ -96,7 +110,8 @@ public sealed class GenieOverlayWindow : Form
         base.OnHandleCreated(e);
         int excludePeek = 1;
         Win32Interop.DwmSetWindowAttribute(Handle, Win32Interop.DWMWA_EXCLUDED_FROM_PEEK, ref excludePeek, sizeof(int));
-        Win32Interop.SetWindowDisplayAffinity(Handle, Win32Interop.WDA_EXCLUDEFROMCAPTURE);
+        // Keep overlay capturable (WDA_NONE) and behind Dock/MenuBar so Dock glass refracts the passing Genie funnel
+        Win32Interop.SetWindowDisplayAffinity(Handle, Win32Interop.WDA_NONE);
         InitSwapChain();
     }
 
@@ -127,25 +142,39 @@ public sealed class GenieOverlayWindow : Form
         }
     }
 
-    public void PlayGenieCollapse(WindowSnapshot snapshot, Rectangle dockIconScreenRect, DockPosition dockPos, Action? onComplete = null)
+    public void PlayGenieCollapse(
+        WindowSnapshot snapshot,
+        Rectangle fallbackIconRect,
+        DockPosition dockPos,
+        Func<Rectangle>? liveTargetRectProvider = null,
+        Func<DockPosition>? dockPosProvider = null,
+        Action? onComplete = null)
     {
-        StartAnimation(snapshot, dockIconScreenRect, dockPos, mode: 0, isEmerge: false, durationSec: 0.42f, onComplete);
+        StartAnimation(snapshot, fallbackIconRect, dockPos, liveTargetRectProvider, dockPosProvider, mode: 0, isEmerge: false, durationSec: 0.44f, onComplete);
     }
 
-    public void PlayGenieEmerge(WindowSnapshot snapshot, Rectangle dockIconScreenRect, DockPosition dockPos, Action? onComplete = null)
+    public void PlayGenieEmerge(
+        WindowSnapshot snapshot,
+        Rectangle fallbackIconRect,
+        DockPosition dockPos,
+        Func<Rectangle>? liveTargetRectProvider = null,
+        Func<DockPosition>? dockPosProvider = null,
+        Action? onComplete = null)
     {
-        StartAnimation(snapshot, dockIconScreenRect, dockPos, mode: 0, isEmerge: true, durationSec: 0.44f, onComplete);
+        StartAnimation(snapshot, fallbackIconRect, dockPos, liveTargetRectProvider, dockPosProvider, mode: 0, isEmerge: true, durationSec: 0.44f, onComplete);
     }
 
     public void PlayWindowMorph(WindowSnapshot snapshot, Rectangle targetScreenRect, Action? onComplete = null)
     {
-        StartAnimation(snapshot, targetScreenRect, DockPosition.Bottom, mode: 1, isEmerge: false, durationSec: 0.28f, onComplete);
+        StartAnimation(snapshot, targetScreenRect, DockPosition.Bottom, null, null, mode: 1, isEmerge: false, durationSec: 0.28f, onComplete);
     }
 
     private void StartAnimation(
         WindowSnapshot snapshot,
         Rectangle targetScreenRect,
         DockPosition dockPos,
+        Func<Rectangle>? targetRectProvider,
+        Func<DockPosition>? dockPosProvider,
         int mode,
         bool isEmerge,
         float durationSec,
@@ -168,20 +197,13 @@ public sealed class GenieOverlayWindow : Form
         }
 
         float speed = Math.Clamp(_configMgr.Current.Glass.AnimationSpeed, 0.4f, 2.0f);
-        float scaledDuration = Math.Clamp(durationSec / MathF.Sqrt(speed), 0.28f, 0.72f);
-        int edge = dockPos switch
-        {
-            DockPosition.Left => 1,
-            DockPosition.Right => 2,
-            _ => 0
-        };
+        float scaledDuration = Math.Clamp(durationSec / MathF.Sqrt(speed), 0.30f, 0.72f);
 
         string kind = mode == 1 ? "Morph" : (isEmerge ? "GenieEmerge" : "GenieCollapse");
         CrystalLogger.Info("Genie", $"Starting {kind} ({scaledDuration:F2}s): Win={snapshot.ScreenBounds} -> Target={targetScreenRect}");
 
         lock (_gpu.DeviceLock)
         {
-            // Deduplicate: replace any in-flight animation for the same window handle so two never overlap
             if (snapshot.Hwnd != 0)
             {
                 for (int i = _active.Count - 1; i >= 0; i--)
@@ -200,7 +222,7 @@ public sealed class GenieOverlayWindow : Form
             {
                 Width = snapshot.Width,
                 Height = snapshot.Height,
-                MipLevels = 0, // Full hardware mip chain keeps shrinking text & edges razor sharp
+                MipLevels = 0,
                 ArraySize = 1,
                 Format = Format.B8G8R8A8_UNorm,
                 SampleDescription = new SampleDescription(1, 0),
@@ -213,9 +235,7 @@ public sealed class GenieOverlayWindow : Form
             unsafe
             {
                 fixed (byte* ptr = snapshot.BgraPixels)
-                {
                     _gpu.D3DContext.UpdateSubresource(tex, 0, null, (nint)ptr, snapshot.Width * 4, 0);
-                }
             }
             var srv = _gpu.D3DDevice.CreateShaderResourceView(tex);
             _gpu.D3DContext.GenerateMips(srv);
@@ -226,22 +246,35 @@ public sealed class GenieOverlayWindow : Form
                 Texture = tex,
                 Srv = srv,
                 WinScreenRect = snapshot.ScreenBounds,
-                TargetScreenRect = targetScreenRect,
-                DockEdge = edge,
+                FallbackTargetRect = targetScreenRect,
+                TargetRectProvider = targetRectProvider,
+                DockPosProvider = dockPosProvider,
+                InitialDockPos = dockPos,
                 Mode = mode,
                 IsEmerge = isEmerge,
-                ElapsedSec = 0f,
+                StartTimestamp = Stopwatch.GetTimestamp(),
                 DurationSec = scaledDuration,
                 OnComplete = onComplete
             });
         }
 
-        _lastTickUtc = DateTime.UtcNow;
+        SetHighResTimerEnabled(true);
         RenderFrame(commitDComp: true);
+        EnsureZOrder();
+    }
+
+    private void EnsureZOrder()
+    {
         if (!Visible)
             Show();
+
+        nint insertAfter = Win32Interop.HWND_TOPMOST;
+        nint dockHwnd = _insertBelowHwndProvider?.Invoke() ?? 0;
+        if (dockHwnd != 0 && Win32Interop.IsWindow(dockHwnd) && Win32Interop.IsWindowVisible(dockHwnd))
+            insertAfter = dockHwnd;
+
         Win32Interop.SetWindowPos(
-            Handle, Win32Interop.HWND_TOPMOST, Left, Top, Width, Height,
+            Handle, insertAfter, Left, Top, Width, Height,
             Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_SHOWWINDOW);
     }
 
@@ -249,16 +282,15 @@ public sealed class GenieOverlayWindow : Form
     {
         if (_active.Count == 0 || IsDisposed) return false;
 
-        var now = DateTime.UtcNow;
-        float dt = Math.Clamp((float)(now - _lastTickUtc).TotalSeconds, 0.001f, 0.045f);
-        _lastTickUtc = now;
-
+        long nowTicks = Stopwatch.GetTimestamp();
+        double freq = Stopwatch.Frequency;
         List<Action?> completedCallbacks = new();
+
         for (int i = _active.Count - 1; i >= 0; i--)
         {
             var item = _active[i];
-            item.ElapsedSec += dt;
-            if (item.ElapsedSec >= item.DurationSec)
+            float elapsed = (float)((nowTicks - item.StartTimestamp) / freq);
+            if (elapsed >= item.DurationSec)
             {
                 completedCallbacks.Add(item.OnComplete);
                 item.Dispose();
@@ -271,20 +303,35 @@ public sealed class GenieOverlayWindow : Form
         foreach (var cb in completedCallbacks)
         {
             try { cb?.Invoke(); }
-            catch (Exception ex) { CrystalLogger.Debug("Genie", $"Completion callback error: {ex.Message}"); }
+            catch (Exception ex) { CrystalLogger.Warn("Genie", $"Completion callback error: {ex.Message}"); }
         }
 
-        if (_active.Count == 0 && Visible)
-            Hide();
+        if (_active.Count == 0)
+        {
+            SetHighResTimerEnabled(false);
+            if (Visible) Hide();
+        }
 
         return true;
     }
 
-    private void RenderFrame(bool commitDComp)
+    private void SetHighResTimerEnabled(bool enabled)
+    {
+        if (enabled == _highResTimerActive) return;
+        _highResTimerActive = enabled;
+        if (enabled) Win32Interop.timeBeginPeriod(1);
+        else Win32Interop.timeEndPeriod(1);
+        AnimationActiveChanged?.Invoke(enabled);
+    }
+
+    private unsafe void RenderFrame(bool commitDComp)
     {
         if (_swapChain == null) return;
         try
         {
+            long nowTicks = Stopwatch.GetTimestamp();
+            double freq = Stopwatch.Frequency;
+
             lock (_gpu.DeviceLock)
             {
                 using var backBuffer = _swapChain.GetBuffer<ID3D11Texture2D>(0);
@@ -301,6 +348,7 @@ public sealed class GenieOverlayWindow : Form
                 if (_active.Count > 0)
                 {
                     ctx.RSSetViewport(new Vortice.Mathematics.Viewport(0, 0, Width, Height, 0f, 1f));
+                    ctx.RSSetState(_gpu.NoCullRasterizerState);
                     ctx.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
                     ctx.IASetInputLayout(null);
                     ctx.VSSetShader(_gpu.GenieVertexShader);
@@ -310,55 +358,63 @@ public sealed class GenieOverlayWindow : Form
 
                     foreach (var item in _active)
                     {
-                        float t = Math.Clamp(item.ElapsedSec / Math.Max(0.01f, item.DurationSec), 0f, 1f);
-                        float progress;
-                        if (item.Mode == 1)
-                        {
-                            // Smooth ease-out quintic for snap/maximize morph
-                            progress = EasingCurves.EaseOutQuint(t);
-                        }
-                        else if (item.IsEmerge)
-                        {
-                            // Emerge: starts inside dock icon (1.0) -> unfolds to window (0.0) with gentle settle
-                            float eased = EasingCurves.EaseOutCubic(t);
-                            progress = 1f - eased;
-                        }
-                        else
-                        {
-                            // Collapse: smoothly accelerates into dock icon (0.0 -> 1.0)
-                            progress = EasingCurves.SmoothStep(0f, 1f, t);
-                        }
+                        float elapsed = (float)((nowTicks - item.StartTimestamp) / freq);
+                        float normT = GenieMath.NormalizeTime(elapsed, item.DurationSec);
+                        float progress = item.Mode == 1
+                            ? EasingCurves.EaseOutQuint(normT)
+                            : GenieMath.ComputeProgress(normT, item.IsEmerge);
 
-                        var winLocal = new Rectangle(
+                        Rectangle liveTarget = item.TargetRectProvider?.Invoke() ?? item.FallbackTargetRect;
+                        DockPosition livePos = item.DockPosProvider?.Invoke() ?? item.InitialDockPos;
+                        GenieDockEdge edge = MapDockPosition(livePos);
+
+                        var winRect = new GenieRect(
                             item.WinScreenRect.Left - Left,
                             item.WinScreenRect.Top - Top,
                             item.WinScreenRect.Width,
                             item.WinScreenRect.Height);
 
-                        var targetLocal = new Rectangle(
-                            item.TargetScreenRect.Left - Left,
-                            item.TargetScreenRect.Top - Top,
-                            item.TargetScreenRect.Width,
-                            item.TargetScreenRect.Height);
+                        var targetRect = new GenieRect(
+                            liveTarget.Left - Left,
+                            liveTarget.Top - Top,
+                            liveTarget.Width,
+                            liveTarget.Height);
 
                         var gpuConst = new GenieConstantsGpu
                         {
-                            WinRect = new Vector4(winLocal.X, winLocal.Y, winLocal.Width, winLocal.Height),
-                            IconRect = new Vector4(targetLocal.X, targetLocal.Y, targetLocal.Width, targetLocal.Height),
-                            OverlayParams = new Vector4(Width, Height, item.DockEdge, progress),
+                            WinRect = new Vector4(winRect.X, winRect.Y, winRect.Width, winRect.Height),
+                            TargetRect = new Vector4(targetRect.X, targetRect.Y, targetRect.Width, targetRect.Height),
+                            OverlayParams = new Vector4(Width, Height, (int)edge, progress),
                             EffectParams = new Vector4(item.Mode, 1.0f, 1.0f, 12f)
                         };
+
+                        if (item.Mode == 0)
+                        {
+                            GenieMath.TransformToCanonical(winRect, targetRect, Width, Height, edge, out var cWin, out var cIcon);
+                            GenieMath.EvaluateCanonicalSlices(cWin, cIcon, progress, _scratchSlices);
+                            for (int sIdx = 0; sIdx < _scratchSlices.Length; sIdx++)
+                            {
+                                var s = _scratchSlices[sIdx];
+                                int baseOff = sIdx * 4;
+                                gpuConst.RowSlices[baseOff] = s.Left;
+                                gpuConst.RowSlices[baseOff + 1] = s.Right;
+                                gpuConst.RowSlices[baseOff + 2] = s.AxisPos;
+                                gpuConst.RowSlices[baseOff + 3] = s.UvV;
+                            }
+                        }
 
                         var mapped = ctx.Map(_gpu.GenieConstantBuffer, 0, MapMode.WriteDiscard, Vortice.Direct3D11.MapFlags.None);
                         Marshal.StructureToPtr(gpuConst, mapped.DataPointer, false);
                         ctx.Unmap(_gpu.GenieConstantBuffer, 0);
 
+                        ctx.VSSetConstantBuffer(0, _gpu.GenieConstantBuffer);
                         ctx.PSSetConstantBuffer(0, _gpu.GenieConstantBuffer);
                         ctx.PSSetShaderResource(0, item.Srv);
-                        ctx.Draw(3, 0);
+                        ctx.Draw(item.Mode == 1 ? 3 : MeshVertexCount, 0);
                     }
 
                     ctx.OMSetBlendState(null);
+                    ctx.RSSetState(null);
                     ctx.PSSetShaderResource(0, null!);
                 }
 
@@ -374,7 +430,14 @@ public sealed class GenieOverlayWindow : Form
         }
     }
 
-    public static byte[] RenderOffscreenSampleBgra(
+    public static GenieDockEdge MapDockPosition(DockPosition pos) => pos switch
+    {
+        DockPosition.Left => GenieDockEdge.Left,
+        DockPosition.Right => GenieDockEdge.Right,
+        _ => GenieDockEdge.Bottom
+    };
+
+    public static unsafe byte[] RenderOffscreenSampleBgra(
         GpuDeviceContext gpu,
         int width,
         int height,
@@ -399,11 +462,8 @@ public sealed class GenieOverlayWindow : Form
                 MiscFlags = ResourceOptionFlags.GenerateMips
             };
             using var winTex = gpu.D3DDevice.CreateTexture2D(winTexDesc);
-            unsafe
-            {
-                fixed (byte* ptr = snapshot.BgraPixels)
-                    gpu.D3DContext.UpdateSubresource(winTex, 0, null, (nint)ptr, snapshot.Width * 4, 0);
-            }
+            fixed (byte* ptr = snapshot.BgraPixels)
+                gpu.D3DContext.UpdateSubresource(winTex, 0, null, (nint)ptr, snapshot.Width * 4, 0);
             using var winSrv = gpu.D3DDevice.CreateShaderResourceView(winTex);
             gpu.D3DContext.GenerateMips(winSrv);
 
@@ -436,6 +496,7 @@ public sealed class GenieOverlayWindow : Form
             ctx.OMSetRenderTargets(rtv);
             ctx.ClearRenderTargetView(rtv, new Vortice.Mathematics.Color4(0.08f, 0.12f, 0.22f, 1f));
             ctx.RSSetViewport(new Vortice.Mathematics.Viewport(0, 0, width, height, 0f, 1f));
+            ctx.RSSetState(gpu.NoCullRasterizerState);
             ctx.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
             ctx.IASetInputLayout(null);
             ctx.VSSetShader(gpu.GenieVertexShader);
@@ -443,23 +504,44 @@ public sealed class GenieOverlayWindow : Form
             ctx.PSSetSampler(0, gpu.AnisoClampSampler);
             ctx.OMSetBlendState(gpu.PremultipliedBlendState);
 
-            int edge = dockPos switch { DockPosition.Left => 1, DockPosition.Right => 2, _ => 0 };
+            GenieDockEdge edge = MapDockPosition(dockPos);
+            var winRect = new GenieRect(snapshot.ScreenBounds.X, snapshot.ScreenBounds.Y, snapshot.ScreenBounds.Width, snapshot.ScreenBounds.Height);
+            var targetRect = new GenieRect(targetScreenRect.X, targetScreenRect.Y, targetScreenRect.Width, targetScreenRect.Height);
+
             var gpuConst = new GenieConstantsGpu
             {
-                WinRect = new Vector4(snapshot.ScreenBounds.X, snapshot.ScreenBounds.Y, snapshot.ScreenBounds.Width, snapshot.ScreenBounds.Height),
-                IconRect = new Vector4(targetScreenRect.X, targetScreenRect.Y, targetScreenRect.Width, targetScreenRect.Height),
-                OverlayParams = new Vector4(width, height, edge, progress),
+                WinRect = new Vector4(winRect.X, winRect.Y, winRect.Width, winRect.Height),
+                TargetRect = new Vector4(targetRect.X, targetRect.Y, targetRect.Width, targetRect.Height),
+                OverlayParams = new Vector4(width, height, (int)edge, progress),
                 EffectParams = new Vector4(mode, 1f, 1f, 12f)
             };
+
+            if (mode == 0)
+            {
+                Span<GenieSlice> slices = stackalloc GenieSlice[GenieMath.DefaultSliceCount];
+                GenieMath.TransformToCanonical(winRect, targetRect, width, height, edge, out var cWin, out var cIcon);
+                GenieMath.EvaluateCanonicalSlices(cWin, cIcon, progress, slices);
+                for (int sIdx = 0; sIdx < slices.Length; sIdx++)
+                {
+                    int baseOff = sIdx * 4;
+                    gpuConst.RowSlices[baseOff] = slices[sIdx].Left;
+                    gpuConst.RowSlices[baseOff + 1] = slices[sIdx].Right;
+                    gpuConst.RowSlices[baseOff + 2] = slices[sIdx].AxisPos;
+                    gpuConst.RowSlices[baseOff + 3] = slices[sIdx].UvV;
+                }
+            }
+
             var mapped = ctx.Map(gpu.GenieConstantBuffer, 0, MapMode.WriteDiscard, Vortice.Direct3D11.MapFlags.None);
             Marshal.StructureToPtr(gpuConst, mapped.DataPointer, false);
             ctx.Unmap(gpu.GenieConstantBuffer, 0);
 
+            ctx.VSSetConstantBuffer(0, gpu.GenieConstantBuffer);
             ctx.PSSetConstantBuffer(0, gpu.GenieConstantBuffer);
             ctx.PSSetShaderResource(0, winSrv);
-            ctx.Draw(3, 0);
+            ctx.Draw(mode == 1 ? 3 : MeshVertexCount, 0);
 
             ctx.OMSetBlendState(null);
+            ctx.RSSetState(null);
             ctx.OMSetRenderTargets(Array.Empty<ID3D11RenderTargetView>());
             ctx.PSSetShaderResource(0, null!);
             ctx.CopyResource(staging, outTex);
@@ -468,12 +550,9 @@ public sealed class GenieOverlayWindow : Form
             try
             {
                 byte[] bytes = new byte[width * height * 4];
-                unsafe
-                {
-                    byte* src = (byte*)readMap.DataPointer;
-                    for (int y = 0; y < height; y++)
-                        Marshal.Copy((nint)(src + y * readMap.RowPitch), bytes, y * width * 4, width * 4);
-                }
+                byte* src = (byte*)readMap.DataPointer;
+                for (int y = 0; y < height; y++)
+                    Marshal.Copy((nint)(src + y * readMap.RowPitch), bytes, y * width * 4, width * 4);
                 return bytes;
             }
             finally
@@ -505,9 +584,14 @@ public sealed class GenieOverlayWindow : Form
     {
         if (disposing)
         {
+            SetHighResTimerEnabled(false);
             lock (_gpu.DeviceLock)
             {
-                foreach (var item in _active) item.Dispose();
+                foreach (var item in _active)
+                {
+                    try { item.OnComplete?.Invoke(); } catch { }
+                    item.Dispose();
+                }
                 _active.Clear();
                 foreach (var rtv in _rtvCache.Values) rtv.Dispose();
                 _rtvCache.Clear();

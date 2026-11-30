@@ -349,6 +349,15 @@ public static class Win32Interop
     [DllImport("dwmapi.dll")]
     public static extern int DwmUpdateThumbnailProperties(nint hThumbnailId, ref DWM_THUMBNAIL_PROPERTIES ptnProperties);
 
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmFlush();
+
+    [DllImport("winmm.dll")]
+    public static extern uint timeBeginPeriod(uint uPeriod);
+
+    [DllImport("winmm.dll")]
+    public static extern uint timeEndPeriod(uint uPeriod);
+
     [DllImport("kernel32.dll")]
     public static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS lpSystemPowerStatus);
 
@@ -446,17 +455,17 @@ public static class Win32Interop
         return false;
     }
 
-    public static void SetWindowCloaked(nint hwnd, bool cloaked)
+    public static bool SetWindowCloaked(nint hwnd, bool cloaked)
     {
-        if (hwnd == 0) return;
+        if (hwnd == 0) return false;
         int val = cloaked ? 1 : 0;
-        DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, ref val, sizeof(int));
+        return DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, ref val, sizeof(int)) == 0;
     }
 
-    public static void SetWindowTransitionsDisabled(nint hwnd, bool disabled)
+    public static bool SetWindowTransitionsDisabled(nint hwnd, bool disabled)
     {
-        if (hwnd == 0) return;
+        if (hwnd == 0) return false;
         int val = disabled ? 1 : 0;
-        DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, ref val, sizeof(int));
+        return DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, ref val, sizeof(int)) == 0;
     }
 }

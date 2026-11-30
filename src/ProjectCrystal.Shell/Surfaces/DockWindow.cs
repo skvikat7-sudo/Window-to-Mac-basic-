@@ -1006,22 +1006,23 @@ public sealed class DockWindow : GlassWindowBase
             return GetIconScreenRectForWindow(0);
 
         var slot = _renderedSlots[idx];
-        int sz = Math.Max(36, (int)MathF.Round(Config.Dock.IconSize));
+        int sz = Math.Max(36, (int)MathF.Round(slot.Size));
+        int baseSz = Math.Max(36, (int)MathF.Round(Config.Dock.IconSize));
         int sx, sy;
         if (Config.Dock.Position == DockPosition.Left)
         {
-            sx = _monitorBounds.Left + 21;
+            sx = Math.Max(_monitorBounds.Left + 21, Left + (int)MathF.Round(slot.CenterX - sz * 0.5f));
             sy = Math.Clamp(Top + (int)MathF.Round(slot.CenterY - sz * 0.5f), _monitorBounds.Top + 12, _monitorBounds.Bottom - sz - 12);
         }
         else if (Config.Dock.Position == DockPosition.Right)
         {
-            sx = _monitorBounds.Right - 21 - sz;
+            sx = Math.Min(_monitorBounds.Right - 21 - baseSz, Left + (int)MathF.Round(slot.CenterX - sz * 0.5f));
             sy = Math.Clamp(Top + (int)MathF.Round(slot.CenterY - sz * 0.5f), _monitorBounds.Top + 12, _monitorBounds.Bottom - sz - 12);
         }
         else
         {
             sx = Math.Clamp(Left + (int)MathF.Round(slot.CenterX - sz * 0.5f), _monitorBounds.Left + 12, _monitorBounds.Right - sz - 12);
-            sy = _monitorBounds.Bottom - 21 - sz;
+            sy = Math.Min(_monitorBounds.Bottom - 21 - baseSz, Top + (int)MathF.Round(slot.CenterY - sz * 0.5f));
         }
         return new Rectangle(sx, sy, sz, sz);
     }
