@@ -269,7 +269,11 @@ public sealed class InstalledAppsService
     }
 
     public bool LaunchApp(string target, string arguments = "")
+        => LaunchApp(target, arguments, out _);
+
+    public bool LaunchApp(string target, string arguments, out int processId)
     {
+        processId = 0;
         try
         {
             if (string.IsNullOrWhiteSpace(target)) return false;
@@ -288,9 +292,18 @@ public sealed class InstalledAppsService
                 Arguments = arguments,
                 UseShellExecute = true
             };
-            Process.Start(psi);
+            var proc = Process.Start(psi);
+            if (proc != null)
+            {
+                try
+                {
+                    if (!proc.HasExited)
+                        processId = proc.Id;
+                }
+                catch { }
+            }
             _recentLaunches[target] = DateTimeOffset.Now;
-            CrystalLogger.Info("Apps", $"Launched application: {effective}");
+            CrystalLogger.Info("Apps", $"Launched application: {effective}" + (processId > 0 ? $" (PID={processId})" : ""));
             return true;
         }
         catch (Exception ex)

@@ -10,7 +10,9 @@ dotnet test (Join-Path $root "src\ProjectCrystal.Tests\ProjectCrystal.Tests.cspr
 if ($LASTEXITCODE -ne 0) { throw "Tests failed with exit code $LASTEXITCODE" }
 
 Write-Host "=== 2. Publishing ProjectCrystal.Shell (Release win-x64) ==="
-if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
+if (Test-Path $dist) {
+    Get-ChildItem -Path $dist -Force | Remove-Item -Recurse -Force
+}
 New-Item -ItemType Directory -Path $payloadDir -Force | Out-Null
 
 dotnet publish (Join-Path $root "src\ProjectCrystal.Shell\ProjectCrystal.Shell.csproj") `

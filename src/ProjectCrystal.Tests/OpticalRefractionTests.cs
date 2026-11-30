@@ -154,4 +154,95 @@ public sealed class OpticalRefractionTests
         sta.Join();
         Assert.Null(threadEx);
     }
+
+    [Fact]
+    public void GenieOverlayWindow_PlayAndTickEmerge_HoldsHandoffFrameBeforeCompletingCleanup()
+    {
+        Exception? threadEx = null;
+        var sta = new Thread(() =>
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "ProjectCrystalGenieEmerge_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                System.Windows.Forms.Application.SetHighDpiMode(System.Windows.Forms.HighDpiMode.PerMonitorV2);
+                using var gpu = new GpuDeviceContext();
+                var cfgMgr = new ConfigManager(tempDir);
+                cfgMgr.Update(c => c.Accessibility.MotionMode = ReducedMotionMode.AlwaysFull, false);
+
+                using var overlay = new ProjectCrystal.Rendering.UI.GenieOverlayWindow(gpu, cfgMgr);
+                byte[] dummy = new byte[320 * 240 * 4];
+                Array.Fill(dummy, (byte)190);
+                var snap = new ProjectCrystal.Native.Capture.WindowSnapshot(0, dummy, 320, 240, new Rectangle(200, 120, 320, 240), DateTime.UtcNow);
+
+                bool completed = false;
+                bool activeDuringCallback = false;
+                overlay.PlayGenieEmerge(
+                    snap,
+                    new Rectangle(920, 1009, 50, 50),
+                    DockPosition.Bottom,
+                    onComplete: () =>
+                    {
+                        completed = true;
+                        activeDuringCallback = overlay.HasActiveAnimations;
+                    });
+
+                Assert.True(overlay.HasActiveAnimations);
+                for (int i = 0; i < 80 && overlay.HasActiveAnimations; i++)
+                {
+                    Thread.Sleep(16);
+                    overlay.TickAndRenderIfNeeded(commitDComp: true);
+                }
+
+                Assert.True(completed, "Expected GenieEmerge completion callback to run.");
+                Assert.True(activeDuringCallback, "Expected Emerge final frame held active during handoff callback.");
+                Assert.False(overlay.HasActiveAnimations);
+            }
+            catch (Exception ex) { threadEx = ex; }
+            finally { try { Directory.Delete(tempDir, true); } catch { } }
+        });
+        sta.SetApartmentState(ApartmentState.STA);
+        sta.Start();
+        sta.Join();
+        Assert.Null(threadEx);
+    }
+
+    [Fact]
+    public void Win32Interop_TryHideAndRestoreVisibility_PreservesExStyleOnWindow()
+    {
+        Exception? threadEx = null;
+        var sta = new Thread(() =>
+        {
+            try
+            {
+                using var form = new System.Windows.Forms.Form
+                {
+                    Width = 300,
+                    Height = 200,
+                    ShowInTaskbar = false,
+                    StartPosition = System.Windows.Forms.FormStartPosition.Manual,
+                    Location = new Point(-3200, -3200)
+                };
+                form.Show();
+                int originalEx = ProjectCrystal.Native.Interop.Win32Interop.GetWindowLong(
+                    form.Handle,
+                    ProjectCrystal.Native.Interop.Win32Interop.GWL_EXSTYLE);
+
+                Assert.True(ProjectCrystal.Native.Interop.Win32Interop.TryHideWindowVisually(
+                    form.Handle, out int prevEx, out bool usedCloak));
+                Assert.True(usedCloak);
+                Assert.Equal(originalEx, prevEx);
+
+                ProjectCrystal.Native.Interop.Win32Interop.RestoreWindowVisibility(form.Handle, prevEx, usedCloak);
+                int restoredEx = ProjectCrystal.Native.Interop.Win32Interop.GetWindowLong(
+                    form.Handle,
+                    ProjectCrystal.Native.Interop.Win32Interop.GWL_EXSTYLE);
+                Assert.Equal(originalEx, restoredEx);
+            }
+            catch (Exception ex) { threadEx = ex; }
+        });
+        sta.SetApartmentState(ApartmentState.STA);
+        sta.Start();
+        sta.Join();
+        Assert.Null(threadEx);
+    }
 }

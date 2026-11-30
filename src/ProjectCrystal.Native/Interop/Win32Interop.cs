@@ -17,6 +17,13 @@ public static class Win32Interop
     public const int WS_EX_NOREDIRECTIONBITMAP = 0x00200000;
     public const int WS_EX_TOPMOST = 0x00000008;
     public const int WS_EX_APPWINDOW = 0x00040000;
+    public const int WS_EX_LAYERED = 0x00080000;
+    public const int WS_CHILD = 0x40000000;
+    public const int WS_DISABLED = 0x08000000;
+    public const int WS_CAPTION = 0x00C00000;
+    public const int WS_THICKFRAME = 0x00040000;
+    public const int WS_MINIMIZEBOX = 0x00020000;
+    public const uint LWA_ALPHA = 0x00000002;
 
     public const int SW_HIDE = 0;
     public const int SW_SHOW = 5;
@@ -213,6 +220,9 @@ public static class Win32Interop
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern bool SetWindowPos(nint hWnd, nint hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool SetLayeredWindowAttributes(nint hWnd, uint crKey, byte bAlpha, uint dwFlags);
 
     [DllImport("user32.dll")]
     public static extern bool ShowWindow(nint hWnd, int nCmdShow);
@@ -467,5 +477,70 @@ public static class Win32Interop
         if (hwnd == 0) return false;
         int val = disabled ? 1 : 0;
         return DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, ref val, sizeof(int)) == 0;
+    }
+
+    public static bool IsCandidateTopLevelAppWindow(nint hwnd)
+    {
+        if (hwnd == 0 || !IsWindow(hwnd)) return false;
+        int style = GetWindowLong(hwnd, GWL_STYLE);
+        int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
+        if ((style & WS_CHILD) != 0 || (style & WS_DISABLED) != 0) return false;
+        if ((exStyle & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED)) != 0) return false;
+        if (GetWindow(hwnd, GW_OWNER) != 0) return false;
+        return (style & (WS_THICKFRAME | WS_MINIMIZEBOX)) != 0 || (exStyle & WS_EX_APPWINDOW) != 0;
+    }
+
+    /// <summary>
+    /// Hides a window visually without removing it from the taskbar or breaking PrintWindow(PW_RENDERFULLCONTENT).
+    /// Cross-process DWMWA_CLOAK returns E_ACCESSDENIED (0x80070005) on Windows 10/11, so external windows
+    /// temporarily receive WS_EX_LAYERED + LWA_ALPHA=0 and have their original exStyle restored afterward.
+    /// </summary>
+    public static bool TryHideWindowVisually(nint hwnd, out int previousExStyle, out bool usedDwmCloak)
+    {
+        previousExStyle = 0;
+        usedDwmCloak = false;
+        if (hwnd == 0 || !IsWindow(hwnd)) return false;
+
+        _ = GetWindowThreadProcessId(hwnd, out uint pid);
+        if (pid == (uint)Environment.ProcessId && SetWindowCloaked(hwnd, true))
+        {
+            usedDwmCloak = true;
+            previousExStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
+            return true;
+        }
+
+        Marshal.SetLastPInvokeError(0);
+        int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
+        int err = Marshal.GetLastPInvokeError();
+        if (exStyle == 0 && err != 0) return false;
+        if ((exStyle & WS_EX_LAYERED) != 0) return false;
+
+        Marshal.SetLastPInvokeError(0);
+        int updated = SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_LAYERED);
+        err = Marshal.GetLastPInvokeError();
+        if (updated == 0 && err != 0) return false;
+
+        if (!SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA))
+        {
+            SetWindowLong(hwnd, GWL_EXSTYLE, exStyle);
+            return false;
+        }
+
+        previousExStyle = exStyle;
+        return true;
+    }
+
+    public static void RestoreWindowVisibility(nint hwnd, int previousExStyle, bool usedDwmCloak)
+    {
+        if (hwnd == 0 || !IsWindow(hwnd)) return;
+        if (usedDwmCloak)
+        {
+            SetWindowCloaked(hwnd, false);
+            return;
+        }
+
+        SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+        if ((previousExStyle & WS_EX_LAYERED) == 0)
+            SetWindowLong(hwnd, GWL_EXSTYLE, previousExStyle);
     }
 }

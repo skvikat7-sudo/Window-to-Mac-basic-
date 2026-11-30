@@ -47,6 +47,8 @@ public sealed class GenieOverlayWindow : Form
         public required long StartTimestamp;
         public required float DurationSec;
         public Action? OnComplete;
+        public bool CompletionNotified;
+        public long HoldUntilTicks;
 
         public void Dispose()
         {
@@ -292,9 +294,27 @@ public sealed class GenieOverlayWindow : Form
             float elapsed = (float)((nowTicks - item.StartTimestamp) / freq);
             if (elapsed >= item.DurationSec)
             {
-                completedCallbacks.Add(item.OnComplete);
-                item.Dispose();
-                _active.RemoveAt(i);
+                bool needsHandoffHold = item.IsEmerge || item.Mode == 1;
+                if (needsHandoffHold)
+                {
+                    if (!item.CompletionNotified)
+                    {
+                        item.CompletionNotified = true;
+                        item.HoldUntilTicks = nowTicks + (long)(freq * 0.045);
+                        completedCallbacks.Add(item.OnComplete);
+                    }
+                    else if (nowTicks >= item.HoldUntilTicks)
+                    {
+                        item.Dispose();
+                        _active.RemoveAt(i);
+                    }
+                }
+                else
+                {
+                    completedCallbacks.Add(item.OnComplete);
+                    item.Dispose();
+                    _active.RemoveAt(i);
+                }
             }
         }
 

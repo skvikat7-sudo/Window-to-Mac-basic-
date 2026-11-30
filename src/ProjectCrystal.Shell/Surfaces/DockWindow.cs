@@ -943,40 +943,9 @@ public sealed class DockWindow : GlassWindowBase
 
     public Rectangle GetIconScreenRectForWindow(nint hwnd, string? processPath = null, string? title = null)
     {
-        for (int i = 0; i < _renderedSlots.Count; i++)
-        {
-            var slot = _renderedSlots[i].Item;
-            if (slot.ActiveWindowHandle == hwnd || (slot.WindowHandles != null && slot.WindowHandles.Contains(hwnd)))
-                return GetSlotScreenRect(i);
-        }
-
-        string exeName = string.IsNullOrWhiteSpace(processPath) ? "" : Path.GetFileNameWithoutExtension(processPath);
-        if (!string.IsNullOrWhiteSpace(exeName))
-        {
-            for (int i = 0; i < _renderedSlots.Count; i++)
-            {
-                var slot = _renderedSlots[i].Item;
-                if (slot.IsSeparator || slot.IsSpecialDesktop || slot.IsSpecialExpose || slot.IsSpecialSettings || slot.IsSpecialStack)
-                    continue;
-                string slotExe = string.IsNullOrWhiteSpace(slot.Target) ? "" : Path.GetFileNameWithoutExtension(slot.Target);
-                if ((!string.IsNullOrWhiteSpace(slotExe) && slotExe.Equals(exeName, StringComparison.OrdinalIgnoreCase))
-                    || slot.Name.Contains(exeName, StringComparison.OrdinalIgnoreCase)
-                    || exeName.Contains(slot.Name, StringComparison.OrdinalIgnoreCase))
-                {
-                    return GetSlotScreenRect(i);
-                }
-            }
-        }
-
-        if (!string.IsNullOrWhiteSpace(title))
-        {
-            for (int i = 0; i < _renderedSlots.Count; i++)
-            {
-                var slot = _renderedSlots[i].Item;
-                if (!slot.IsSeparator && title.Contains(slot.Name, StringComparison.OrdinalIgnoreCase))
-                    return GetSlotScreenRect(i);
-            }
-        }
+        int idx = FindSlotIndexForWindow(hwnd, processPath, title);
+        if (idx >= 0)
+            return GetSlotScreenRect(idx);
 
         // Fallback to center of revealed dock capsule
         int iconSz = Math.Max(40, (int)Config.Dock.IconSize);
@@ -998,6 +967,58 @@ public sealed class DockWindow : GlassWindowBase
             DockPosition.Right => new Rectangle(_monitorBounds.Right - 21 - iconSz, _monitorBounds.Top + _monitorBounds.Height / 2 - iconSz / 2, iconSz, iconSz),
             _ => new Rectangle(_monitorBounds.Left + _monitorBounds.Width / 2 - iconSz / 2, _monitorBounds.Bottom - 21 - iconSz, iconSz, iconSz)
         };
+    }
+
+    public bool TriggerLaunchBounce(string? processOrTarget, string? appName = null)
+    {
+        int idx = FindSlotIndexForWindow(0, processOrTarget, appName);
+        if (idx < 0) return false;
+        TriggerBounce(_renderedSlots[idx].Item.Id);
+        return true;
+    }
+
+    private int FindSlotIndexForWindow(nint hwnd, string? processPath, string? title)
+    {
+        if (hwnd != 0)
+        {
+            for (int i = 0; i < _renderedSlots.Count; i++)
+            {
+                var slot = _renderedSlots[i].Item;
+                if (slot.ActiveWindowHandle == hwnd || (slot.WindowHandles != null && slot.WindowHandles.Contains(hwnd)))
+                    return i;
+            }
+        }
+
+        string exeName = string.IsNullOrWhiteSpace(processPath) ? "" : Path.GetFileNameWithoutExtension(processPath);
+        if (!string.IsNullOrWhiteSpace(exeName))
+        {
+            for (int i = 0; i < _renderedSlots.Count; i++)
+            {
+                var slot = _renderedSlots[i].Item;
+                if (slot.IsSeparator || slot.IsSpecialDesktop || slot.IsSpecialExpose || slot.IsSpecialSettings || slot.IsSpecialStack)
+                    continue;
+                string slotExe = string.IsNullOrWhiteSpace(slot.Target) ? "" : Path.GetFileNameWithoutExtension(slot.Target);
+                if ((!string.IsNullOrWhiteSpace(slotExe) && slotExe.Equals(exeName, StringComparison.OrdinalIgnoreCase))
+                    || slot.Name.Contains(exeName, StringComparison.OrdinalIgnoreCase)
+                    || exeName.Contains(slot.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return i;
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(title))
+        {
+            for (int i = 0; i < _renderedSlots.Count; i++)
+            {
+                var slot = _renderedSlots[i].Item;
+                if (!slot.IsSeparator && (title.Contains(slot.Name, StringComparison.OrdinalIgnoreCase)
+                                          || slot.Name.Contains(title, StringComparison.OrdinalIgnoreCase)))
+                    return i;
+            }
+        }
+
+        return -1;
     }
 
     private Rectangle GetSlotScreenRect(int idx)
