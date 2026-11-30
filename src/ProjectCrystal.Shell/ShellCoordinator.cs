@@ -230,6 +230,8 @@ public sealed class ShellCoordinator : IDisposable
             _genieOverlay = new GenieOverlayWindow(_gpu, _configMgr, ResolveDockHwndForOverlay);
             _genieOverlay.AnimationActiveChanged += active =>
             {
+                _backdrop.PausedForHeavyTransition = active;
+                GlassWindowBase.PausePassiveBackdropUpdates = active;
                 int baseInterval = Math.Max(15, 1000 / Math.Clamp(_configMgr.Current.Performance.TargetFps, 24, 90));
                 _renderTimer.Interval = active ? 16 : baseInterval;
             };
@@ -456,25 +458,10 @@ public sealed class ShellCoordinator : IDisposable
                 EnsureDwmTransitionSuppressed(w.Handle);
             }
 
-            if (!_safeMode)
+            if (_widgetsHost != null)
             {
-                bool allowWgc = !(_genieOverlay?.HasActiveAnimations ?? false);
-                var snapTargets = openWins
-                    .Where(w => !w.IsMinimized && w.Width >= 100 && w.Height >= 80)
-                    .OrderByDescending(w => w.IsForeground)
-                    .Take(3)
-                    .Where(w => WindowSnapshotService.GetCached(w.Handle, TimeSpan.FromMilliseconds(1500)) == null)
-                    .Select(w => (w.Handle, w.IsForeground))
-                    .ToList();
-
-                if (snapTargets.Count > 0)
-                {
-                    _ = Task.Run(() =>
-                    {
-                        foreach (var (capHwnd, isFg) in snapTargets)
-                            WindowSnapshotService.CaptureWindow(capHwnd, allowScreenFallback: isFg && allowWgc, wgcFallback: _backdrop);
-                    });
-                }
+                _widgetsHost.IsOccluded = fgWin != null && !fgWin.IsMinimized
+                    && (fgWin.IsMaximized || (fgWin.Width >= 1400 && fgWin.Height >= 860));
             }
             var net = await _networkSvc.GetNetworkStatusAsync();
             var bt = await _networkSvc.GetBluetoothStatusAsync();
@@ -1288,10 +1275,14 @@ public sealed class ShellCoordinator : IDisposable
 
         _ = Task.Delay(140).ContinueWith(_ =>
         {
-            if (!_disposed && Win32Interop.IsWindow(hwnd) && !Win32Interop.IsIconic(hwnd) && !_hiddenTempWindows.ContainsKey(hwnd))
+            if (!_disposed
+                && !(_genieOverlay?.HasActiveAnimations ?? false)
+                && Win32Interop.IsWindow(hwnd)
+                && !Win32Interop.IsIconic(hwnd)
+                && !_hiddenTempWindows.ContainsKey(hwnd)
+                && WindowSnapshotService.GetCached(hwnd, TimeSpan.FromSeconds(15)) == null)
             {
-                bool allowWgc = !(_genieOverlay?.HasActiveAnimations ?? false);
-                WindowSnapshotService.CaptureWindow(hwnd, allowScreenFallback: allowWgc, wgcFallback: _backdrop);
+                WindowSnapshotService.CaptureWindow(hwnd, allowScreenFallback: true, wgcFallback: _backdrop);
             }
         });
     }
@@ -2013,6 +2004,7 @@ public sealed class ShellCoordinator : IDisposable
 
         _trayIcon.Visible = false;
         _trayIcon.Dispose();
+        GlassWindowBase.PausePassiveBackdropUpdates = false;
         _lifecycleMonitor.Dispose();
         _genieOverlay?.Close();
         _genieOverlay?.Dispose();

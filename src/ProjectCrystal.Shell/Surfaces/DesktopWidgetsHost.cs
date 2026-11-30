@@ -85,9 +85,12 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
         };
     }
 
+    protected override double PassiveBackdropMinIntervalMs =>
+        _host.IsOccluded ? 1500.0 : (IsMouseInside ? 42.0 : 240.0);
+
     protected override bool StepAnimations(float dtSeconds)
     {
-        if (_placement.Kind == WidgetKind.Media && Visible && _host.Media.HasSession && _host.Media.IsPlaying && !ShouldReduceMotion())
+        if (_placement.Kind == WidgetKind.Media && Visible && !_host.IsOccluded && _host.Media.HasSession && _host.Media.IsPlaying && !ShouldReduceMotion())
         {
             _mediaPulseAccum += dtSeconds;
             if (_mediaPulseAccum >= 0.065f)
@@ -380,6 +383,18 @@ public sealed class DesktopWidgetsHost : IDisposable
 
     private readonly List<DesktopWidgetWindow> _windows = new();
     private readonly List<float> _cpuHistory = new();
+    private bool _isOccluded;
+
+    public bool IsOccluded
+    {
+        get => _isOccluded;
+        set
+        {
+            if (_isOccluded == value) return;
+            _isOccluded = value;
+            if (!value) MarkAllDirty();
+        }
+    }
 
     public SystemMetricsSnapshot Metrics { get; private set; } = new(0, 0, 16, 0, 0, 0, Array.Empty<DriveUsageInfo>(), 0, TimeSpan.Zero);
     public WeatherInfo Weather { get; private set; } = new(false, "Local", 0, 0, 0, "Loading...", 0, 0, DateTimeOffset.Now, "Open-Meteo");
@@ -445,6 +460,7 @@ public sealed class DesktopWidgetsHost : IDisposable
         Metrics = _metricsSvc.Sample();
         _cpuHistory.Add((float)Math.Clamp(Metrics.CpuPercent / 100.0, 0.0, 1.0));
         while (_cpuHistory.Count > 28) _cpuHistory.RemoveAt(0);
+        if (_isOccluded) return;
         foreach (var w in _windows)
         {
             if (w.WidgetId is "telemetry" or "clock")

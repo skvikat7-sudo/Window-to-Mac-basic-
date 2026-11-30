@@ -61,6 +61,11 @@ public abstract class GlassWindowBase : Form
     protected PointF MouseLocal => _mouseLocal;
     protected bool IsMouseInside => _isMouseInside;
 
+    public static bool PausePassiveBackdropUpdates { get; set; }
+
+    protected virtual double PassiveBackdropMinIntervalMs =>
+        _isMouseInside ? 28.0 : (Config.Performance.Quality == QualityPreset.Eco ? 90.0 : 50.0);
+
     protected override bool ShowWithoutActivation => _noActivate;
 
     protected GlassWindowBase(
@@ -289,10 +294,14 @@ public abstract class GlassWindowBase : Form
 
         if (backdropChanged && !animActive && !_needsRender)
         {
-            // Throttle pure passive backdrop updates so idle widgets/bars do not burn 60-96 FPS on integrated GPUs
-            double minMs = _isMouseInside ? 28.0 : (Config.Performance.Quality == QualityPreset.Eco ? 66.0 : 42.0);
-            if ((now - _lastBackdropRenderUtc).TotalMilliseconds < minMs)
+            if (PausePassiveBackdropUpdates)
+            {
                 backdropChanged = false;
+            }
+            else if ((now - _lastBackdropRenderUtc).TotalMilliseconds < PassiveBackdropMinIntervalMs)
+            {
+                backdropChanged = false;
+            }
         }
 
         if (!animActive && !backdropChanged && !_needsRender && Config.Performance.PauseWhenIdle)

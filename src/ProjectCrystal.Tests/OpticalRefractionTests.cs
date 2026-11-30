@@ -245,4 +245,52 @@ public sealed class OpticalRefractionTests
         sta.Join();
         Assert.Null(threadEx);
     }
+
+    [Fact]
+    public void WgcCapture_ZeroCopyGpuSnapshot_DrivesGenieCollapseWithoutCpuReadback()
+    {
+        Exception? threadEx = null;
+        var sta = new Thread(() =>
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "ProjectCrystalZeroCopy_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                System.Windows.Forms.Application.SetHighDpiMode(System.Windows.Forms.HighDpiMode.PerMonitorV2);
+                using var gpu = new GpuDeviceContext();
+                using var capture = new ProjectCrystal.Native.Capture.WgcDesktopCaptureService(gpu.D3DDevice, gpu.D3DContext, 0, gpu.DeviceLock);
+
+                byte[] desktop = new byte[1280 * 720 * 4];
+                Array.Fill(desktop, (byte)145);
+                capture.UploadStaticBgraBackdrop(desktop, 1280, 720);
+
+                using var gpuTex = capture.CaptureRegionGpuTexture(new Rectangle(120, 80, 480, 320), mipLevels: 4);
+                Assert.NotNull(gpuTex);
+                Assert.Equal(480, (int)gpuTex!.Description.Width);
+                Assert.Equal(320, (int)gpuTex.Description.Height);
+                Assert.Equal(4, (int)gpuTex.Description.MipLevels);
+
+                var cfgMgr = new ConfigManager(tempDir);
+                cfgMgr.Update(c => c.Accessibility.MotionMode = ReducedMotionMode.AlwaysFull, false);
+                using var overlay = new ProjectCrystal.Rendering.UI.GenieOverlayWindow(gpu, cfgMgr);
+                var snap = new ProjectCrystal.Native.Capture.WindowSnapshot(
+                    0, Array.Empty<byte>(), 480, 320, new Rectangle(120, 80, 480, 320), DateTime.UtcNow, gpuTex);
+
+                bool completed = false;
+                overlay.PlayGenieCollapse(snap, new Rectangle(600, 1009, 50, 50), DockPosition.Bottom, onComplete: () => completed = true);
+                for (int i = 0; i < 80 && overlay.HasActiveAnimations; i++)
+                {
+                    Thread.Sleep(16);
+                    overlay.TickAndRenderIfNeeded(commitDComp: true);
+                }
+                Assert.True(completed);
+                Assert.False(overlay.HasActiveAnimations);
+            }
+            catch (Exception ex) { threadEx = ex; }
+            finally { try { Directory.Delete(tempDir, true); } catch { } }
+        });
+        sta.SetApartmentState(ApartmentState.STA);
+        sta.Start();
+        sta.Join();
+        Assert.Null(threadEx);
+    }
 }

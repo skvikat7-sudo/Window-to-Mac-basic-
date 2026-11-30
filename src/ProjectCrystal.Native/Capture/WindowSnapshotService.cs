@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Runtime.InteropServices;
 using ProjectCrystal.Core.Diagnostics;
 using ProjectCrystal.Native.Interop;
+using Vortice.Direct3D11;
 
 namespace ProjectCrystal.Native.Capture;
 
@@ -12,7 +13,8 @@ public sealed record WindowSnapshot(
     int Width,
     int Height,
     Rectangle ScreenBounds,
-    DateTime CapturedUtc);
+    DateTime CapturedUtc,
+    ID3D11Texture2D? GpuTexture = null);
 
 public static class WindowSnapshotService
 {
@@ -30,7 +32,16 @@ public static class WindowSnapshotService
 
     public static void Invalidate(nint hwnd)
     {
-        if (hwnd != 0) _cache.TryRemove(hwnd, out _);
+        if (hwnd != 0 && _cache.TryRemove(hwnd, out var removed) && removed.GpuTexture != null)
+            ScheduleDelayedDispose(removed.GpuTexture);
+    }
+
+    private static void ScheduleDelayedDispose(ID3D11Texture2D tex)
+    {
+        _ = Task.Delay(1500).ContinueWith(_ =>
+        {
+            try { tex.Dispose(); } catch { }
+        });
     }
 
     public static WindowSnapshot? CaptureWindow(nint hwnd, bool allowScreenFallback = true, WgcDesktopCaptureService? wgcFallback = null)
@@ -44,10 +55,11 @@ public static class WindowSnapshotService
 
             bool isCloaked = Win32Interop.DwmGetWindowAttribute(hwnd, Win32Interop.DWMWA_CLOAKED, out int cloakedVal, sizeof(int)) == 0 && cloakedVal != 0;
             byte[]? pixels = null;
+            ID3D11Texture2D? gpuTex = null;
             int w = Math.Clamp(rect.Width, 16, 3840);
             int h = Math.Clamp(rect.Height, 16, 2160);
 
-            // 1. Prefer direct 1:1 GPU framebuffer crop via WGC when window lies inside the WGC-captured primary monitor
+            // 1. Prefer zero-copy GPU-to-GPU VRAM crop via WGC when window lies inside the WGC-captured primary monitor
             var wgcBounds = new Rectangle(0, 0, Math.Max(1, wgcFallback?.TextureWidth ?? 1), Math.Max(1, wgcFallback?.TextureHeight ?? 1));
             if (allowScreenFallback && !isCloaked && wgcFallback != null
                 && wgcFallback.IsLiveCaptureActive
@@ -61,9 +73,10 @@ public static class WindowSnapshotService
                     Math.Clamp(rect.Bottom, 1, wgcBounds.Height) - Math.Max(0, rect.Top));
                 if (clamped.Width >= 16 && clamped.Height >= 16)
                 {
-                    pixels = wgcFallback.CaptureRegionBgra(clamped);
-                    if (pixels != null)
+                    gpuTex = wgcFallback.CaptureRegionGpuTexture(clamped, mipLevels: 4);
+                    if (gpuTex != null)
                     {
+                        pixels = Array.Empty<byte>();
                         w = clamped.Width;
                         h = clamped.Height;
                         rect = clamped;
@@ -71,12 +84,17 @@ public static class WindowSnapshotService
                 }
             }
 
-            // 2. Fallback to PrintWindow (works even while cloaked) / BitBlt
-            pixels ??= CaptureViaGdi(hwnd, rect, w, h, allowScreenFallback && !isCloaked);
-            if (pixels == null)
-                return null;
+            // 2. Fallback to PrintWindow (works even while hidden/cloaked) / BitBlt
+            if (gpuTex == null)
+            {
+                pixels = CaptureViaGdi(hwnd, rect, w, h, allowScreenFallback && !isCloaked);
+                if (pixels == null)
+                    return null;
+            }
 
-            var snap = new WindowSnapshot(hwnd, pixels, w, h, rect, DateTime.UtcNow);
+            var snap = new WindowSnapshot(hwnd, pixels!, w, h, rect, DateTime.UtcNow, gpuTex);
+            if (_cache.TryGetValue(hwnd, out var prev) && prev.GpuTexture != null && !ReferenceEquals(prev.GpuTexture, gpuTex))
+                ScheduleDelayedDispose(prev.GpuTexture);
             _cache[hwnd] = snap;
             return snap;
         }
@@ -152,13 +170,14 @@ public static class WindowSnapshotService
             if (IsBufferMostlyEmpty(bitsPtr, w, h))
                 return null;
 
+            // Fast 32-bit opaque alpha pass directly on DIB before copy (PrintWindow / BitBlt leave alpha=0 on Win32 GDI windows)
+            uint* pxPtr = (uint*)bitsPtr;
+            int totalPixels = w * h;
+            for (int i = 0; i < totalPixels; i++)
+                pxPtr[i] |= 0xFF000000u;
+
             var pixels = new byte[byteCount];
             Marshal.Copy(bitsPtr, pixels, 0, byteCount);
-
-            // Ensure opaque alpha channel (PrintWindow / BitBlt leave alpha=0 on some Win32 GDI windows)
-            for (int i = 3; i < byteCount; i += 4)
-                pixels[i] = 255;
-
             return pixels;
         }
         finally

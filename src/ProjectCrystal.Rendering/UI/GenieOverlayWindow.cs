@@ -35,7 +35,7 @@ public sealed class GenieOverlayWindow : Form
     private sealed class ActiveGenieItem : IDisposable
     {
         public required nint Hwnd;
-        public required ID3D11Texture2D Texture;
+        public ID3D11Texture2D? OwnedTexture;
         public required ID3D11ShaderResourceView Srv;
         public required Rectangle WinScreenRect;
         public required Rectangle FallbackTargetRect;
@@ -53,7 +53,7 @@ public sealed class GenieOverlayWindow : Form
         public void Dispose()
         {
             Srv.Dispose();
-            Texture.Dispose();
+            OwnedTexture?.Dispose();
         }
     }
 
@@ -243,32 +243,43 @@ public sealed class GenieOverlayWindow : Form
                 }
             }
 
-            var texDesc = new Texture2DDescription
-            {
-                Width = snapshot.Width,
-                Height = snapshot.Height,
-                MipLevels = 0,
-                ArraySize = 1,
-                Format = Format.B8G8R8A8_UNorm,
-                SampleDescription = new SampleDescription(1, 0),
-                Usage = ResourceUsage.Default,
-                BindFlags = BindFlags.ShaderResource | BindFlags.RenderTarget,
-                MiscFlags = ResourceOptionFlags.GenerateMips
-            };
+            ID3D11Texture2D? ownedTex = null;
+            ID3D11ShaderResourceView srv;
 
-            var tex = _gpu.D3DDevice.CreateTexture2D(texDesc);
-            unsafe
+            if (snapshot.GpuTexture != null)
             {
-                fixed (byte* ptr = snapshot.BgraPixels)
-                    _gpu.D3DContext.UpdateSubresource(tex, 0, null, (nint)ptr, snapshot.Width * 4, 0);
+                // Zero-copy GPU snapshot already in VRAM with pre-generated mips; SRV holds native COM reference safely
+                srv = _gpu.D3DDevice.CreateShaderResourceView(snapshot.GpuTexture);
             }
-            var srv = _gpu.D3DDevice.CreateShaderResourceView(tex);
-            _gpu.D3DContext.GenerateMips(srv);
+            else
+            {
+                var texDesc = new Texture2DDescription
+                {
+                    Width = snapshot.Width,
+                    Height = snapshot.Height,
+                    MipLevels = 4,
+                    ArraySize = 1,
+                    Format = Format.B8G8R8A8_UNorm,
+                    SampleDescription = new SampleDescription(1, 0),
+                    Usage = ResourceUsage.Default,
+                    BindFlags = BindFlags.ShaderResource | BindFlags.RenderTarget,
+                    MiscFlags = ResourceOptionFlags.GenerateMips
+                };
+
+                ownedTex = _gpu.D3DDevice.CreateTexture2D(texDesc);
+                unsafe
+                {
+                    fixed (byte* ptr = snapshot.BgraPixels)
+                        _gpu.D3DContext.UpdateSubresource(ownedTex, 0, null, (nint)ptr, snapshot.Width * 4, 0);
+                }
+                srv = _gpu.D3DDevice.CreateShaderResourceView(ownedTex);
+                _gpu.D3DContext.GenerateMips(srv);
+            }
 
             var item = new ActiveGenieItem
             {
                 Hwnd = snapshot.Hwnd,
-                Texture = tex,
+                OwnedTexture = ownedTex,
                 Srv = srv,
                 WinScreenRect = snapshot.ScreenBounds,
                 FallbackTargetRect = targetScreenRect,

@@ -11,7 +11,15 @@ if ($LASTEXITCODE -ne 0) { throw "Tests failed with exit code $LASTEXITCODE" }
 
 Write-Host "=== 2. Publishing ProjectCrystal.Shell (Release win-x64) ==="
 if (Test-Path $dist) {
-    Get-ChildItem -Path $dist -Force | Remove-Item -Recurse -Force
+    for ($attempt = 1; $attempt -le 6; $attempt++) {
+        try {
+            Get-ChildItem -Path $dist -Force | Remove-Item -Recurse -Force -ErrorAction Stop
+            break
+        } catch {
+            if ($attempt -eq 6) { throw }
+            Start-Sleep -Milliseconds 350
+        }
+    }
 }
 New-Item -ItemType Directory -Path $payloadDir -Force | Out-Null
 

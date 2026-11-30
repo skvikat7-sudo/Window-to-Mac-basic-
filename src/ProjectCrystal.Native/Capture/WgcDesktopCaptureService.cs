@@ -48,6 +48,7 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
     private int _minIntervalMs = 16;
 
     public object SyncRoot { get; } = new();
+    public volatile bool PausedForHeavyTransition;
     public bool IsLiveCaptureActive { get; private set; }
     public bool HasValidCaptureFrame => _hasValidNonBlackFrame;
     public long FrameSequence => Interlocked.Read(ref _frameSequence);
@@ -165,7 +166,7 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
     {
         if (_disposed) return;
         using var frame = sender.TryGetNextFrame();
-        if (frame == null) return;
+        if (frame == null || PausedForHeavyTransition) return;
 
         var now = DateTime.UtcNow;
         if ((now - _lastAcceptedFrameUtc).TotalMilliseconds < _minIntervalMs)
@@ -184,10 +185,8 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
 
             lock (_deviceLock)
             {
-                bool shouldProbeBlank = !_hasValidNonBlackFrame || (now - _lastBlankCheckUtc).TotalMilliseconds >= 2000;
-                if (shouldProbeBlank)
+                if (!_hasValidNonBlackFrame)
                 {
-                    _lastBlankCheckUtc = now;
                     if (IsFrameBlankBlack(srcTex, (int)srcDesc.Width, (int)srcDesc.Height))
                     {
                         if (!_loggedBlankFrameSkip)
@@ -296,18 +295,55 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
         }
     }
 
-    public byte[]? CaptureRegionBgra(Rectangle screenRegion)
+    private bool TryClampRegion(Rectangle screenRegion, out int x, out int y, out int w, out int h)
     {
-        if (_disposed || _sharedTex == null || _width < 16 || _height < 16)
-            return null;
-
-        int x = Math.Clamp(screenRegion.Left, 0, _width - 1);
-        int y = Math.Clamp(screenRegion.Top, 0, _height - 1);
+        x = Math.Clamp(screenRegion.Left, 0, Math.Max(0, _width - 1));
+        y = Math.Clamp(screenRegion.Top, 0, Math.Max(0, _height - 1));
         int right = Math.Clamp(screenRegion.Right, x + 1, _width);
         int bottom = Math.Clamp(screenRegion.Bottom, y + 1, _height);
-        int w = right - x;
-        int h = bottom - y;
-        if (w < 16 || h < 16) return null;
+        w = right - x;
+        h = bottom - y;
+        return !_disposed && _sharedTex != null && _width >= 16 && _height >= 16 && w >= 16 && h >= 16;
+    }
+
+    public ID3D11Texture2D? CaptureRegionGpuTexture(Rectangle screenRegion, int mipLevels = 4)
+    {
+        if (!TryClampRegion(screenRegion, out int x, out int y, out int w, out int h))
+            return null;
+
+        int safeMips = Math.Clamp(mipLevels, 1, 4);
+        lock (_deviceLock)
+        lock (SyncRoot)
+        {
+            if (_sharedTex == null) return null;
+            var gpuTex = _device.CreateTexture2D(new Texture2DDescription
+            {
+                Width = w,
+                Height = h,
+                MipLevels = safeMips,
+                ArraySize = 1,
+                Format = Format.B8G8R8A8_UNorm,
+                SampleDescription = new SampleDescription(1, 0),
+                Usage = ResourceUsage.Default,
+                BindFlags = safeMips > 1 ? (BindFlags.ShaderResource | BindFlags.RenderTarget) : BindFlags.ShaderResource,
+                MiscFlags = safeMips > 1 ? ResourceOptionFlags.GenerateMips : ResourceOptionFlags.None
+            });
+
+            var box = new Vortice.Mathematics.Box(x, y, 0, x + w, y + h, 1);
+            _context.CopySubresourceRegion(gpuTex, 0, 0, 0, 0, _sharedTex, 0, box);
+            if (safeMips > 1)
+            {
+                using var srv = _device.CreateShaderResourceView(gpuTex);
+                _context.GenerateMips(srv);
+            }
+            return gpuTex;
+        }
+    }
+
+    public byte[]? CaptureRegionBgra(Rectangle screenRegion)
+    {
+        if (!TryClampRegion(screenRegion, out int x, out int y, out int w, out int h))
+            return null;
 
         lock (_deviceLock)
         lock (SyncRoot)
