@@ -6,6 +6,7 @@ using System.Windows.Forms;
 using ProjectCrystal.Core.Configuration;
 using ProjectCrystal.Core.Diagnostics;
 using ProjectCrystal.Core.Models;
+using ProjectCrystal.Core.Power;
 using ProjectCrystal.Native.Apps;
 using ProjectCrystal.Native.Capture;
 using ProjectCrystal.Native.Interop;
@@ -65,6 +66,7 @@ public sealed class ShellCoordinator : IDisposable
     private ExposeOverlayWindow? _expose;
     private SettingsGlassLabWindow? _settingsLab;
     private ContextMenuWindow? _contextMenu;
+    private ShutdownVibeWindow? _shutdownVibe;
     private readonly record struct HiddenWindowState(int PrevExStyle, bool UsedDwmCloak, DateTime RestoreDeadlineUtc);
     private sealed record PendingAppLaunch(string Target, string ExeStem, string AppName, Rectangle IconRect, int ProcessId, DateTime ExpiresUtc);
     private sealed record PreHiddenLaunchWindow(nint Hwnd, PendingAppLaunch Launch, int PrevExStyle, bool UsedDwmCloak, DateTime RestoreDeadlineUtc);
@@ -229,7 +231,7 @@ public sealed class ShellCoordinator : IDisposable
             _genieOverlay.AnimationActiveChanged += active =>
             {
                 int baseInterval = Math.Max(15, 1000 / Math.Clamp(_configMgr.Current.Performance.TargetFps, 24, 90));
-                _renderTimer.Interval = active ? 8 : baseInterval;
+                _renderTimer.Interval = active ? 16 : baseInterval;
             };
         }
         _contextMenu = new ContextMenuWindow(_gpu, _configMgr, _backdrop);
@@ -240,6 +242,9 @@ public sealed class ShellCoordinator : IDisposable
             () => OpenGlassLab(),
             OpenExpose);
         _controlCenter.SnapRequested += t => SnapWindowWithMorph(0, t);
+        _controlCenter.PowerMenuRequested += ShowShutdownVibe;
+
+        _shutdownVibe = new ShutdownVibeWindow(_gpu, _configMgr, _backdrop, ExecutePowerAction);
 
         _notificationCenter = new NotificationCenterWindow(_gpu, _configMgr, _backdrop, _notifSvc);
 
@@ -287,7 +292,8 @@ public sealed class ShellCoordinator : IDisposable
     private bool IsAnyMenuBarPopupOpen() =>
         (_contextMenu?.Visible ?? false)
         || (_controlCenter?.Visible ?? false)
-        || (_notificationCenter?.Visible ?? false);
+        || (_notificationCenter?.Visible ?? false)
+        || (_shutdownVibe?.Visible ?? false);
 
     private bool IsDockPopupOpen() => _contextMenu?.Visible ?? false;
 
@@ -322,7 +328,8 @@ public sealed class ShellCoordinator : IDisposable
                     () => _ = _mediaSvc.TogglePlayPauseAsync(),
                     delta => { var (v, _, _) = _audioSvc.GetMasterVolumeState(); _audioSvc.SetMasterVolumeScalar(v + delta); _ = PollSystemStatusAsync(); },
                     () => { _audioSvc.ToggleMute(); _ = PollSystemStatusAsync(); },
-                    ToggleShowDesktop);
+                    ToggleShowDesktop,
+                    ShowShutdownVibe);
 
                 if (!cfg.MenuBar.AutoHide)
                     mb.Show();
@@ -418,6 +425,7 @@ public sealed class ShellCoordinator : IDisposable
         if (_expose != null) anyRendered |= _expose.TickAndRenderIfNeeded(commitDComp: false);
         if (_settingsLab != null) anyRendered |= _settingsLab.TickAndRenderIfNeeded(commitDComp: false);
         if (_contextMenu != null) anyRendered |= _contextMenu.TickAndRenderIfNeeded(commitDComp: false);
+        if (_shutdownVibe != null) anyRendered |= _shutdownVibe.TickAndRenderIfNeeded(commitDComp: false);
         if (_widgetsHost != null) anyRendered |= _widgetsHost.TickAll(commitDComp: false);
         if (_genieOverlay != null) anyRendered |= _genieOverlay.TickAndRenderIfNeeded(commitDComp: false);
 
@@ -432,6 +440,9 @@ public sealed class ShellCoordinator : IDisposable
     {
         try
         {
+            if (_genieOverlay?.HasActiveAnimations ?? false)
+                return;
+
             if (!_safeMode)
                 _shellSvc.EnsureTaskbarRemainsHiddenIfNeeded(_configMgr.Current.ShellMode);
 
@@ -510,11 +521,13 @@ public sealed class ShellCoordinator : IDisposable
         var visibleOpen = openWins.Where(w => !w.IsMinimized).ToList();
         if (visibleOpen.Count > 0)
         {
+            var targets = visibleOpen.Take(10).ToList();
             _showDesktopMinimizedHwnds.Clear();
-            foreach (var win in visibleOpen.Take(10))
+            for (int i = 0; i < targets.Count; i++)
             {
+                var win = targets[i];
                 _showDesktopMinimizedHwnds.Add(win.Handle);
-                MinimizeWindowWithGenie(win.Handle);
+                MinimizeWindowWithGenie(win.Handle, knownWinInfo: win, flushDwm: i == targets.Count - 1);
             }
         }
         else if (_showDesktopMinimizedHwnds.Count > 0)
@@ -542,6 +555,60 @@ public sealed class ShellCoordinator : IDisposable
         if (!ReferenceEquals(keep, _notificationCenter) && (_notificationCenter?.Visible ?? false)) _notificationCenter!.Hide();
         if (!ReferenceEquals(keep, _launcher) && (_launcher?.Visible ?? false)) _launcher!.Hide();
         if (!ReferenceEquals(keep, _expose) && (_expose?.Visible ?? false)) _expose!.Hide();
+        if (!ReferenceEquals(keep, _shutdownVibe) && (_shutdownVibe?.Visible ?? false)) _shutdownVibe!.Hide();
+    }
+
+    private void ShowShutdownVibe()
+    {
+        DismissTransientPopups(_shutdownVibe);
+        var scr = Screen.FromPoint(Cursor.Position).Bounds;
+        int openCount = _windowMgr.GetOpenWindows().Count;
+        _shutdownVibe?.ShowForDesktop(scr, openCount);
+    }
+
+    private void ExecutePowerAction(CrystalPowerAction action)
+    {
+        if (action == CrystalPowerAction.ExitCrystalOnly)
+        {
+            SafeExitApplication();
+            return;
+        }
+
+        if (action == CrystalPowerAction.Sleep)
+        {
+            CrystalLogger.Info("Power", "Entering Windows Suspend state via ShutdownVibeWindow.");
+            _configMgr.SaveImmediate();
+            Application.SetSuspendState(PowerState.Suspend, false, false);
+            return;
+        }
+
+        CrystalLogger.Info("Power", $"Executing '{action}' after safe desktop restore.");
+        RestoreAllHiddenWindows();
+        _shellSvc.UnregisterAppBar();
+        _shellSvc.RestoreTaskbarIfBackedUp();
+        foreach (nint h in _transitionsDisabledHwnds)
+        {
+            if (Win32Interop.IsWindow(h))
+                Win32Interop.SetWindowTransitionsDisabled(h, false);
+        }
+        _transitionsDisabledHwnds.Clear();
+        _configMgr.SaveImmediate();
+        _recoveryGuard.EndSessionCleanly();
+
+        string args = action == CrystalPowerAction.Restart ? "/r /t 0" : "/s /t 0";
+        try
+        {
+            Process.Start(new ProcessStartInfo("shutdown.exe", args)
+            {
+                CreateNoWindow = true,
+                UseShellExecute = false
+            });
+        }
+        catch (Exception ex)
+        {
+            CrystalLogger.Error("Power", $"Failed launching shutdown.exe {args}", ex);
+        }
+        Application.Exit();
     }
 
     private void OpenGlassLab(string tab = "Glass Lab")
@@ -596,6 +663,7 @@ public sealed class ShellCoordinator : IDisposable
                 () => _shellSvc.TogglePeekOriginalTaskbar(_configMgr.Current.ShellMode)),
             new("Sync Dock Pins from Windows", SyncTaskbarPinsFromWindows),
             new("", IsSeparator: true),
+            new("Pull the Plug / Power Vibes...", ShowShutdownVibe, ShortcutHint: "Power"),
             new("Safe Exit & Restore Windows Desktop", SafeExitApplication)
         }, 272);
     }
@@ -923,7 +991,7 @@ public sealed class ShellCoordinator : IDisposable
         var dock = ResolveDockForWindow(hwnd);
         if (dock != null)
         {
-            if (ensureSlotExists && hwnd != 0)
+            if (ensureSlotExists && hwnd != 0 && !dock.HasSlotForWindow(hwnd, processPath, title))
                 dock.RebuildItems(_windowMgr.GetOpenWindows());
             return dock.GetIconScreenRectForWindow(hwnd, processPath, title);
         }
@@ -983,7 +1051,7 @@ public sealed class ShellCoordinator : IDisposable
         return snap with { ScreenBounds = new Rectangle(x, y, snap.Width, snap.Height) };
     }
 
-    private void MinimizeWindowWithGenie(nint hwnd, Rectangle? explicitIconRect = null)
+    private void MinimizeWindowWithGenie(nint hwnd, Rectangle? explicitIconRect = null, WindowInfo? knownWinInfo = null, bool flushDwm = true)
     {
         if (hwnd == 0) return;
         SuppressMinimizeEvents(hwnd, 1500);
@@ -994,8 +1062,9 @@ public sealed class ShellCoordinator : IDisposable
         bool allowWgc = !(_genieOverlay?.HasActiveAnimations ?? false);
         var snap = WindowSnapshotService.CaptureWindow(hwnd, allowScreenFallback: allowWgc, wgcFallback: _backdrop)
                    ?? WindowSnapshotService.GetCached(hwnd, TimeSpan.FromSeconds(12));
-        var winInfo = _windowMgr.GetOpenWindows().FirstOrDefault(w => w.Handle == hwnd)
-                      ?? (_trackedWindows.TryGetValue(hwnd, out var tracked) ? tracked : null);
+        var winInfo = knownWinInfo
+                      ?? (_trackedWindows.TryGetValue(hwnd, out var tracked) ? tracked : null)
+                      ?? _windowMgr.GetOpenWindows().FirstOrDefault(w => w.Handle == hwnd);
         var (hintExe, hintTitle, fallbackIconRect, dock) = ResolveWindowGenieTarget(hwnd, winInfo, explicitIconRect, ensureSlotExists: true);
 
         if (snap != null && _genieOverlay != null && !_safeMode)
@@ -1006,7 +1075,8 @@ public sealed class ShellCoordinator : IDisposable
                 _configMgr.Current.Dock.Position,
                 liveTargetRectProvider: dock != null ? () => dock.GetIconScreenRectForWindow(hwnd, hintExe, hintTitle) : null,
                 dockPosProvider: () => _configMgr.Current.Dock.Position);
-            Win32Interop.DwmFlush(); // Present Frame 0 before hiding real HWND to prevent 1-frame empty flash
+            if (flushDwm)
+                Win32Interop.DwmFlush(); // Present Frame 0 before hiding real HWND to prevent 1-frame empty flash
         }
         _windowMgr.MinimizeWindow(hwnd);
     }
@@ -1956,6 +2026,7 @@ public sealed class ShellCoordinator : IDisposable
         _expose?.Close(); _expose?.Dispose();
         _settingsLab?.Close(); _settingsLab?.Dispose();
         _contextMenu?.Close(); _contextMenu?.Dispose();
+        _shutdownVibe?.Close(); _shutdownVibe?.Dispose();
         _widgetsHost?.Dispose();
 
         _backdrop.Dispose();

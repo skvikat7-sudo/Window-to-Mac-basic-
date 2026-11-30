@@ -68,6 +68,14 @@ public sealed class GenieOverlayWindow : Form
     private IDCompositionVisual? _dcompVisual;
     private Func<nint>? _insertBelowHwndProvider;
     private bool _highResTimerActive;
+    private readonly ManualResetEventSlim _vsyncWake = new(false);
+    private Thread? _vsyncThread;
+    private volatile bool _vsyncDisposed;
+    private volatile nint _cachedHandle;
+    private int _vblankPosted;
+    private long _lastVBlankRenderTicks;
+
+    private const int WM_GENIE_VBLANK = 0x8041; // WM_APP + 0x41
 
     public bool HasActiveAnimations => _active.Count > 0;
     public event Action<bool>? AnimationActiveChanged;
@@ -110,11 +118,24 @@ public sealed class GenieOverlayWindow : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        _cachedHandle = Handle;
         int excludePeek = 1;
         Win32Interop.DwmSetWindowAttribute(Handle, Win32Interop.DWMWA_EXCLUDED_FROM_PEEK, ref excludePeek, sizeof(int));
         // Keep overlay capturable (WDA_NONE) and behind Dock/MenuBar so Dock glass refracts the passing Genie funnel
         Win32Interop.SetWindowDisplayAffinity(Handle, Win32Interop.WDA_NONE);
         InitSwapChain();
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WM_GENIE_VBLANK)
+        {
+            Interlocked.Exchange(ref _vblankPosted, 0);
+            if (_active.Count > 0 && !IsDisposed)
+                TickAndRenderCore(fromVBlank: true, commitDComp: true);
+            return;
+        }
+        base.WndProc(ref m);
     }
 
     private void InitSwapChain()
@@ -152,7 +173,7 @@ public sealed class GenieOverlayWindow : Form
         Func<DockPosition>? dockPosProvider = null,
         Action? onComplete = null)
     {
-        StartAnimation(snapshot, fallbackIconRect, dockPos, liveTargetRectProvider, dockPosProvider, mode: 0, isEmerge: false, durationSec: 0.44f, onComplete);
+        StartAnimation(snapshot, fallbackIconRect, dockPos, liveTargetRectProvider, dockPosProvider, mode: 0, isEmerge: false, durationSec: 0.54f, onComplete);
     }
 
     public void PlayGenieEmerge(
@@ -163,12 +184,12 @@ public sealed class GenieOverlayWindow : Form
         Func<DockPosition>? dockPosProvider = null,
         Action? onComplete = null)
     {
-        StartAnimation(snapshot, fallbackIconRect, dockPos, liveTargetRectProvider, dockPosProvider, mode: 0, isEmerge: true, durationSec: 0.44f, onComplete);
+        StartAnimation(snapshot, fallbackIconRect, dockPos, liveTargetRectProvider, dockPosProvider, mode: 0, isEmerge: true, durationSec: 0.54f, onComplete);
     }
 
     public void PlayWindowMorph(WindowSnapshot snapshot, Rectangle targetScreenRect, Action? onComplete = null)
     {
-        StartAnimation(snapshot, targetScreenRect, DockPosition.Bottom, null, null, mode: 1, isEmerge: false, durationSec: 0.28f, onComplete);
+        StartAnimation(snapshot, targetScreenRect, DockPosition.Bottom, null, null, mode: 1, isEmerge: false, durationSec: 0.32f, onComplete);
     }
 
     private void StartAnimation(
@@ -199,7 +220,9 @@ public sealed class GenieOverlayWindow : Form
         }
 
         float speed = Math.Clamp(_configMgr.Current.Glass.AnimationSpeed, 0.4f, 2.0f);
-        float scaledDuration = Math.Clamp(durationSec / MathF.Sqrt(speed), 0.30f, 0.72f);
+        float scaledDuration = mode == 1
+            ? Math.Clamp(durationSec / MathF.Pow(speed, 0.35f), 0.24f, 0.48f)
+            : Math.Clamp(durationSec / MathF.Pow(speed, 0.35f), 0.42f, 0.78f);
 
         string kind = mode == 1 ? "Morph" : (isEmerge ? "GenieEmerge" : "GenieCollapse");
         CrystalLogger.Info("Genie", $"Starting {kind} ({scaledDuration:F2}s): Win={snapshot.ScreenBounds} -> Target={targetScreenRect}");
@@ -242,7 +265,7 @@ public sealed class GenieOverlayWindow : Form
             var srv = _gpu.D3DDevice.CreateShaderResourceView(tex);
             _gpu.D3DContext.GenerateMips(srv);
 
-            _active.Add(new ActiveGenieItem
+            var item = new ActiveGenieItem
             {
                 Hwnd = snapshot.Hwnd,
                 Texture = tex,
@@ -257,12 +280,15 @@ public sealed class GenieOverlayWindow : Form
                 StartTimestamp = Stopwatch.GetTimestamp(),
                 DurationSec = scaledDuration,
                 OnComplete = onComplete
-            });
+            };
+            _active.Add(item);
+            // Anchor start time AFTER texture upload & mip generation so Frame 1 begins cleanly at t=0 without initial skip
+            item.StartTimestamp = Stopwatch.GetTimestamp();
         }
 
-        SetHighResTimerEnabled(true);
         RenderFrame(commitDComp: true);
         EnsureZOrder();
+        SetHighResTimerEnabled(true);
     }
 
     private void EnsureZOrder()
@@ -283,8 +309,22 @@ public sealed class GenieOverlayWindow : Form
     public bool TickAndRenderIfNeeded(bool commitDComp = true)
     {
         if (_active.Count == 0 || IsDisposed) return false;
+        // When driven by hardware VBlank signals cleanly (<26ms ago), skip duplicate low-res WM_TIMER frame draws
+        if (!commitDComp && _lastVBlankRenderTicks != 0)
+        {
+            double sinceVBlankMs = (Stopwatch.GetTimestamp() - _lastVBlankRenderTicks) * 1000.0 / Stopwatch.Frequency;
+            if (sinceVBlankMs < 26.0)
+                return false;
+        }
+        return TickAndRenderCore(fromVBlank: false, commitDComp);
+    }
+
+    private bool TickAndRenderCore(bool fromVBlank, bool commitDComp)
+    {
+        if (_active.Count == 0 || IsDisposed) return false;
 
         long nowTicks = Stopwatch.GetTimestamp();
+        if (fromVBlank) _lastVBlankRenderTicks = nowTicks;
         double freq = Stopwatch.Frequency;
         List<Action?> completedCallbacks = new();
 
@@ -339,9 +379,51 @@ public sealed class GenieOverlayWindow : Form
     {
         if (enabled == _highResTimerActive) return;
         _highResTimerActive = enabled;
-        if (enabled) Win32Interop.timeBeginPeriod(1);
-        else Win32Interop.timeEndPeriod(1);
+        if (enabled)
+        {
+            Win32Interop.timeBeginPeriod(1);
+            if (_cachedHandle == 0 && IsHandleCreated)
+                _cachedHandle = Handle;
+            EnsureVSyncWorkerStarted();
+            _vsyncWake.Set();
+        }
+        else
+        {
+            _vsyncWake.Reset();
+            Win32Interop.timeEndPeriod(1);
+        }
         AnimationActiveChanged?.Invoke(enabled);
+    }
+
+    private void EnsureVSyncWorkerStarted()
+    {
+        if (_vsyncThread != null || _vsyncDisposed) return;
+        _vsyncThread = new Thread(VSyncPacerLoop)
+        {
+            IsBackground = true,
+            Name = "CrystalGenieVSyncPacer",
+            Priority = ThreadPriority.AboveNormal
+        };
+        _vsyncThread.Start();
+    }
+
+    private void VSyncPacerLoop()
+    {
+        while (!_vsyncDisposed)
+        {
+            try { _vsyncWake.Wait(); }
+            catch { break; }
+            if (_vsyncDisposed) break;
+
+            while (_highResTimerActive && !_vsyncDisposed)
+            {
+                Win32Interop.DwmFlush();
+                if (!_highResTimerActive || _vsyncDisposed) break;
+                nint h = _cachedHandle;
+                if (h != 0 && Interlocked.Exchange(ref _vblankPosted, 1) == 0)
+                    Win32Interop.PostMessage(h, WM_GENIE_VBLANK, 0, 0);
+            }
+        }
     }
 
     private unsafe void RenderFrame(bool commitDComp)
@@ -604,7 +686,10 @@ public sealed class GenieOverlayWindow : Form
     {
         if (disposing)
         {
+            _vsyncDisposed = true;
             SetHighResTimerEnabled(false);
+            _vsyncWake.Set();
+            _vsyncWake.Dispose();
             lock (_gpu.DeviceLock)
             {
                 foreach (var item in _active)

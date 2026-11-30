@@ -52,10 +52,11 @@ public static class GenieMath
         if (!isEmerge)
             return SmoothStep3(t);
 
-        // Quick cubic ease-out settle from dock icon (1) back to natural window (0)
+        // Balanced core-animation emerge: crisp launch out of dock icon while lingering visibly through the S-curve waist
         float inv = 1f - t;
-        float settle = 1f - inv * inv * inv;
-        return Clamp01(1f - settle);
+        float smooth = SmoothStep5(inv);
+        float power = MathF.Pow(inv, 2.4f);
+        return Clamp01(0.55f * smooth + 0.45f * power);
     }
 
     /// <summary>
@@ -108,37 +109,38 @@ public static class GenieMath
 
         float p = Clamp01(progress);
 
-        // Phase 1: Funnel walls narrow cleanly into an S-curve neck toward the dock icon
-        float pinch = SmoothStep5(Clamp01(p / 0.42f));
+        // Phase 1: Funnel walls curve inward smoothly first while the window stays near full height
+        float pinch = SmoothStep5(Clamp01(p / 0.36f));
 
-        // Phase 2: Dock-facing edge leads into the dock icon while the far edge smoothly catches up
-        float nearT = SmoothStep5(Clamp01(p / 0.78f));
-        float farT = SmoothStep5(Clamp01((p - 0.12f) / 0.88f));
+        // Phase 2: Dock-facing edge leads cleanly into the icon throat; far edge follows behind along the S-rail
+        float nearT = SmoothStep3(Clamp01(p / 0.62f));
+        float tailDelay = SmoothStep5(Clamp01((p - 0.14f) / 0.86f));
+        float initialDraw = SmoothStep3(Clamp01(p / 0.30f));
+        float farT = 0.06f * initialDraw + 0.94f * tailDelay;
 
-        float targetTop = cIcon.Y + cIcon.Height * 0.14f;
-        float targetBot = cIcon.Y + cIcon.Height * 0.86f;
+        float targetTop = cIcon.Y + cIcon.Height * 0.18f;
+        float targetBot = cIcon.Y + cIcon.Height * 0.84f;
 
         float topY = cWin.Y + (targetTop - cWin.Y) * farT;
         float botY = cWin.Bottom + (targetBot - cWin.Bottom) * nearT;
         if (botY < topY + 2f)
             botY = topY + 2f;
 
-        float funnelSpan = MathF.Max(24f, targetBot - cWin.Y);
-        float stretchAmp = pinch * 0.10f * MathF.Sin(p * MathF.PI);
-        float tailClose = SmoothStep5(Clamp01((p - 0.68f) / 0.32f));
+        // Anchor funnel convergence right at targetTop so slices glide naturally down an unbroken S-curve into the icon
+        float denom = targetTop - cWin.Y;
+        float stretchAmp = pinch * 0.07f * MathF.Sin(p * MathF.PI);
 
         for (int i = 0; i < count; i++)
         {
             float vNorm = i / (float)(count - 1);
-            // Strictly monotonic C2 warp (derivative >= 0.80 > 0) for subtle fluid mid-funnel tension
+            // Strictly monotonic C2 warp for organic suction acceleration near the throat
             float vWarped = vNorm + stretchAmp * vNorm * (1f - vNorm);
             float axisPos = topY + (botY - topY) * vWarped;
 
-            float s = Clamp01((axisPos - cWin.Y) / funnelSpan);
+            float s = denom > 1f ? Clamp01((axisPos - cWin.Y) / denom) : 1f;
             float rail = SmoothStep5(s);
-            float railEffective = Clamp01(rail + (1f - rail) * tailClose);
 
-            float bend = railEffective * pinch;
+            float bend = rail * pinch;
             float left = cWin.X + (cIcon.X - cWin.X) * bend;
             float right = cWin.Right + (cIcon.Right - cWin.Right) * bend;
             if (right < left + 1f)

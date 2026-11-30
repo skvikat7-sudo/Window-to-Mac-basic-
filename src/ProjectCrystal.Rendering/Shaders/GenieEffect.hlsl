@@ -94,7 +94,7 @@ float RoundedRectMask(float2 p, float2 size, float radius)
     float r = min(radius, min(size.x, size.y) * 0.5);
     float2 q = abs(p - size * 0.5) - (size * 0.5 - r);
     float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
-    return 1.0 - smoothstep(-0.75, 0.75, d);
+    return 1.0 - smoothstep(-0.65, 0.65, d);
 }
 
 float4 PS(VSOut input) : SV_TARGET
@@ -144,24 +144,21 @@ float4 PS(VSOut input) : SV_TARGET
     // MODE 0: Genuine 40x16 Genie Mesh Fragment
     // ---------------------------------------------------------
     float2 ruv = input.rectUV;
-    float2 fw  = max(fwidth(ruv), float2(0.0005, 0.0005));
 
-    float edgeAA = smoothstep(0.0, fw.x * 1.15, ruv.x) * smoothstep(1.0, 1.0 - fw.x * 1.15, ruv.x)
-                 * smoothstep(0.0, fw.y * 1.15, ruv.y) * smoothstep(1.0, 1.0 - fw.y * 1.15, ruv.y);
-
-    // Analytic rounded corners along the deformed mesh surface
+    // Crisp single-pass analytic rounded corners along the deformed mesh surface (no blurry double edge fade)
     float curCorner = cornerR * (1.0 - 0.55 * progress);
     float2 localApprox = ruv * input.sizePx;
     float cornerMask = RoundedRectMask(localApprox, input.sizePx, curCorner);
 
     float3 col = WindowTex.Sample(SampleClamp, saturate(input.texUV)).rgb;
 
-    // Subtle specular funnel highlight + crisp edge rim during high curvature
+    // Subtle specular glass rim highlight during curvature peak + clean entry/exit feather inside the dock icon
     float motionPulse = sin(progress * 3.14159265);
-    float centerSheen = pow(saturate(1.0 - abs(ruv.x - 0.5) * 2.0), 2.2);
-    col += float3(0.92, 0.96, 1.0) * (centerSheen * motionPulse * sheenAmt * 0.07);
+    float centerSheen = pow(saturate(1.0 - abs(ruv.x - 0.5) * 2.0), 2.5);
+    float throatDepth = 1.0 - saturate(ruv.y * progress * 0.14);
+    col = col * throatDepth + float3(0.94, 0.97, 1.0) * (centerSheen * motionPulse * sheenAmt * 0.045);
 
-    float endFade = 1.0 - smoothstep(0.88, 1.0, progress);
-    float a = edgeAA * cornerMask * endFade * globalOp;
+    float endFade = 1.0 - smoothstep(0.84, 1.0, progress);
+    float a = cornerMask * endFade * globalOp;
     return float4(col * a, a);
 }

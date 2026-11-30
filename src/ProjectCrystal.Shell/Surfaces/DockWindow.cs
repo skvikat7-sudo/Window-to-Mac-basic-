@@ -977,6 +977,9 @@ public sealed class DockWindow : GlassWindowBase
         return true;
     }
 
+    public bool HasSlotForWindow(nint hwnd, string? processPath = null, string? title = null)
+        => FindSlotIndexForWindow(hwnd, processPath, title) >= 0;
+
     private int FindSlotIndexForWindow(nint hwnd, string? processPath, string? title)
     {
         if (hwnd != 0)

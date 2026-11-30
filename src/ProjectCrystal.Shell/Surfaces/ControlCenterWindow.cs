@@ -45,6 +45,7 @@ public sealed class ControlCenterWindow : GlassWindowBase
     protected override PanelMotionPreset MotionPreset => PanelMotionPreset.MacPopover;
 
     public event Action<SnapTarget>? SnapRequested;
+    public event Action? PowerMenuRequested;
 
     public ControlCenterWindow(
         GpuDeviceContext gpu,
@@ -67,7 +68,7 @@ public sealed class ControlCenterWindow : GlassWindowBase
         _onOpenSettings = onOpenSettings;
         _onOpenExpose = onOpenExpose;
 
-        SetBounds(0, 0, 368, 520);
+        SetBounds(0, 0, 368, 566);
 
         Deactivate += (_, __) => { _showDevicePicker = false; HideAnimated(-10f); };
         MouseDown += OnCcMouseDown;
@@ -178,6 +179,19 @@ public sealed class ControlCenterWindow : GlassWindowBase
         // Window Tiling Section
         int snapY = mediaY + 96;
         DrawSnapCard(d2d, pal, 18, snapY, 332, 82);
+
+        // Dramatic Power / Shutdown Pill
+        var pwrRect = new RectangleF(18, snapY + 90, 332, 38);
+        bool pwrHov = _hoverId == "powerVibe";
+        CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, pwrRect.X, pwrRect.Y, pwrRect.Width, pwrRect.Height, 13f,
+            pwrHov ? new Color4(0.95f, 0.30f, 0.42f, 0.46f) : new Color4(0.88f, 0.24f, 0.36f, 0.22f),
+            new Color4(0.65f, 0.14f, 0.26f, 0.20f));
+        CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, pwrRect.X, pwrRect.Y, pwrRect.Width, pwrRect.Height, 13f,
+            new Color4(1f, 0.56f, 0.64f, pwrHov ? 0.68f : 0.36f), new Color4(1f, 1f, 1f, 0.08f), 0.9f);
+        CrystalUIHelpers.DrawPowerIcon(d2d, pwrRect.X + 22f, pwrRect.Y + 19f, 15f, new Color4(1f, 0.48f, 0.56f, 1f));
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Pull the Plug / Power Vibes...", pwrRect.X + 40f, pwrRect.Y, pwrRect.Width - 52f, pwrRect.Height, 12f,
+            pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Leading, ParagraphAlignment.Center, false);
+        _controls.Add(("powerVibe", pwrRect, _ => { HideAnimated(-10f); PowerMenuRequested?.Invoke(); }));
 
         if (!string.IsNullOrEmpty(_statusMessage))
         {

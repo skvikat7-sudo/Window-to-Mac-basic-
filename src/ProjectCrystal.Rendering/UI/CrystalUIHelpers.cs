@@ -1254,6 +1254,26 @@ public static class CrystalUIHelpers
         d2d.DrawLine(new Vector2(cx - w * 0.42f, cy + h + size * 0.11f), new Vector2(cx + w * 0.42f, cy + h + size * 0.11f), brush, 1.5f);
     }
 
+    public static void DrawPowerIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
+    {
+        float r = size * 0.36f;
+        using var brush = d2d.CreateSolidColorBrush(color);
+        using var cap = d2d.Factory.CreateStrokeStyle(new StrokeStyleProperties { StartCap = CapStyle.Round, EndCap = CapStyle.Round });
+        const int segs = 18;
+        float startRad = -55f * (MathF.PI / 180f);
+        float endRad = 235f * (MathF.PI / 180f);
+        for (int i = 0; i < segs; i++)
+        {
+            float a0 = startRad + (endRad - startRad) * (i / (float)segs);
+            float a1 = startRad + (endRad - startRad) * ((i + 1) / (float)segs);
+            d2d.DrawLine(
+                new Vector2(cx + MathF.Cos(a0) * r, cy + MathF.Sin(a0) * r),
+                new Vector2(cx + MathF.Cos(a1) * r, cy + MathF.Sin(a1) * r),
+                brush, 1.65f, cap);
+        }
+        d2d.DrawLine(new Vector2(cx, cy - r * 1.15f), new Vector2(cx, cy + r * 0.12f), brush, 1.75f, cap);
+    }
+
     public static void DrawSunIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
     {
         FillEllipseRadialGradient(d2d, cx, cy, size * 0.48f, size * 0.48f,

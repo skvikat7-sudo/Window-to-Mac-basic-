@@ -29,6 +29,7 @@ public sealed class MenuBarWindow : GlassWindowBase
     private readonly Action<float> _onAdjustVolumeDelta;
     private readonly Action _onToggleMute;
     private readonly Action? _onShowDesktop;
+    private readonly Action? _onOpenPowerMenu;
 
     private string _activeAppName = "Desktop";
     private WindowInfo? _activeWindow;
@@ -69,7 +70,8 @@ public sealed class MenuBarWindow : GlassWindowBase
         Action onToggleMediaPlayPause,
         Action<float> onAdjustVolumeDelta,
         Action onToggleMute,
-        Action? onShowDesktop = null)
+        Action? onShowDesktop = null,
+        Action? onOpenPowerMenu = null)
         : base(gpu, configMgr, backdrop, noActivate: true, topMost: true)
     {
         _monitorBounds = monitorBounds;
@@ -86,6 +88,7 @@ public sealed class MenuBarWindow : GlassWindowBase
         _onAdjustVolumeDelta = onAdjustVolumeDelta;
         _onToggleMute = onToggleMute;
         _onShowDesktop = onShowDesktop;
+        _onOpenPowerMenu = onOpenPowerMenu;
 
         bool autoHide = Config.MenuBar.AutoHide;
         _wantVisible = !autoHide;
@@ -336,6 +339,19 @@ public sealed class MenuBarWindow : GlassWindowBase
 
         // Right Cluster
         float rx = Width - 20f;
+
+        if (_onOpenPowerMenu != null)
+        {
+            rx -= 28f;
+            var pwrRect = new RectangleF(rx, barTop + 3f, 28f, barH - 6f);
+            bool pwrHov = _hoverId == "power";
+            Color4 pwrFill = pwrHov ? new Color4(0.95f, 0.28f, 0.40f, 0.85f) : new Color4(0.95f, 0.28f, 0.40f, 0.24f);
+            Color4 pwrStroke = pwrHov ? new Color4(1f, 0.65f, 0.72f, 0.85f) : new Color4(0.98f, 0.42f, 0.52f, 0.45f);
+            CrystalUIHelpers.DrawRoundedRect(d2d, pwrRect.X, pwrRect.Y, pwrRect.Width, pwrRect.Height, 7f, pwrFill, pwrStroke, 0.8f);
+            CrystalUIHelpers.DrawPowerIcon(d2d, pwrRect.X + 14f, barTop + barH * 0.5f, 13.5f, pwrHov ? new Color4(1f, 1f, 1f, 1f) : new Color4(1f, 0.52f, 0.60f, 0.98f));
+            _hitZones.Add(("power", pwrRect, _onOpenPowerMenu));
+            rx -= 5f;
+        }
 
         if (_onShowDesktop != null)
         {
