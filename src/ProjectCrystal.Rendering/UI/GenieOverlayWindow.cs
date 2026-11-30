@@ -105,6 +105,17 @@ public sealed class GenieOverlayWindow : Form
 
     public void SetInsertBelowProvider(Func<nint>? provider) => _insertBelowHwndProvider = provider;
 
+    /// <summary>
+    /// Pre-creates the overlay HWND, DXGI SwapChain, and DirectComposition visual at startup
+    /// so the very first click animates cleanly without SwapChain/DComp initialization latency.
+    /// </summary>
+    public void PreWarm()
+    {
+        if (IsDisposed) return;
+        if (!IsHandleCreated) _ = Handle;
+        RenderFrame(commitDComp: true);
+    }
+
     protected override CreateParams CreateParams
     {
         get

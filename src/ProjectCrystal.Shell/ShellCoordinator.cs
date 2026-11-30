@@ -235,6 +235,7 @@ public sealed class ShellCoordinator : IDisposable
                 _renderTimer.Enabled = !active;
             };
             _genieOverlay.VBlankTicked += OnGenieVBlankTick;
+            _genieOverlay.PreWarm();
         }
         _contextMenu = new ContextMenuWindow(_gpu, _configMgr, _backdrop);
 
@@ -1101,6 +1102,7 @@ public sealed class ShellCoordinator : IDisposable
             if (flushDwm)
                 Win32Interop.DwmFlush(); // Present Frame 0 before hiding real HWND to prevent 1-frame empty flash
         }
+        foreach (var d in _docks) d.NotifyWindowMinimized(hwnd);
         _windowMgr.MinimizeWindow(hwnd);
     }
 
@@ -1302,12 +1304,24 @@ public sealed class ShellCoordinator : IDisposable
     private void OnExternalForegroundChanged(nint hwnd)
     {
         if (hwnd == 0 || _safeMode) return;
-        var winInfo = _windowMgr.GetOpenWindows().FirstOrDefault(w => w.Handle == hwnd);
+        var openWins = _windowMgr.GetOpenWindows();
+        var winInfo = openWins.FirstOrDefault(w => w.Handle == hwnd);
         if (winInfo == null || winInfo.IsMinimized || winInfo.Width < 100 || winInfo.Height < 80) return;
 
         _trackedWindows[hwnd] = winInfo;
         EnsureDwmTransitionSuppressed(hwnd);
-        foreach (var d in _docks) d.MarkDirty();
+
+        // Immediately sync Dock active/foreground state so initial click on this app's icon works without waiting 1.5s
+        bool anyDockMissed = false;
+        foreach (var d in _docks)
+        {
+            if (!d.NotifyWindowForeground(hwnd))
+                anyDockMissed = true;
+        }
+        if (anyDockMissed)
+        {
+            foreach (var d in _docks) d.RebuildItems(openWins);
+        }
 
         _ = Task.Delay(140).ContinueWith(_ =>
         {

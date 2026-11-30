@@ -228,6 +228,9 @@ public static class Win32Interop
     public static extern bool ShowWindow(nint hWnd, int nCmdShow);
 
     [DllImport("user32.dll")]
+    public static extern bool ShowWindowAsync(nint hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
     public static extern bool IsWindowVisible(nint hWnd);
 
     [DllImport("user32.dll")]
@@ -498,8 +501,7 @@ public static class Win32Interop
         int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
         if ((style & WS_CHILD) != 0 || (style & WS_DISABLED) != 0) return false;
         if ((exStyle & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED)) != 0) return false;
-        if (GetWindow(hwnd, GW_OWNER) != 0) return false;
-        return (style & (WS_THICKFRAME | WS_MINIMIZEBOX)) != 0 || (exStyle & WS_EX_APPWINDOW) != 0;
+        return GetWindow(hwnd, GW_OWNER) == 0;
     }
 
     /// <summary>

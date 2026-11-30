@@ -293,4 +293,30 @@ public sealed class OpticalRefractionTests
         sta.Join();
         Assert.Null(threadEx);
     }
+
+    [Fact]
+    public void GenieOverlayWindow_PreWarm_InitializesSwapChainWithoutStartingAnimations()
+    {
+        Exception? threadEx = null;
+        var sta = new Thread(() =>
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "ProjectCrystalPreWarm_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                System.Windows.Forms.Application.SetHighDpiMode(System.Windows.Forms.HighDpiMode.PerMonitorV2);
+                using var gpu = new GpuDeviceContext();
+                var cfgMgr = new ConfigManager(tempDir);
+                using var overlay = new ProjectCrystal.Rendering.UI.GenieOverlayWindow(gpu, cfgMgr);
+                overlay.PreWarm();
+                Assert.True(overlay.IsHandleCreated);
+                Assert.False(overlay.HasActiveAnimations);
+            }
+            catch (Exception ex) { threadEx = ex; }
+            finally { try { Directory.Delete(tempDir, true); } catch { } }
+        });
+        sta.SetApartmentState(ApartmentState.STA);
+        sta.Start();
+        sta.Join();
+        Assert.Null(threadEx);
+    }
 }

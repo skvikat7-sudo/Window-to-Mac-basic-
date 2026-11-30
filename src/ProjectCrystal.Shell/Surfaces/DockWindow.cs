@@ -298,6 +298,61 @@ public sealed class DockWindow : GlassWindowBase
         lock (_items) return _items.ToArray();
     }
 
+    public bool NotifyWindowForeground(nint fgHwnd)
+    {
+        if (fgHwnd == 0) return false;
+        bool foundTarget = false;
+        bool changed = false;
+        lock (_items)
+        {
+            for (int i = 0; i < _items.Count; i++)
+            {
+                var item = _items[i];
+                if (!item.IsRunning) continue;
+                bool hasHandle = item.ActiveWindowHandle == fgHwnd
+                    || (item.WindowHandles != null && item.WindowHandles.Contains(fgHwnd));
+                if (hasHandle) foundTarget = true;
+
+                if (item.IsForeground != hasHandle || (hasHandle && (item.ActiveWindowHandle != fgHwnd || item.IsMinimized)))
+                {
+                    _items[i] = item with
+                    {
+                        IsForeground = hasHandle,
+                        ActiveWindowHandle = hasHandle ? fgHwnd : item.ActiveWindowHandle,
+                        IsMinimized = hasHandle ? false : item.IsMinimized
+                    };
+                    changed = true;
+                }
+            }
+        }
+        if (changed) MarkDirty();
+        return foundTarget;
+    }
+
+    public void NotifyWindowMinimized(nint hwnd)
+    {
+        if (hwnd == 0) return;
+        bool changed = false;
+        lock (_items)
+        {
+            for (int i = 0; i < _items.Count; i++)
+            {
+                var item = _items[i];
+                if (item.ActiveWindowHandle == hwnd)
+                {
+                    bool allSingle = item.WindowHandles == null || item.WindowHandles.Count <= 1;
+                    _items[i] = item with
+                    {
+                        IsForeground = false,
+                        IsMinimized = allSingle ? true : item.IsMinimized
+                    };
+                    changed = true;
+                }
+            }
+        }
+        if (changed) MarkDirty();
+    }
+
     private static List<WindowInfo> FindAllMatchingWindows(PinnedAppEntry pin, IReadOnlyList<WindowInfo> windows, HashSet<nint> alreadyUsed)
     {
         var matches = new List<WindowInfo>();
@@ -900,6 +955,7 @@ public sealed class DockWindow : GlassWindowBase
         {
             var handles = item.WindowHandles;
             nint target = item.ActiveWindowHandle;
+            bool handledByGenie = false;
             if (item.IsForeground && !item.IsMinimized)
             {
                 if (handles != null && handles.Count > 1)
@@ -911,26 +967,42 @@ public sealed class DockWindow : GlassWindowBase
                     }
                     nint nextHandle = handles[(curIdx + 1) % handles.Count];
                     if (Win32Interop.IsIconic(nextHandle) && GenieRestoreRequested != null)
+                    {
                         GenieRestoreRequested.Invoke(nextHandle, iconScreenRect);
+                        handledByGenie = true;
+                    }
                     else
+                    {
                         _windowMgr.FocusWindow(nextHandle);
+                    }
                 }
                 else
                 {
                     if (GenieMinimizeRequested != null)
+                    {
                         GenieMinimizeRequested.Invoke(target, iconScreenRect);
+                        handledByGenie = true;
+                    }
                     else
+                    {
                         _windowMgr.MinimizeWindow(target);
+                    }
                 }
             }
             else
             {
                 if (Win32Interop.IsIconic(target) && GenieRestoreRequested != null)
+                {
                     GenieRestoreRequested.Invoke(target, iconScreenRect);
+                    handledByGenie = true;
+                }
                 else
+                {
                     _windowMgr.FocusWindow(target);
+                }
             }
-            RebuildItems(_windowMgr.GetOpenWindows());
+            if (!handledByGenie)
+                RebuildItems(_windowMgr.GetOpenWindows());
         }
         else
         {

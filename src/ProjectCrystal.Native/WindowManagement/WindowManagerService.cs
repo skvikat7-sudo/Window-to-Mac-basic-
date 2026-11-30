@@ -201,7 +201,7 @@ public sealed class WindowManagerService
 
     public void MinimizeWindow(nint hwnd)
     {
-        if (hwnd != 0) Win32Interop.ShowWindow(hwnd, Win32Interop.SW_MINIMIZE);
+        if (hwnd != 0) Win32Interop.ShowWindowAsync(hwnd, Win32Interop.SW_MINIMIZE);
     }
 
     public bool ToggleShowDesktop()
