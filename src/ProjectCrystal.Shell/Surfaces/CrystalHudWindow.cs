@@ -57,6 +57,7 @@ public sealed class CrystalHudWindow : GlassWindowBase
     private float _hoverPulse;
 
     protected override PanelMotionPreset MotionPreset => PanelMotionPreset.MacPopover;
+    protected override bool ReleaseSurfaceWhenHidden => true;
 
     public CrystalHudWindow(
         GpuDeviceContext gpu,

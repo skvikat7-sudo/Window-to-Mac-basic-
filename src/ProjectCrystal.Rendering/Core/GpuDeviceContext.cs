@@ -38,6 +38,9 @@ public sealed class GpuDeviceContext : IDisposable
 
     public string AdapterName { get; }
     public double AdapterMemoryMb { get; }
+    public ulong DedicatedVideoMemoryMb { get; }
+    public ulong SharedSystemMemoryMb { get; }
+    public bool IsSoftwareAdapter { get; }
 
     private ID3D11Texture2D? _fallbackTex;
     private ID3D11ShaderResourceView? _fallbackSrv;
@@ -64,7 +67,12 @@ public sealed class GpuDeviceContext : IDisposable
         using var adapter = dxgiDevice.GetAdapter();
         var desc = adapter.Description;
         AdapterName = desc.Description.Trim('\0', ' ');
+        DedicatedVideoMemoryMb = (ulong)Math.Max(0L, (long)desc.DedicatedVideoMemory) / (1024UL * 1024UL);
+        SharedSystemMemoryMb = (ulong)Math.Max(0L, (long)desc.SharedSystemMemory) / (1024UL * 1024UL);
         AdapterMemoryMb = Math.Round((double)desc.DedicatedVideoMemory / (1024 * 1024) + (double)desc.SharedSystemMemory / (1024 * 1024) * 0.25, 0);
+        IsSoftwareAdapter = AdapterName.Contains("Basic Render", StringComparison.OrdinalIgnoreCase)
+            || AdapterName.Contains("WARP", StringComparison.OrdinalIgnoreCase)
+            || AdapterName.Contains("Software", StringComparison.OrdinalIgnoreCase);
 
         DxgiFactory = DXGI.CreateDXGIFactory2<IDXGIFactory2>(false);
         DCompDevice = DComp.DCompositionCreateDevice<IDCompositionDevice>(dxgiDevice);
@@ -186,9 +194,26 @@ public sealed class GpuDeviceContext : IDisposable
 
     public ID3D11ShaderResourceView GetFallbackSrv() => _fallbackSrv!;
 
+    /// <summary>
+    /// Prompts the DXGI / D3D11 driver to trim temporary command/staging allocations
+    /// back to shared UMA system RAM after transient overlays or Genie bursts finish.
+    /// </summary>
+    public void TrimGraphicsMemory()
+    {
+        try
+        {
+            lock (DeviceLock)
+            {
+                using var dxgi3 = D3DDevice.QueryInterfaceOrNull<IDXGIDevice3>();
+                dxgi3?.Trim();
+            }
+        }
+        catch { }
+    }
+
     private void CreateInitialFallbackBackdrop()
     {
-        const int w = 512, h = 512;
+        const int w = 128, h = 128;
         byte[] px = new byte[w * h * 4];
         for (int y = 0; y < h; y++)
         {

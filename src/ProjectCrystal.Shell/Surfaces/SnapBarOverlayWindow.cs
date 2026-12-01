@@ -33,6 +33,7 @@ public sealed class SnapBarOverlayWindow : GlassWindowBase
     private Rectangle _monitorBounds;
 
     protected override PanelMotionPreset MotionPreset => PanelMotionPreset.MacPopover;
+    protected override bool ReleaseSurfaceWhenHidden => true;
 
     public SnapTarget? ActiveHoverTarget =>
         (_hoverIdx >= 0 && _hoverIdx < Tiles.Length) ? Tiles[_hoverIdx].Target : null;

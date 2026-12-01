@@ -128,8 +128,35 @@ public abstract class GlassWindowBase : Form
         Win32Interop.DwmSetWindowAttribute(Handle, Win32Interop.DWMWA_EXCLUDED_FROM_PEEK, ref excludePeek, sizeof(int));
 
         ApplyCaptureExclusionAffinity();
-        _surface = new LiquidGlassSurface(_gpu, Handle, Math.Max(16, Width), Math.Max(16, Height));
-        MarkDirty();
+        if (!ReleaseSurfaceWhenHidden || Visible)
+            EnsureSurfaceCreated();
+    }
+
+    private void EnsureSurfaceCreated()
+    {
+        if (_surface is null && IsHandleCreated && !IsDisposed)
+        {
+            _surface = new LiquidGlassSurface(_gpu, Handle, Math.Max(16, Width), Math.Max(16, Height));
+            MarkDirty();
+        }
+    }
+
+    protected override void OnVisibleChanged(EventArgs e)
+    {
+        base.OnVisibleChanged(e);
+        if (Visible)
+        {
+            EnsureSurfaceCreated();
+            MarkDirty();
+        }
+        else if (ReleaseSurfaceWhenHidden && _surface != null)
+        {
+            _surface.Dispose();
+            _surface = null;
+            LastTickAnimated = false;
+            _isMouseInside = false;
+            _gpu.TrimGraphicsMemory();
+        }
     }
 
     protected override void OnResize(EventArgs e)
@@ -140,11 +167,15 @@ public abstract class GlassWindowBase : Form
     }
 
     protected virtual PanelMotionPreset MotionPreset => PanelMotionPreset.Default;
+    protected virtual bool ReleaseSurfaceWhenHidden => false;
+    public bool IsPointerInside => _isMouseInside;
+    public bool LastTickAnimated { get; private set; }
 
     public void ShowAnimated(float? startSlideY = null)
     {
         if (!IsHandleCreated)
             _ = Handle;
+        EnsureSurfaceCreated();
 
         _backdrop?.RequestRefreshIfStale(120);
         PanelMotion.SetPreset(MotionPreset);
@@ -271,7 +302,11 @@ public abstract class GlassWindowBase : Form
 
     public bool TickAndRenderIfNeeded(bool commitDComp = true)
     {
-        if (!Visible || _surface is null || IsDisposed) return false;
+        if (!Visible || _surface is null || IsDisposed)
+        {
+            LastTickAnimated = false;
+            return false;
+        }
 
         var now = DateTime.UtcNow;
         float dt = Math.Clamp((float)(now - _lastTickUtc).TotalSeconds, 0.001f, 0.05f);
@@ -291,6 +326,7 @@ public abstract class GlassWindowBase : Form
 
         bool animActive = PanelMotion.Step(dt, Config.Glass.AnimationSpeed, ShouldReduceMotion());
         animActive |= StepAnimations(dt);
+        LastTickAnimated = animActive;
         long seq = _backdrop?.FrameSequence ?? 0;
         bool backdropChanged = seq != _lastBackdropSeq;
 

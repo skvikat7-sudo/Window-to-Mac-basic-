@@ -17,13 +17,20 @@ public sealed class SystemMetricsService
     private long _prevBytesTx;
     private DateTime _prevNetTime = DateTime.MinValue;
 
+    private uint[] _pidBuffer = new uint[1024];
+    private IReadOnlyList<DriveUsageInfo> _cachedDrives = Array.Empty<DriveUsageInfo>();
+    private DateTime _lastDrivesSampleUtc = DateTime.MinValue;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool K32EnumProcesses([Out] uint[] lpidProcess, uint cb, out uint lpcbNeeded);
+
     public SystemMetricsSnapshot Sample()
     {
         double cpuPct = SampleCpuPercent();
         var (ramUsedGb, ramTotalGb, ramPct) = SampleMemory();
         var (downKbps, upKbps) = SampleNetworkKbps();
-        var drives = SampleDrives();
-        int procCount = Process.GetProcesses().Length;
+        var drives = SampleDrivesCached();
+        int procCount = SampleProcessCount();
         var uptime = TimeSpan.FromMilliseconds(Environment.TickCount64);
 
         return new SystemMetricsSnapshot(
@@ -36,6 +43,33 @@ public sealed class SystemMetricsService
             drives,
             procCount,
             uptime);
+    }
+
+    private int SampleProcessCount()
+    {
+        try
+        {
+            while (K32EnumProcesses(_pidBuffer, (uint)(_pidBuffer.Length * sizeof(uint)), out uint bytesNeeded))
+            {
+                int count = (int)(bytesNeeded / sizeof(uint));
+                if (count < _pidBuffer.Length || _pidBuffer.Length >= 16384)
+                    return count;
+                _pidBuffer = new uint[_pidBuffer.Length * 2];
+            }
+        }
+        catch { }
+        return 0;
+    }
+
+    private IReadOnlyList<DriveUsageInfo> SampleDrivesCached()
+    {
+        var now = DateTime.UtcNow;
+        if (_cachedDrives.Count == 0 || (now - _lastDrivesSampleUtc).TotalSeconds >= 30.0)
+        {
+            _cachedDrives = SampleDrives();
+            _lastDrivesSampleUtc = now;
+        }
+        return _cachedDrives;
     }
 
     private double SampleCpuPercent()

@@ -37,6 +37,7 @@ public sealed class AppSwitcherWindow : GlassWindowBase
     private SpringFloat _haloX = new(18f);
 
     protected override PanelMotionPreset MotionPreset => PanelMotionPreset.MacPopover;
+    protected override bool ReleaseSurfaceWhenHidden => true;
 
     public AppSwitcherWindow(
         GpuDeviceContext gpu,

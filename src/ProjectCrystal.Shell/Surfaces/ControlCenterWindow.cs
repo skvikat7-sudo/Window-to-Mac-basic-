@@ -51,6 +51,7 @@ public sealed class ControlCenterWindow : GlassWindowBase
     private const int ExpandedHeight = 632;
 
     protected override PanelMotionPreset MotionPreset => PanelMotionPreset.MacPopover;
+    protected override bool ReleaseSurfaceWhenHidden => true;
 
     public event Action<SnapTarget>? SnapRequested;
     public event Action? PowerMenuRequested;

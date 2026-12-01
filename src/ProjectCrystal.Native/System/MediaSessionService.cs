@@ -22,7 +22,7 @@ public sealed class MediaSessionService
         }
     }
 
-    public async Task<MediaSessionInfo> GetCurrentAsync()
+    public async Task<MediaSessionInfo> GetCurrentAsync(bool includeThumbnail = false)
     {
         if (_manager is null)
             return new MediaSessionInfo(false, "", "No Media Playing", "", "", false, false, false, false, null);
@@ -44,29 +44,35 @@ public sealed class MediaSessionService
             string album = props.AlbumTitle ?? "";
             string trackKey = $"{srcApp}|{title}|{artist}|{album}";
 
-            // Reuse existing thumbnail buffer across 1.5s polls when track hasn't changed so record equality stays true
-            byte[]? thumb;
-            if (string.Equals(_cachedTrackKey, trackKey, StringComparison.Ordinal))
+            byte[]? thumb = null;
+            if (includeThumbnail)
             {
-                thumb = _cachedThumb;
-            }
-            else
-            {
-                thumb = null;
-                if (props.Thumbnail != null)
+                if (string.Equals(_cachedTrackKey, trackKey, StringComparison.Ordinal))
                 {
-                    try
-                    {
-                        using var stream = await props.Thumbnail.OpenReadAsync();
-                        using var netStream = stream.AsStreamForRead();
-                        using var ms = new MemoryStream();
-                        await netStream.CopyToAsync(ms);
-                        thumb = ms.ToArray();
-                    }
-                    catch { }
+                    thumb = _cachedThumb;
                 }
+                else
+                {
+                    if (props.Thumbnail != null)
+                    {
+                        try
+                        {
+                            using var stream = await props.Thumbnail.OpenReadAsync();
+                            using var netStream = stream.AsStreamForRead();
+                            using var ms = new MemoryStream();
+                            await netStream.CopyToAsync(ms);
+                            thumb = ms.ToArray();
+                        }
+                        catch { }
+                    }
+                    _cachedTrackKey = trackKey;
+                    _cachedThumb = thumb;
+                }
+            }
+            else if (!string.Equals(_cachedTrackKey, trackKey, StringComparison.Ordinal))
+            {
                 _cachedTrackKey = trackKey;
-                _cachedThumb = thumb;
+                _cachedThumb = null;
             }
 
             return new MediaSessionInfo(

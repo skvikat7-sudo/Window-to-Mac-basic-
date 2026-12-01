@@ -31,6 +31,7 @@ public sealed class ColorPickerOverlayWindow : GlassWindowBase
     private ColorSample _currentSample = ColorMath.FromRgb(76, 194, 255);
 
     protected override PanelMotionPreset MotionPreset => PanelMotionPreset.MacPopover;
+    protected override bool ReleaseSurfaceWhenHidden => true;
 
     public ColorPickerOverlayWindow(
         GpuDeviceContext gpu,

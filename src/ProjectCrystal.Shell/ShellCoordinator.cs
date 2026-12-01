@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
@@ -99,11 +100,17 @@ public sealed class ShellCoordinator : IDisposable
     private readonly List<nint> _showDesktopMinimizedHwnds = new();
     private readonly Dictionary<uint, string> _pidStemCache = new();
     private readonly Dictionary<nint, WindowInfo> _trackedWindows = new();
+    private readonly ConcurrentDictionary<nint, byte> _trackedLifecycleHwnds = new();
+    private readonly ConcurrentDictionary<nint, byte> _preHiddenLifecycleHwnds = new();
+    private int _pendingLaunchCount;
     private readonly HashSet<nint> _transitionsDisabledHwnds = new();
     private readonly Dictionary<nint, DateTime> _closingHwnds = new();
     private readonly Control _uiMarshaler = new();
     private bool _deferredDockSyncAfterGenie;
     private bool _isPollingStatus;
+    private volatile bool _forceTelemetryPoll;
+    private int _pollCycleCount;
+    private int _activeRenderIntervalMs = 8;
     private NetworkStatusInfo _lastNetStatus = new(false, false, false, false, "Checking...", "Offline", "-", 0, 0);
     private BluetoothStatusInfo _lastBtStatus = new(false, false, "Unavailable", 0);
     private BatteryStatusInfo _lastBatStatus = new(false, true, 100, -1, "AC Desktop");
@@ -129,14 +136,21 @@ public sealed class ShellCoordinator : IDisposable
 
         _gpu = new GpuDeviceContext();
         var primary = Screen.PrimaryScreen ?? Screen.AllScreens[0];
-        _hardware = HardwareInspector.Inspect(_gpu.AdapterName, _gpu.AdapterMemoryMb, primary.Bounds.Width, primary.Bounds.Height, 60);
+        int refreshHz = HardwareInspector.DetectPrimaryRefreshRateHz(60);
+        _hardware = HardwareInspector.Inspect(_gpu.AdapterName, _gpu.AdapterMemoryMb, primary.Bounds.Width, primary.Bounds.Height, refreshHz);
 
-        if (_configMgr.Current.Performance.Quality == QualityPreset.Auto)
-            _configMgr.Update(c => c.Performance.Quality = _hardware.RecommendedQuality, false);
+        var bootPerf = _configMgr.Current.Performance;
+        if ((bootPerf.AutoTuneOnFirstRun && !bootPerf.HasCompletedAutoTune) || bootPerf.Quality == QualityPreset.Auto)
+        {
+            AutoTuneReport? bootReport = null;
+            _configMgr.Update(c => bootReport = HardwareAutoTuner.CalibrateAndApply(_gpu, _hardware, c, forceRetune: false), saveNow: true);
+            if (bootReport != null)
+                HardwareAutoTuner.SaveReportFile(bootReport, _configMgr.ConfigDirectory);
+        }
 
         nint hMon = Win32Interop.MonitorFromPoint(new Win32Interop.POINT { X = primary.Bounds.X + 20, Y = primary.Bounds.Y + 20 }, 2);
         _backdrop = new WgcDesktopCaptureService(_gpu.D3DDevice, _gpu.D3DContext, hMon, _gpu.DeviceLock);
-        _backdrop.SetMaxCaptureFps(_configMgr.Current.Performance.CaptureRateFps);
+        _backdrop.SetMaxCaptureFps(GetEffectiveCaptureFps());
 
         _shellSvc = new ShellIntegrationService(_recoveryGuard);
         _icons = new IconTextureRegistry(_appsSvc);
@@ -144,7 +158,8 @@ public sealed class ShellCoordinator : IDisposable
         _trayIcon = BuildTrayIcon();
 
         int targetFps = Math.Clamp(_configMgr.Current.Performance.TargetFps, 24, 90);
-        _renderTimer = new System.Windows.Forms.Timer { Interval = Math.Max(15, 1000 / targetFps) };
+        _activeRenderIntervalMs = targetFps >= 55 ? 8 : Math.Max(12, 1000 / targetFps);
+        _renderTimer = new System.Windows.Forms.Timer { Interval = _activeRenderIntervalMs };
         _renderTimer.Tick += (_, __) => TickRenderLoop();
 
         _edgeSensorTimer = new System.Windows.Forms.Timer { Interval = 28 };
@@ -175,20 +190,24 @@ public sealed class ShellCoordinator : IDisposable
             if (!_uiMarshaler.IsDisposed)
                 PreHideForExternalRestore(hwnd);
         };
-        _lifecycleMonitor.WindowCreated += OnExternalWindowCreated;
+        _lifecycleMonitor.WindowCreated += hwnd =>
+        {
+            if (Volatile.Read(ref _pendingLaunchCount) > 0)
+                OnExternalWindowCreated(hwnd);
+        };
         _lifecycleMonitor.WindowShown += hwnd =>
         {
-            if (!_uiMarshaler.IsDisposed && _preHiddenLaunchHwnds.ContainsKey(hwnd))
+            if (!_uiMarshaler.IsDisposed && _preHiddenLifecycleHwnds.ContainsKey(hwnd))
                 _uiMarshaler.BeginInvoke(() => OnExternalWindowShown(hwnd));
         };
         _lifecycleMonitor.WindowHidden += hwnd =>
         {
-            if (!_uiMarshaler.IsDisposed)
+            if (!_uiMarshaler.IsDisposed && (_trackedLifecycleHwnds.ContainsKey(hwnd) || _preHiddenLifecycleHwnds.ContainsKey(hwnd)))
                 _uiMarshaler.BeginInvoke(() => OnExternalWindowHidden(hwnd));
         };
         _lifecycleMonitor.WindowDestroyed += hwnd =>
         {
-            if (!_uiMarshaler.IsDisposed)
+            if (!_uiMarshaler.IsDisposed && (_trackedLifecycleHwnds.ContainsKey(hwnd) || _preHiddenLifecycleHwnds.ContainsKey(hwnd)))
                 _uiMarshaler.BeginInvoke(() => OnExternalWindowDestroyed(hwnd));
         };
     }
@@ -203,9 +222,9 @@ public sealed class ShellCoordinator : IDisposable
 
         // Fast-path startup: index apps & sync real Windows Taskbar pins (~150ms) and bring up shell immediately
         await _appsSvc.RefreshInstalledAppsAsync();
-        _icons.WarmIcons(_appsSvc.GetCachedApps().Select(a => a.IconKey), 48);
         var syncedPins = WindowsTaskbarPinsService.RepairOrPopulatePinnedApps(_configMgr.Current.Dock.PinnedApps, _appsSvc);
         _configMgr.Update(c => c.Dock.PinnedApps = syncedPins, saveNow: true);
+        _icons.WarmIcons(syncedPins.Select(p => p.Target), 16);
 
         CreateAndShowSurfaces();
         RegisterGlobalHotkeys();
@@ -234,7 +253,8 @@ public sealed class ShellCoordinator : IDisposable
         // Warm heavy backdrop, WGC capture, SMTC, notifications, and weather asynchronously without blocking shell startup
         _ = Task.Run(async () =>
         {
-            var wp = await WallpaperService.LoadWallpaperOrFallbackAsync(1920, 1080);
+            bool liveWgc = _configMgr.Current.Glass.CaptureBackend == CaptureBackendMode.LiveDesktopWgc;
+            var wp = await WallpaperService.LoadWallpaperOrFallbackAsync(liveWgc ? 960 : 1920, liveWgc ? 540 : 1080);
             _gpu.UpdateFallbackBackdrop(wp.BgraPixels, wp.Width, wp.Height);
         });
 
@@ -411,7 +431,8 @@ public sealed class ShellCoordinator : IDisposable
                     _gpu.UpdateFallbackBackdrop(wp.BgraPixels, wp.Width, wp.Height);
                 });
                 _hud?.ShowSystemOsd("WALLPAPER STUDIO", wpTitle, "Applied desktop wallpaper", null, HudGlyph.Wallpaper, 1900);
-            });
+            },
+            onRunAutoTune: RunManualAutoTuneCalibration);
 
         _widgetsHost = new DesktopWidgetsHost(
             _gpu, _configMgr, _backdrop,
@@ -419,6 +440,28 @@ public sealed class ShellCoordinator : IDisposable
             ShowWidgetContextMenu);
 
         RebuildSurfacesFromConfig(peekDock: true);
+    }
+
+    private string RunManualAutoTuneCalibration()
+    {
+        AutoTuneReport? report = null;
+        _configMgr.Update(c => report = HardwareAutoTuner.CalibrateAndApply(_gpu, _hardware, c, forceRetune: true), saveNow: true);
+        if (report == null)
+            return "Calibration skipped.";
+
+        HardwareAutoTuner.SaveReportFile(report, _configMgr.ConfigDirectory);
+        _gpu.TrimGraphicsMemory();
+        _hud?.ShowSystemOsd(
+            "PC AUTO-TUNED",
+            $"{report.SelectedQuality}  •  GPU p50 {report.MedianGlassFrameMs:F2} ms",
+            $"{report.SelectedTargetFps} FPS UI / {report.SelectedCaptureFps} FPS capture",
+            null,
+            HudGlyph.Awake,
+            2600);
+
+        return report.Requirements.IsHighPerformancePowerPlan
+            ? $"Calibrated: {report.SelectedQuality} (GPU p50={report.MedianGlassFrameMs:F2}ms). Tip: set Windows Power Plan to Balanced to cut idle heat."
+            : $"Calibrated for this PC: {report.SelectedQuality} ({report.SelectedTargetFps}fps/{report.SelectedCaptureFps}cap, GPU p50={report.MedianGlassFrameMs:F2}ms).";
     }
 
     private void SyncTaskbarPinsFromWindows()
@@ -503,6 +546,11 @@ public sealed class ShellCoordinator : IDisposable
 
                 if (!cfg.MenuBar.AutoHide)
                     mb.Show();
+                mb.Revealed += () =>
+                {
+                    _forceTelemetryPoll = true;
+                    _ = PollSystemStatusAsync();
+                };
 
                 _menuBars.Add(mb);
 
@@ -553,6 +601,12 @@ public sealed class ShellCoordinator : IDisposable
         var cursor = new Point(pt.X, pt.Y);
         foreach (var mb in _menuBars) mb.PollEdgeTrigger(cursor);
         foreach (var d in _docks) d.PollEdgeTrigger(cursor);
+
+        if (_renderTimer.Enabled && _renderTimer.Interval > _activeRenderIntervalMs &&
+            (_menuBars.Any(m => m.Visible) || _docks.Any(d => d.Visible) || IsAnyMenuBarPopupOpen()))
+        {
+            _renderTimer.Interval = _activeRenderIntervalMs;
+        }
 
         var scr = Screen.FromPoint(cursor).Bounds;
         UpdateDragSnapBar(cursor, scr);
@@ -642,12 +696,37 @@ public sealed class ShellCoordinator : IDisposable
         _widgetsHost?.ApplyCaptureExclusion();
     }
 
+    private int GetEffectiveCaptureFps()
+    {
+        var perf = _configMgr.Current.Performance;
+        var q = perf.Quality == QualityPreset.Auto ? _hardware.RecommendedQuality : perf.Quality;
+        return q switch
+        {
+            QualityPreset.Eco => Math.Min(perf.CaptureRateFps, 20),
+            QualityPreset.Balanced => Math.Min(perf.CaptureRateFps, 30),
+            _ => perf.CaptureRateFps
+        };
+    }
+
+    private void SyncTrackedLifecycleHwnds(IReadOnlyList<WindowInfo> wins)
+    {
+        foreach (var w in wins)
+            _trackedLifecycleHwnds.TryAdd(w.Handle, 1);
+        foreach (var key in _trackedLifecycleHwnds.Keys)
+        {
+            if (!_trackedWindows.ContainsKey(key) && !_closingHwnds.ContainsKey(key) && !_transitionsDisabledHwnds.Contains(key))
+                _trackedLifecycleHwnds.TryRemove(key, out _);
+        }
+    }
+
     private void OnConfigChanged(CrystalConfig cfg)
     {
+        int targetFps = Math.Clamp(cfg.Performance.TargetFps, 24, 90);
+        _activeRenderIntervalMs = targetFps >= 55 ? 8 : Math.Max(12, 1000 / targetFps);
         if (!(_genieOverlay?.HasActiveAnimations ?? false))
-            _renderTimer.Interval = Math.Max(15, 1000 / Math.Clamp(cfg.Performance.TargetFps, 24, 90));
+            _renderTimer.Interval = _activeRenderIntervalMs;
         _statusTimer.Interval = Math.Clamp(cfg.Performance.MetricsPollIntervalMs, 500, 5000);
-        _backdrop.SetMaxCaptureFps(cfg.Performance.CaptureRateFps);
+        _backdrop.SetMaxCaptureFps(GetEffectiveCaptureFps());
 
         foreach (var mb in _menuBars)
         {
@@ -669,33 +748,94 @@ public sealed class ShellCoordinator : IDisposable
         foreach (var mb in _menuBars) mb.TickAndRenderIfNeeded(commitDComp: false);
     }
 
+    private static void TickPopupSurface(GlassWindowBase? win, ref bool anyRendered, ref bool popupVisible, ref bool anyAnimating, ref bool anyPointer)
+    {
+        if (win is null) return;
+        anyRendered |= win.TickAndRenderIfNeeded(commitDComp: false);
+        if (win.Visible)
+        {
+            popupVisible = true;
+            anyAnimating |= win.LastTickAnimated;
+            anyPointer |= win.IsPointerInside;
+        }
+    }
+
     private void TickRenderLoop()
     {
         bool anyRendered = false;
-        foreach (var mb in _menuBars) anyRendered |= mb.TickAndRenderIfNeeded(commitDComp: false);
-        foreach (var d in _docks) anyRendered |= d.TickAndRenderIfNeeded(commitDComp: false);
-        if (_controlCenter != null) anyRendered |= _controlCenter.TickAndRenderIfNeeded(commitDComp: false);
-        if (_notificationCenter != null) anyRendered |= _notificationCenter.TickAndRenderIfNeeded(commitDComp: false);
-        if (_launcher != null) anyRendered |= _launcher.TickAndRenderIfNeeded(commitDComp: false);
-        if (_expose != null) anyRendered |= _expose.TickAndRenderIfNeeded(commitDComp: false);
-        if (_settingsLab != null) anyRendered |= _settingsLab.TickAndRenderIfNeeded(commitDComp: false);
-        if (_contextMenu != null) anyRendered |= _contextMenu.TickAndRenderIfNeeded(commitDComp: false);
-        if (_shutdownVibe != null) anyRendered |= _shutdownVibe.TickAndRenderIfNeeded(commitDComp: false);
-        if (_hud != null) anyRendered |= _hud.TickAndRenderIfNeeded(commitDComp: false);
-        if (_clipboardWin != null) anyRendered |= _clipboardWin.TickAndRenderIfNeeded(commitDComp: false);
-        if (_snipOverlay != null) anyRendered |= _snipOverlay.TickAndRenderIfNeeded(commitDComp: false);
-        if (_snapBar != null) anyRendered |= _snapBar.TickAndRenderIfNeeded(commitDComp: false);
-        if (_stackPopover != null) anyRendered |= _stackPopover.TickAndRenderIfNeeded(commitDComp: false);
-        if (_appSwitcher != null) anyRendered |= _appSwitcher.TickAndRenderIfNeeded(commitDComp: false);
-        if (_colorPicker != null) anyRendered |= _colorPicker.TickAndRenderIfNeeded(commitDComp: false);
-        if (_widgetsHost != null) anyRendered |= _widgetsHost.TickAll(commitDComp: false);
-        if (_genieOverlay != null) anyRendered |= _genieOverlay.TickAndRenderIfNeeded(commitDComp: false);
+        bool barVisible = false;
+        bool popupVisible = false;
+        bool anyAnimating = false;
+        bool anyPointer = false;
+
+        foreach (var mb in _menuBars)
+        {
+            anyRendered |= mb.TickAndRenderIfNeeded(commitDComp: false);
+            if (mb.Visible)
+            {
+                barVisible = true;
+                anyAnimating |= mb.LastTickAnimated || _lastMediaStatus.IsPlaying;
+                anyPointer |= mb.IsPointerInside;
+            }
+        }
+        foreach (var d in _docks)
+        {
+            anyRendered |= d.TickAndRenderIfNeeded(commitDComp: false);
+            if (d.Visible)
+            {
+                barVisible = true;
+                anyAnimating |= d.LastTickAnimated;
+                anyPointer |= d.IsPointerInside;
+            }
+        }
+
+        TickPopupSurface(_controlCenter, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
+        TickPopupSurface(_notificationCenter, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
+        TickPopupSurface(_launcher, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
+        TickPopupSurface(_expose, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
+        TickPopupSurface(_settingsLab, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
+        TickPopupSurface(_contextMenu, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
+        TickPopupSurface(_shutdownVibe, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
+        TickPopupSurface(_hud, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
+        TickPopupSurface(_clipboardWin, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
+        TickPopupSurface(_snipOverlay, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
+        TickPopupSurface(_snapBar, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
+        TickPopupSurface(_stackPopover, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
+        TickPopupSurface(_appSwitcher, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
+        TickPopupSurface(_colorPicker, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
+
+        if (_widgetsHost != null)
+        {
+            anyRendered |= _widgetsHost.TickAll(commitDComp: false);
+            anyAnimating |= _widgetsHost.AnyFastMotion;
+        }
+        if (_genieOverlay != null)
+        {
+            anyRendered |= _genieOverlay.TickAndRenderIfNeeded(commitDComp: false);
+            if (_genieOverlay.HasActiveAnimations)
+                anyAnimating = true;
+        }
 
         if (anyRendered)
         {
             lock (_gpu.DeviceLock)
                 _gpu.DCompDevice.Commit();
         }
+
+        bool unoccludedWidget = _widgetsHost?.HasVisibleUnoccludedWidget ?? false;
+        _backdrop.SetIdleCapturePaused(!(barVisible || popupVisible || unoccludedWidget));
+
+        bool interactivePopupOpen = (_launcher?.Visible ?? false)
+            || (_snipOverlay?.Visible ?? false)
+            || (_colorPicker?.Visible ?? false)
+            || (_snapBar?.Visible ?? false)
+            || (_appSwitcher?.Visible ?? false);
+
+        int nextInterval = (anyAnimating || anyPointer || interactivePopupOpen)
+            ? _activeRenderIntervalMs
+            : (popupVisible ? 32 : ((barVisible || unoccludedWidget) ? 48 : 120));
+        if (_renderTimer.Enabled && _renderTimer.Interval != nextInterval)
+            _renderTimer.Interval = nextInterval;
     }
 
     private async Task PollSystemStatusAsync()
@@ -710,8 +850,20 @@ public sealed class ShellCoordinator : IDisposable
             if (!_safeMode)
                 _shellSvc.EnsureTaskbarRemainsHiddenIfNeeded(_configMgr.Current.ShellMode);
 
-            // Push live window/Dock/MenuBar state immediately BEFORE async network/BT/media/notification queries
-            var openWins = _windowMgr.GetOpenWindows();
+            bool force = _forceTelemetryPoll;
+            _forceTelemetryPoll = false;
+            int cycle = _pollCycleCount++;
+            bool anyMenuBarVisible = _menuBars.Any(m => m.Visible);
+            bool ccVisible = _controlCenter?.Visible ?? false;
+            bool ncVisible = _notificationCenter?.Visible ?? false;
+
+            var openWins = await Task.Run(() => _windowMgr.GetOpenWindows());
+            if (_disposed || (_genieOverlay?.HasActiveAnimations ?? false))
+            {
+                _deferredDockSyncAfterGenie = true;
+                return;
+            }
+
             var fgWin = _windowMgr.GetForegroundExternalWindow(openWins);
 
             _trackedWindows.Clear();
@@ -720,12 +872,9 @@ public sealed class ShellCoordinator : IDisposable
                 _trackedWindows[w.Handle] = w;
                 EnsureDwmTransitionSuppressed(w.Handle);
             }
+            SyncTrackedLifecycleHwnds(openWins);
 
-            if (_widgetsHost != null)
-            {
-                _widgetsHost.IsOccluded = fgWin != null && !fgWin.IsMinimized
-                    && (fgWin.IsMaximized || (fgWin.Width >= 1400 && fgWin.Height >= 860));
-            }
+            _widgetsHost?.UpdateOcclusion(openWins);
 
             foreach (var d in _docks)
                 d.RebuildItems(openWins);
@@ -739,44 +888,70 @@ public sealed class ShellCoordinator : IDisposable
             CleanupExpiredHiddenWindows();
             _notificationCenter?.TickFocusBackground();
 
+            bool needNetBtBat = force || !_seededTelemetry || anyMenuBarVisible || ccVisible || (cycle % 10 == 0);
+            bool needMedia = force || !_seededTelemetry || anyMenuBarVisible || ccVisible || (_widgetsHost?.IsMediaWidgetActive ?? false) || (cycle % 3 == 0);
+            bool needNotif = force || !_seededTelemetry || anyMenuBarVisible || ncVisible || (cycle % 3 == 0);
+            bool needMetrics = _widgetsHost?.IsTelemetryActive ?? false;
+
             float prevVolume = _lastVolumeScalar;
             bool prevMuted = _lastIsMuted;
             NotificationItem? newLiveBanner = null;
+            SystemMetricsSnapshot? metricsSnap = null;
 
             try
             {
-                _lastNetStatus = await _networkSvc.GetNetworkStatusAsync();
-                _lastBtStatus = await _networkSvc.GetBluetoothStatusAsync();
-                _lastBatStatus = PowerBatteryService.GetBatteryStatus();
-                _lastMediaStatus = await _mediaSvc.GetCurrentAsync();
-                var (vol, muted, _) = _audioSvc.GetMasterVolumeState();
+                if (needNetBtBat)
+                {
+                    var combinedTask = _networkSvc.GetCombinedStatusAsync();
+                    var batTask = Task.Run(PowerBatteryService.GetBatteryStatus);
+                    var (net, bt) = await combinedTask;
+                    _lastNetStatus = net;
+                    _lastBtStatus = bt;
+                    _lastBatStatus = await batTask;
+                }
+
+                if (needMedia)
+                    _lastMediaStatus = await _mediaSvc.GetCurrentAsync();
+
+                var (vol, muted) = await Task.Run(() =>
+                {
+                    var s = _audioSvc.GetMasterVolumeState();
+                    return (s.VolumeScalar, s.IsMuted);
+                });
                 _lastVolumeScalar = vol;
                 _lastIsMuted = muted;
 
-                if (_seededTelemetry && !(_controlCenter?.Visible ?? false) &&
+                if (_seededTelemetry && !ccVisible &&
                     (MathF.Abs(vol - prevVolume) >= 0.015f || muted != prevMuted))
                 {
                     ShowVolumeHud(vol, muted);
                 }
 
-                if (_notifSvc.IsSupportedAndAllowed)
-                    await _notifSvc.RefreshAsync();
-                var notifs = _notifSvc.GetNotifications();
-                _lastNotifCount = notifs.Count;
+                if (needNotif)
+                {
+                    if (_notifSvc.IsSupportedAndAllowed)
+                        await _notifSvc.RefreshAsync();
+                    var notifs = _notifSvc.GetNotifications();
+                    _lastNotifCount = notifs.Count;
 
-                if (!_seededTelemetry)
-                {
-                    foreach (var n in notifs)
-                        _seenNotificationIds.Add(n.PlatformId);
-                }
-                else
-                {
-                    foreach (var n in notifs)
+                    if (!_seededTelemetry)
                     {
-                        if (_seenNotificationIds.Add(n.PlatformId) && newLiveBanner == null)
-                            newLiveBanner = n;
+                        foreach (var n in notifs)
+                            _seenNotificationIds.Add(n.PlatformId);
+                    }
+                    else
+                    {
+                        foreach (var n in notifs)
+                        {
+                            if (_seenNotificationIds.Add(n.PlatformId) && newLiveBanner == null)
+                                newLiveBanner = n;
+                        }
                     }
                 }
+
+                if (needMetrics)
+                    metricsSnap = await Task.Run(() => _metricsSvc.Sample());
+
                 _seededTelemetry = true;
             }
             catch (Exception ex)
@@ -787,7 +962,7 @@ public sealed class ShellCoordinator : IDisposable
             if (newLiveBanner != null
                 && _configMgr.Current.Notifications.ShowLiveBanners
                 && !_configMgr.Current.Notifications.DoNotDisturb
-                && !(_notificationCenter?.Visible ?? false)
+                && !ncVisible
                 && !(_hud?.Visible ?? false))
             {
                 _hud?.ShowNotificationBanner(newLiveBanner);
@@ -799,20 +974,16 @@ public sealed class ShellCoordinator : IDisposable
                 return;
             }
 
-            var latestWins = _windowMgr.GetOpenWindows();
-            var latestFg = _windowMgr.GetForegroundExternalWindow(latestWins);
             bool focusActive = _notificationCenter?.IsFocusRunning ?? false;
             foreach (var mb in _menuBars)
             {
-                mb.UpdateLiveStatus(latestFg, _lastNetStatus, _lastBtStatus, _lastBatStatus, _lastMediaStatus, _lastVolumeScalar, _lastIsMuted, _lastNotifCount);
+                mb.UpdateLiveStatus(fgWin, _lastNetStatus, _lastBtStatus, _lastBatStatus, _lastMediaStatus, _lastVolumeScalar, _lastIsMuted, _lastNotifCount);
                 mb.RefreshClockIfChanged();
                 if (focusActive) mb.MarkDirty();
             }
 
-            foreach (var d in _docks)
-                d.RebuildItems(latestWins);
-
-            _widgetsHost?.UpdateMetrics();
+            if (metricsSnap != null)
+                _widgetsHost?.UpdateMetricsSnapshot(metricsSnap);
             _widgetsHost?.SetMediaSnapshot(_lastMediaStatus);
         }
         catch (Exception ex)
@@ -832,11 +1003,8 @@ public sealed class ShellCoordinator : IDisposable
         _trackedWindows.Clear();
         foreach (var w in openWins)
             _trackedWindows[w.Handle] = w;
-        if (_widgetsHost != null)
-        {
-            _widgetsHost.IsOccluded = fgWin != null && !fgWin.IsMinimized
-                && (fgWin.IsMaximized || (fgWin.Width >= 1400 && fgWin.Height >= 860));
-        }
+        SyncTrackedLifecycleHwnds(openWins);
+        _widgetsHost?.UpdateOcclusion(openWins);
         foreach (var d in _docks) d.RebuildItems(openWins);
         foreach (var mb in _menuBars)
         {
@@ -1437,7 +1605,10 @@ public sealed class ShellCoordinator : IDisposable
         if (_hiddenTempWindows.Remove(hwnd, out var st))
             Win32Interop.RestoreWindowVisibility(hwnd, st.PrevExStyle, st.UsedDwmCloak);
         if (_preHiddenLaunchHwnds.Remove(hwnd, out var pre))
+        {
+            _preHiddenLifecycleHwnds.TryRemove(hwnd, out _);
             Win32Interop.RestoreWindowVisibility(hwnd, pre.PrevExStyle, pre.UsedDwmCloak);
+        }
     }
 
     private void CleanupExpiredHiddenWindows()
@@ -1501,11 +1672,13 @@ public sealed class ShellCoordinator : IDisposable
                     if (Win32Interop.IsWindow(kv.Key))
                         Win32Interop.RestoreWindowVisibility(kv.Key, kv.Value.PrevExStyle, kv.Value.UsedDwmCloak);
                     _preHiddenLaunchHwnds.Remove(kv.Key);
+                    _preHiddenLifecycleHwnds.TryRemove(kv.Key, out _);
                 }
             }
         }
 
         _pendingLaunches.RemoveAll(l => now >= l.ExpiresUtc);
+        Volatile.Write(ref _pendingLaunchCount, _pendingLaunches.Count);
         if (syncNeeded && !(_genieOverlay?.HasActiveAnimations ?? false))
             RefreshDockWindows();
     }
@@ -1520,6 +1693,7 @@ public sealed class ShellCoordinator : IDisposable
         foreach (var kv in _preHiddenLaunchHwnds.ToArray())
             Win32Interop.RestoreWindowVisibility(kv.Key, kv.Value.PrevExStyle, kv.Value.UsedDwmCloak);
         _preHiddenLaunchHwnds.Clear();
+        _preHiddenLifecycleHwnds.Clear();
     }
 
     private (string? HintExe, string? HintTitle, Rectangle FallbackIconRect, DockWindow? Dock) ResolveWindowGenieTarget(
@@ -1615,6 +1789,7 @@ public sealed class ShellCoordinator : IDisposable
         _pendingLaunches.RemoveAll(l => DateTime.UtcNow >= l.ExpiresUtc);
         var pending = new PendingAppLaunch(target, exeStem, appName, effectiveIconRect, 0, DateTime.UtcNow.AddSeconds(5.0));
         _pendingLaunches.Add(pending);
+        Volatile.Write(ref _pendingLaunchCount, _pendingLaunches.Count);
 
         if (_appsSvc.LaunchApp(target, arguments ?? "", out int startedPid) && startedPid > 0)
         {
@@ -1627,6 +1802,7 @@ public sealed class ShellCoordinator : IDisposable
     private void EnsureDwmTransitionSuppressed(nint hwnd)
     {
         if (hwnd == 0 || _safeMode || !_transitionsDisabledHwnds.Add(hwnd)) return;
+        _trackedLifecycleHwnds.TryAdd(hwnd, 1);
         Win32Interop.SetWindowTransitionsDisabled(hwnd, true);
     }
 
@@ -1819,6 +1995,7 @@ public sealed class ShellCoordinator : IDisposable
         EnsureDwmTransitionSuppressed(hwnd);
 
         _closingHwnds[hwnd] = DateTime.UtcNow.AddMilliseconds(3200);
+        _trackedLifecycleHwnds.TryAdd(hwnd, 1);
         _windowMgr.MarkWindowClosing(hwnd, 3200);
         _trackedWindows.Remove(hwnd);
         _pendingRestoreHwnds.Remove(hwnd);
@@ -1960,11 +2137,7 @@ public sealed class ShellCoordinator : IDisposable
             if (openWins != null)
             {
                 var fgWin = _windowMgr.GetForegroundExternalWindow(openWins);
-                if (_widgetsHost != null)
-                {
-                    _widgetsHost.IsOccluded = fgWin != null && !fgWin.IsMinimized
-                        && (fgWin.IsMaximized || (fgWin.Width >= 1400 && fgWin.Height >= 860));
-                }
+                _widgetsHost?.UpdateOcclusion(openWins);
                 foreach (var d in _docks) d.RebuildItems(openWins);
                 foreach (var mb in _menuBars)
                 {
@@ -1976,10 +2149,14 @@ public sealed class ShellCoordinator : IDisposable
         }
 
         _trackedWindows[hwnd] = winInfo;
+        _trackedLifecycleHwnds.TryAdd(hwnd, 1);
         EnsureDwmTransitionSuppressed(hwnd);
 
         if (_widgetsHost != null)
-            _widgetsHost.IsOccluded = winInfo.IsMaximized || (winInfo.Width >= 1400 && winInfo.Height >= 860);
+        {
+            if (openWins != null) _widgetsHost.UpdateOcclusion(openWins);
+            else _widgetsHost.IsOccluded = winInfo.IsMaximized || (winInfo.Width >= 1400 && winInfo.Height >= 860);
+        }
 
         foreach (var mb in _menuBars)
         {
@@ -2169,6 +2346,7 @@ public sealed class ShellCoordinator : IDisposable
         if (_pendingLaunches.Count == 0 || _safeMode || _genieOverlay == null || hwnd == 0) return;
         DateTime now = DateTime.UtcNow;
         _pendingLaunches.RemoveAll(l => now >= l.ExpiresUtc);
+        Volatile.Write(ref _pendingLaunchCount, _pendingLaunches.Count);
         if (_pendingLaunches.Count == 0) return;
 
         // Only pre-hide genuinely unshown top-level app windows BEFORE first show; never hijack an already-visible window.
@@ -2192,6 +2370,7 @@ public sealed class ShellCoordinator : IDisposable
             return;
 
         _preHiddenLaunchHwnds[hwnd] = new PreHiddenLaunchWindow(hwnd, matched, prevExStyle, usedDwmCloak, now.AddSeconds(2.5));
+        _preHiddenLifecycleHwnds.TryAdd(hwnd, 1);
         _ = Task.Delay(2600).ContinueWith(_ =>
         {
             if (_uiMarshaler.IsDisposed) return;
@@ -2203,6 +2382,7 @@ public sealed class ShellCoordinator : IDisposable
     {
         if (!_preHiddenLaunchHwnds.TryGetValue(hwnd, out var pre)) return;
         _preHiddenLaunchHwnds.Remove(hwnd);
+        _preHiddenLifecycleHwnds.TryRemove(hwnd, out _);
 
         if (!Win32Interop.IsWindow(hwnd) || _genieOverlay == null || _safeMode)
         {
@@ -2218,6 +2398,7 @@ public sealed class ShellCoordinator : IDisposable
         }
 
         _pendingLaunches.Remove(pre.Launch);
+        Volatile.Write(ref _pendingLaunchCount, _pendingLaunches.Count);
         TrackHiddenWindow(hwnd, pre.PrevExStyle, pre.UsedDwmCloak, failsafeMs: 2600);
         ScheduleLaunchSnapshotAndEmerge(hwnd, pre.Launch, attempt: 0);
     }
@@ -2319,6 +2500,8 @@ public sealed class ShellCoordinator : IDisposable
     {
         if (hwnd == 0 || _disposed) return;
         _transitionsDisabledHwnds.Remove(hwnd);
+        _trackedLifecycleHwnds.TryRemove(hwnd, out _);
+        _preHiddenLifecycleHwnds.TryRemove(hwnd, out _);
         _suppressedMinimizeHwnds.Remove(hwnd);
         _suppressedRestoreHwnds.Remove(hwnd);
         _suppressedDestroyHwnds.Remove(hwnd);
@@ -2332,6 +2515,9 @@ public sealed class ShellCoordinator : IDisposable
             | _pendingRestoreHwnds.Remove(hwnd)
             | _hiddenTempWindows.Remove(hwnd)
             | _preHiddenLaunchHwnds.Remove(hwnd);
+        _preHiddenLifecycleHwnds.TryRemove(hwnd, out _);
+        if (!_closingHwnds.ContainsKey(hwnd) && !_trackedWindows.ContainsKey(hwnd) && !_transitionsDisabledHwnds.Contains(hwnd))
+            _trackedLifecycleHwnds.TryRemove(hwnd, out _);
 
         WindowSnapshotService.Invalidate(hwnd);
         _windowMgr.NotifyWindowClosed(hwnd);
@@ -2456,8 +2642,7 @@ public sealed class ShellCoordinator : IDisposable
                     else CrystalUIHelpers.DrawRoundedRect(d2d, x, y, sz, sz, 12, pal.AccentSoft);
                     x += sz + gap;
                 }
-                using (var div = d2d.CreateSolidColorBrush(pal.Divider))
-                    d2d.DrawLine(new System.Numerics.Vector2(x + 2f, 44f), new System.Numerics.Vector2(x + 2f, 90f), div, 1.2f);
+                d2d.DrawLine(new System.Numerics.Vector2(x + 2f, 44f), new System.Numerics.Vector2(x + 2f, 90f), CrystalUIHelpers.GetSolidBrush(d2d, pal.Divider), 1.2f);
                 x += 18f;
                 CrystalUIHelpers.DrawLuxuryFolderStackIcon(d2d, x, 67f - baseSz * 0.5f, baseSz); x += baseSz + gap;
                 CrystalUIHelpers.DrawLuxuryDesktopIcon(d2d, x, 67f - baseSz * 0.5f, baseSz); x += baseSz + gap;

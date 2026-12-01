@@ -178,7 +178,7 @@ public sealed class InstalledAppsService
         }
     }
 
-    public AppIconBitmap? GetOrExtractWindowIcon(nint hwnd, int size = 96)
+    public AppIconBitmap? GetOrExtractWindowIcon(nint hwnd, int size = 64, bool cacheResult = true)
     {
         if (hwnd == 0) return null;
         string cacheKey = $"hwnd:{hwnd}@{size}";
@@ -204,7 +204,7 @@ public sealed class InstalledAppsService
                 var bmp = ExtractPremultipliedBgraFromHbitmap(hbm, size, size);
                 if (bmp != null)
                 {
-                    _iconCache[cacheKey] = bmp;
+                    if (cacheResult) _iconCache[cacheKey] = bmp;
                     return bmp;
                 }
             }
@@ -215,16 +215,17 @@ public sealed class InstalledAppsService
         }
         catch { }
 
-        _iconCache[cacheKey] = null;
+        if (cacheResult) _iconCache[cacheKey] = null;
         return null;
     }
 
-    public AppIconBitmap? GetOrExtractIcon(string parsingOrPath, int size = 96)
+    public AppIconBitmap? GetOrExtractIcon(string parsingOrPath, int size = 64, bool cacheResult = true)
     {
         if (string.IsNullOrWhiteSpace(parsingOrPath)) return null;
         string cacheKey = $"{parsingOrPath}@{size}";
         if (_iconCache.TryGetValue(cacheKey, out var cached)) return cached;
 
+        IShellItem? item = null;
         try
         {
             string lookupPath = parsingOrPath;
@@ -234,7 +235,7 @@ public sealed class InstalledAppsService
             }
 
             Guid shellItemGuid = typeof(IShellItem).GUID;
-            int hr = SHCreateItemFromParsingName(lookupPath, 0, ref shellItemGuid, out var item);
+            int hr = SHCreateItemFromParsingName(lookupPath, 0, ref shellItemGuid, out item);
             if (hr != 0 || item == null) return null;
 
             if (item is IShellItemImageFactory factory)
@@ -251,7 +252,7 @@ public sealed class InstalledAppsService
                         var bmp = ExtractPremultipliedBgraFromHbitmap(hbm, size, size);
                         if (bmp != null)
                         {
-                            _iconCache[cacheKey] = bmp;
+                            if (cacheResult) _iconCache[cacheKey] = bmp;
                             return bmp;
                         }
                     }
@@ -263,8 +264,15 @@ public sealed class InstalledAppsService
             }
         }
         catch { }
+        finally
+        {
+            if (item != null && Marshal.IsComObject(item))
+            {
+                try { Marshal.ReleaseComObject(item); } catch { }
+            }
+        }
 
-        _iconCache[cacheKey] = null;
+        if (cacheResult) _iconCache[cacheKey] = null;
         return null;
     }
 

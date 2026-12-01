@@ -420,6 +420,7 @@ public sealed class GenieOverlayWindow : Form
         {
             if (Visible) Hide();
             SetHighResTimerEnabled(false);
+            _gpu.TrimGraphicsMemory();
         }
 
         return true;

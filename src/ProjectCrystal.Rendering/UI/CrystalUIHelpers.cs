@@ -198,6 +198,179 @@ public static class CrystalUIHelpers
         }
     }
 
+    public static ID2D1SolidColorBrush GetSolidBrush(ID2D1DeviceContext d2d, Color4 color)
+        => GetCache(d2d).GetSolid(d2d, color);
+
+    public static ID2D1StrokeStyle GetRoundCapStyle(ID2D1DeviceContext d2d)
+        => GetCache(d2d).GetRoundCap(d2d.Factory);
+
+    private readonly record struct GradKey2(
+        int P0, uint C0,
+        int P1, uint C1);
+
+    private readonly record struct GradKey3(
+        int P0, uint C0,
+        int P1, uint C1,
+        int P2, uint C2);
+
+    private static uint PackColor(Color4 c)
+    {
+        uint r = (uint)Math.Clamp((int)MathF.Round(c.R * 255f), 0, 255);
+        uint g = (uint)Math.Clamp((int)MathF.Round(c.G * 255f), 0, 255);
+        uint b = (uint)Math.Clamp((int)MathF.Round(c.B * 255f), 0, 255);
+        uint a = (uint)Math.Clamp((int)MathF.Round(c.A * 255f), 0, 255);
+        return r | (g << 8) | (b << 16) | (a << 24);
+    }
+
+    private sealed class LuxGpuCache
+    {
+        private const int MaxGradientEntries = 128;
+        public readonly Dictionary<GradKey2, (ID2D1GradientStopCollection Col, ID2D1LinearGradientBrush Brush)> Linear2 = new();
+        public readonly Dictionary<GradKey3, (ID2D1GradientStopCollection Col, ID2D1LinearGradientBrush Brush)> Linear3 = new();
+        public readonly Dictionary<GradKey2, (ID2D1GradientStopCollection Col, ID2D1RadialGradientBrush Brush)> Radial2 = new();
+        public readonly Dictionary<string, ID2D1Bitmap1> LuxuryBitmaps = new();
+        public readonly ConditionalWeakTable<ID2D1Bitmap, ID2D1BitmapBrush> BitmapBrushes = new();
+        public readonly List<WeakReference<ID2D1BitmapBrush>> BitmapBrushRefs = new();
+        public int CachedBitmapBrushCount;
+
+        public void DisposeAll()
+        {
+            foreach (var e in Linear2.Values) { e.Brush.Dispose(); e.Col.Dispose(); }
+            Linear2.Clear();
+            foreach (var e in Linear3.Values) { e.Brush.Dispose(); e.Col.Dispose(); }
+            Linear3.Clear();
+            foreach (var e in Radial2.Values) { e.Brush.Dispose(); e.Col.Dispose(); }
+            Radial2.Clear();
+            foreach (var bmp in LuxuryBitmaps.Values) bmp.Dispose();
+            LuxuryBitmaps.Clear();
+            foreach (var wref in BitmapBrushRefs)
+            {
+                if (wref.TryGetTarget(out var bb))
+                    bb.Dispose();
+            }
+            BitmapBrushRefs.Clear();
+        }
+    }
+
+    private static readonly ConditionalWeakTable<ID2D1DeviceContext, LuxGpuCache> LuxCaches = new();
+    private static LuxGpuCache GetLuxCache(ID2D1DeviceContext d2d) => LuxCaches.GetOrCreateValue(d2d);
+
+    public static void ReleaseLuxuryCache(ID2D1DeviceContext d2d)
+    {
+        if (LuxCaches.TryGetValue(d2d, out var cache))
+        {
+            cache.DisposeAll();
+            LuxCaches.Remove(d2d);
+        }
+    }
+
+    private static void DrawWithLinear2(
+        ID2D1DeviceContext d2d,
+        Color4 c0, Color4 c1, float p0, float p1,
+        Vector2 startPt, Vector2 endPt,
+        Action<ID2D1LinearGradientBrush> draw)
+    {
+        var lux = GetLuxCache(d2d);
+        var key = new GradKey2((int)MathF.Round(p0 * 1000f), PackColor(c0), (int)MathF.Round(p1 * 1000f), PackColor(c1));
+        if (lux.Linear2.TryGetValue(key, out var cached))
+        {
+            cached.Brush.StartPoint = startPt;
+            cached.Brush.EndPoint = endPt;
+            draw(cached.Brush);
+            return;
+        }
+
+        var stops = new[] { new GradientStop(p0, c0), new GradientStop(p1, c1) };
+        var col = d2d.CreateGradientStopCollection(stops);
+        var brush = d2d.CreateLinearGradientBrush(new LinearGradientBrushProperties { StartPoint = startPt, EndPoint = endPt }, col);
+        if (lux.Linear2.Count < 128)
+        {
+            lux.Linear2[key] = (col, brush);
+            draw(brush);
+        }
+        else
+        {
+            using (col)
+            using (brush)
+                draw(brush);
+        }
+    }
+
+    private static void DrawWithLinear3(
+        ID2D1DeviceContext d2d,
+        GradientStop s0, GradientStop s1, GradientStop s2,
+        Vector2 startPt, Vector2 endPt,
+        Action<ID2D1LinearGradientBrush> draw)
+    {
+        var lux = GetLuxCache(d2d);
+        var key = new GradKey3(
+            (int)MathF.Round(s0.Position * 1000f), PackColor(s0.Color),
+            (int)MathF.Round(s1.Position * 1000f), PackColor(s1.Color),
+            (int)MathF.Round(s2.Position * 1000f), PackColor(s2.Color));
+        if (lux.Linear3.TryGetValue(key, out var cached))
+        {
+            cached.Brush.StartPoint = startPt;
+            cached.Brush.EndPoint = endPt;
+            draw(cached.Brush);
+            return;
+        }
+
+        var stops = new[] { s0, s1, s2 };
+        var col = d2d.CreateGradientStopCollection(stops);
+        var brush = d2d.CreateLinearGradientBrush(new LinearGradientBrushProperties { StartPoint = startPt, EndPoint = endPt }, col);
+        if (lux.Linear3.Count < 128)
+        {
+            lux.Linear3[key] = (col, brush);
+            draw(brush);
+        }
+        else
+        {
+            using (col)
+            using (brush)
+                draw(brush);
+        }
+    }
+
+    private static void DrawWithRadial2(
+        ID2D1DeviceContext d2d,
+        Color4 centerColor, Color4 edgeColor,
+        Vector2 center, Vector2 originOffset, float rx, float ry,
+        Action<ID2D1RadialGradientBrush> draw)
+    {
+        var lux = GetLuxCache(d2d);
+        var key = new GradKey2(0, PackColor(centerColor), 1000, PackColor(edgeColor));
+        if (lux.Radial2.TryGetValue(key, out var cached))
+        {
+            cached.Brush.Center = center;
+            cached.Brush.GradientOriginOffset = originOffset;
+            cached.Brush.RadiusX = Math.Max(1f, rx);
+            cached.Brush.RadiusY = Math.Max(1f, ry);
+            draw(cached.Brush);
+            return;
+        }
+
+        var stops = new[] { new GradientStop(0f, centerColor), new GradientStop(1f, edgeColor) };
+        var col = d2d.CreateGradientStopCollection(stops);
+        var brush = d2d.CreateRadialGradientBrush(new RadialGradientBrushProperties
+        {
+            Center = center,
+            GradientOriginOffset = originOffset,
+            RadiusX = Math.Max(1f, rx),
+            RadiusY = Math.Max(1f, ry)
+        }, col);
+        if (lux.Radial2.Count < 128)
+        {
+            lux.Radial2[key] = (col, brush);
+            draw(brush);
+        }
+        else
+        {
+            using (col)
+            using (brush)
+                draw(brush);
+        }
+    }
+
     public static void DrawTextCrisp(
         ID2D1DeviceContext d2d,
         IDWriteFactory dw,
@@ -248,17 +421,9 @@ public static class CrystalUIHelpers
         Color4 startColor, Color4 endColor,
         bool vertical = true)
     {
-        var cache = GetCache(d2d);
-        cache.Stops2[0] = new GradientStop(0f, startColor);
-        cache.Stops2[1] = new GradientStop(1f, endColor);
-        using var col = d2d.CreateGradientStopCollection(cache.Stops2);
-        var props = new LinearGradientBrushProperties
-        {
-            StartPoint = new Vector2(x, y),
-            EndPoint = vertical ? new Vector2(x, y + h) : new Vector2(x + w, y)
-        };
-        using var brush = d2d.CreateLinearGradientBrush(props, col);
-        d2d.FillRoundedRectangle(new RoundedRectangle(new RawRectF(x, y, x + w, y + h), r, r), brush);
+        var rr = new RoundedRectangle(new RawRectF(x, y, x + w, y + h), r, r);
+        var endPt = vertical ? new Vector2(x, y + h) : new Vector2(x + w, y);
+        DrawWithLinear2(d2d, startColor, endColor, 0f, 1f, new Vector2(x, y), endPt, brush => d2d.FillRoundedRectangle(rr, brush));
     }
 
     public static void FillRoundedRectMultiGradient(
@@ -267,9 +432,21 @@ public static class CrystalUIHelpers
         GradientStop[] stops,
         Vector2 startPt, Vector2 endPt)
     {
+        var rr = new RoundedRectangle(new RawRectF(x, y, x + w, y + h), r, r);
+        if (stops.Length == 2)
+        {
+            DrawWithLinear2(d2d, stops[0].Color, stops[1].Color, stops[0].Position, stops[1].Position, startPt, endPt, brush => d2d.FillRoundedRectangle(rr, brush));
+            return;
+        }
+        if (stops.Length == 3)
+        {
+            DrawWithLinear3(d2d, stops[0], stops[1], stops[2], startPt, endPt, brush => d2d.FillRoundedRectangle(rr, brush));
+            return;
+        }
+
         using var col = d2d.CreateGradientStopCollection(stops);
         using var brush = d2d.CreateLinearGradientBrush(new LinearGradientBrushProperties { StartPoint = startPt, EndPoint = endPt }, col);
-        d2d.FillRoundedRectangle(new RoundedRectangle(new RawRectF(x, y, x + w, y + h), r, r), brush);
+        d2d.FillRoundedRectangle(rr, brush);
     }
 
     public static void DrawRoundedRectBevelBorder(
@@ -278,15 +455,15 @@ public static class CrystalUIHelpers
         Color4 topColor, Color4 bottomColor,
         float strokeWidth = 1f)
     {
-        var cache = GetCache(d2d);
-        cache.Stops3[0] = new GradientStop(0f, topColor);
-        cache.Stops3[1] = new GradientStop(0.45f, new Color4(topColor.R, topColor.G, topColor.B, topColor.A * 0.42f));
-        cache.Stops3[2] = new GradientStop(1f, bottomColor);
-        using var col = d2d.CreateGradientStopCollection(cache.Stops3);
-        using var brush = d2d.CreateLinearGradientBrush(
-            new LinearGradientBrushProperties { StartPoint = new Vector2(x, y), EndPoint = new Vector2(x + w * 0.25f, y + h) },
-            col);
-        d2d.DrawRoundedRectangle(new RoundedRectangle(new RawRectF(x, y, x + w, y + h), r, r), brush, strokeWidth);
+        var rr = new RoundedRectangle(new RawRectF(x, y, x + w, y + h), r, r);
+        DrawWithLinear3(
+            d2d,
+            new GradientStop(0f, topColor),
+            new GradientStop(0.45f, new Color4(topColor.R, topColor.G, topColor.B, topColor.A * 0.42f)),
+            new GradientStop(1f, bottomColor),
+            new Vector2(x, y),
+            new Vector2(x + w * 0.25f, y + h),
+            brush => d2d.DrawRoundedRectangle(rr, brush, strokeWidth));
     }
 
     public static void FillEllipseRadialGradient(
@@ -295,18 +472,9 @@ public static class CrystalUIHelpers
         Color4 centerColor, Color4 edgeColor,
         float originOffsetX = 0f, float originOffsetY = 0f)
     {
-        var cache = GetCache(d2d);
-        cache.Stops2[0] = new GradientStop(0f, centerColor);
-        cache.Stops2[1] = new GradientStop(1f, edgeColor);
-        using var col = d2d.CreateGradientStopCollection(cache.Stops2);
-        using var brush = d2d.CreateRadialGradientBrush(new RadialGradientBrushProperties
-        {
-            Center = new Vector2(cx, cy),
-            GradientOriginOffset = new Vector2(originOffsetX, originOffsetY),
-            RadiusX = Math.Max(1f, rx),
-            RadiusY = Math.Max(1f, ry)
-        }, col);
-        d2d.FillEllipse(new Ellipse(new Vector2(cx, cy), rx, ry), brush);
+        var ellipse = new Ellipse(new Vector2(cx, cy), rx, ry);
+        DrawWithRadial2(d2d, centerColor, edgeColor, new Vector2(cx, cy), new Vector2(originOffsetX, originOffsetY), rx, ry,
+            brush => d2d.FillEllipse(ellipse, brush));
     }
 
     public static void FillPolygonGradient(
@@ -326,15 +494,10 @@ public static class CrystalUIHelpers
             sink.EndFigure(FigureEnd.Closed);
             sink.Close();
         }
-        var cache = GetCache(d2d);
-        cache.Stops2[0] = new GradientStop(0f, startColor);
-        cache.Stops2[1] = new GradientStop(1f, endColor);
-        using var col = d2d.CreateGradientStopCollection(cache.Stops2);
-        using var brush = d2d.CreateLinearGradientBrush(new LinearGradientBrushProperties { StartPoint = gradStart, EndPoint = gradEnd }, col);
-        d2d.FillGeometry(path, brush);
+        DrawWithLinear2(d2d, startColor, endColor, 0f, 1f, gradStart, gradEnd, brush => d2d.FillGeometry(path, brush));
         if (strokeColor.HasValue && strokeColor.Value.A > 0.001f)
         {
-            d2d.DrawGeometry(path, cache.GetSolid(d2d, strokeColor.Value), strokeWidth);
+            d2d.DrawGeometry(path, GetCache(d2d).GetSolid(d2d, strokeColor.Value), strokeWidth);
         }
     }
 
@@ -395,17 +558,15 @@ public static class CrystalUIHelpers
 
         FillEllipseRadialGradient(d2d, cx, cy, radius, radius, topTint, botTint, -radius * 0.28f, -radius * 0.32f);
 
-        var rimStops = new[]
-        {
+        var rimEllipse = new Ellipse(new Vector2(cx, cy), radius - 0.5f, radius - 0.5f);
+        DrawWithLinear3(
+            d2d,
             new GradientStop(0f, new Color4(1f, 1f, 1f, isPrimary ? 0.95f : 0.78f)),
             new GradientStop(0.55f, new Color4(1f, 1f, 1f, 0.22f)),
-            new GradientStop(1f, new Color4(accent.R, accent.G, accent.B, isPrimary ? 0.65f : 0.18f))
-        };
-        using var rCol = d2d.CreateGradientStopCollection(rimStops);
-        using var rimBrush = d2d.CreateLinearGradientBrush(
-            new LinearGradientBrushProperties { StartPoint = new Vector2(cx - radius, cy - radius), EndPoint = new Vector2(cx + radius, cy + radius) },
-            rCol);
-        d2d.DrawEllipse(new Ellipse(new Vector2(cx, cy), radius - 0.5f, radius - 0.5f), rimBrush, isPrimary ? 1.25f : 0.95f);
+            new GradientStop(1f, new Color4(accent.R, accent.G, accent.B, isPrimary ? 0.65f : 0.18f)),
+            new Vector2(cx - radius, cy - radius),
+            new Vector2(cx + radius, cy + radius),
+            rimBrush => d2d.DrawEllipse(rimEllipse, rimBrush, isPrimary ? 1.25f : 0.95f));
 
         DrawArcSegments(d2d, cx, cy, radius - 2.6f, -2.55f, -0.75f, new Color4(1f, 1f, 1f, isPrimary ? 0.55f : 0.38f), 1.1f, 12);
     }
@@ -488,7 +649,7 @@ public static class CrystalUIHelpers
 
     public static void DrawAnimatedEqualizer(ID2D1DeviceContext d2d, float x, float cy, float timeSec, Color4 color, bool isPlaying, int bars = 3)
     {
-        using var brush = d2d.CreateSolidColorBrush(color);
+        var brush = GetCache(d2d).GetSolid(d2d, color);
         for (int i = 0; i < bars; i++)
         {
             float phase = timeSec * 7.2f + i * 1.35f;
@@ -564,7 +725,7 @@ public static class CrystalUIHelpers
         if (completed)
         {
             DrawGlassOrbButton(d2d, orbCx, orbCy, 8.5f, pal.Success, true);
-            using var chk = d2d.CreateSolidColorBrush(new Color4(1f, 1f, 1f, 0.98f));
+            var chk = GetCache(d2d).GetSolid(d2d, new Color4(1f, 1f, 1f, 0.98f));
             d2d.DrawLine(new Vector2(orbCx - 3.2f, orbCy + 0.2f), new Vector2(orbCx - 0.8f, orbCy + 2.8f), chk, 1.5f);
             d2d.DrawLine(new Vector2(orbCx - 0.8f, orbCy + 2.8f), new Vector2(orbCx + 3.4f, orbCy - 2.6f), chk, 1.5f);
         }
@@ -731,21 +892,17 @@ public static class CrystalUIHelpers
                 sink.EndFigure(FigureEnd.Open);
                 sink.Close();
             }
-            var stops = new[] { new GradientStop(0f, startColor), new GradientStop(1f, endColor) };
-            using var col = d2d.CreateGradientStopCollection(stops);
-            using var gb = d2d.CreateLinearGradientBrush(new LinearGradientBrushProperties
-            {
-                StartPoint = new Vector2(cx - radius, cy + radius),
-                EndPoint = new Vector2(cx + radius, cy - radius)
-            }, col);
-            using var style = d2d.Factory.CreateStrokeStyle(new StrokeStyleProperties { StartCap = CapStyle.Round, EndCap = CapStyle.Round });
-            d2d.DrawGeometry(path, gb, 4.8f, style);
+            var capStyle = GetCache(d2d).GetRoundCap(d2d.Factory);
+            DrawWithLinear2(
+                d2d, startColor, endColor, 0f, 1f,
+                new Vector2(cx - radius, cy + radius),
+                new Vector2(cx + radius, cy - radius),
+                gb => d2d.DrawGeometry(path, gb, 4.8f, capStyle));
 
             float hx = cx + MathF.Cos(endRad) * radius;
             float hy = cy + MathF.Sin(endRad) * radius;
             FillEllipseRadialGradient(d2d, hx, hy, 7f, 7f, new Color4(endColor.R, endColor.G, endColor.B, 0.7f), new Color4(endColor.R, endColor.G, endColor.B, 0f));
-            using var dot = d2d.CreateSolidColorBrush(new Color4(1f, 1f, 1f, 0.98f));
-            d2d.FillEllipse(new Ellipse(new Vector2(hx, hy), 2.3f, 2.3f), dot);
+            d2d.FillEllipse(new Ellipse(new Vector2(hx, hy), 2.3f, 2.3f), GetCache(d2d).GetSolid(d2d, new Color4(1f, 1f, 1f, 0.98f)));
         }
 
         DrawTextCrisp(d2d, dw, centerText, cx - radius * 0.76f, cy - 13f, radius * 1.52f, 18f, 12.5f, pal.PrimaryText, FontWeight.Bold, TextAlignment.Center);
@@ -765,7 +922,7 @@ public static class CrystalUIHelpers
             new Color4(1f, 1f, 1f, 0.18f), new Color4(1f, 1f, 1f, 0.05f), 0.9f);
 
         float gx = x + 12f, gy = y + 22f, gw = w - 24f, gh = h - 38f;
-        using var gridP = d2d.CreateSolidColorBrush(new Color4(1f, 1f, 1f, 0.07f));
+        var gridP = GetCache(d2d).GetSolid(d2d, new Color4(1f, 1f, 1f, 0.07f));
         for (int r = 0; r <= 3; r++)
             d2d.DrawLine(new Vector2(gx, gy + gh * r / 3f), new Vector2(gx + gw, gy + gh * r / 3f), gridP, 0.7f);
         for (int c = 0; c <= 6; c++)
@@ -802,7 +959,7 @@ public static class CrystalUIHelpers
         // Animated sampling cursor dot
         float cursorU = 0.5f + 0.42f * MathF.Sin(timeSec * 0.95f);
         float px = gx + gw * cursorU;
-        using var curLine = d2d.CreateSolidColorBrush(new Color4(1f, 1f, 1f, 0.26f));
+        var curLine = GetCache(d2d).GetSolid(d2d, new Color4(1f, 1f, 1f, 0.26f));
         d2d.DrawLine(new Vector2(px, gy), new Vector2(px, gy + gh), curLine, 1.0f);
         DrawTextCrisp(d2d, dw, "Normal 0°", gx, y + h - 15f, 80f, 12f, 8.5f, pal.SubtleText);
         DrawTextCrisp(d2d, dw, "Grazing 90°", gx + gw - 80f, y + h - 15f, 80f, 12f, 8.5f, pal.SubtleText, FontWeight.Regular, TextAlignment.Trailing);
@@ -827,10 +984,10 @@ public static class CrystalUIHelpers
             sink.EndFigure(FigureEnd.Closed);
             sink.Close();
         }
-        using var areaBrush = d2d.CreateSolidColorBrush(new Color4(lineColor.R, lineColor.G, lineColor.B, 0.22f));
-        d2d.FillGeometry(path, areaBrush);
+        var cache = GetCache(d2d);
+        d2d.FillGeometry(path, cache.GetSolid(d2d, new Color4(lineColor.R, lineColor.G, lineColor.B, 0.22f)));
 
-        using var brush = d2d.CreateSolidColorBrush(lineColor);
+        var brush = cache.GetSolid(d2d, lineColor);
         for (int i = 0; i < values01.Count - 1; i++)
         {
             float x0 = x + i * stepX;
@@ -871,7 +1028,64 @@ public static class CrystalUIHelpers
             new Color4(1f, 1f, 1f, 0.62f), new Color4(1f, 1f, 1f, 0.14f), 1.05f);
     }
 
+    private static void DrawCachedLuxuryIcon(
+        ID2D1DeviceContext d2d,
+        string key,
+        float x, float y, float size,
+        Action<ID2D1DeviceContext, float, float, float> renderUncached)
+    {
+        if (size <= 0f) return;
+        const float canvasPx = 128f;
+        const float padPx = 8f;
+        const float texPx = canvasPx + padPx * 2f;
+
+        var lux = GetLuxCache(d2d);
+        if (!lux.LuxuryBitmaps.TryGetValue(key, out var bmp))
+        {
+            using var d2dDev = d2d.Device;
+            if (d2dDev is null)
+            {
+                renderUncached(d2d, x, y, size);
+                return;
+            }
+
+            var props = new BitmapProperties1(
+                new Vortice.DCommon.PixelFormat(Format.B8G8R8A8_UNorm, Vortice.DCommon.AlphaMode.Premultiplied),
+                96f, 96f,
+                BitmapOptions.Target);
+            bmp = d2d.CreateBitmap(new SizeI((int)texPx, (int)texPx), nint.Zero, 0, props);
+
+            using (var tmpCtx = d2dDev.CreateDeviceContext(DeviceContextOptions.None))
+            {
+                tmpCtx.Target = bmp;
+                tmpCtx.BeginDraw();
+                try
+                {
+                    tmpCtx.Clear(new Color4(0f, 0f, 0f, 0f));
+                    renderUncached(tmpCtx, padPx, padPx, canvasPx);
+                }
+                finally
+                {
+                    tmpCtx.EndDraw();
+                    tmpCtx.Target = null;
+                    ReleaseContextCache(tmpCtx);
+                    ReleaseLuxuryCache(tmpCtx);
+                }
+            }
+
+            lux.LuxuryBitmaps[key] = bmp;
+        }
+
+        float padOut = size * (padPx / canvasPx);
+        var dst = new RawRectF(x - padOut, y - padOut, x + size + padOut, y + size + padOut);
+        var src = new RawRectF(0f, 0f, texPx, texPx);
+        d2d.DrawBitmap(bmp, dst, 1f, Vortice.Direct2D1.InterpolationMode.HighQualityCubic, src, null);
+    }
+
     public static void DrawLuxuryDesktopIcon(ID2D1DeviceContext d2d, float x, float y, float size)
+        => DrawCachedLuxuryIcon(d2d, "desktop", x, y, size, DrawLuxuryDesktopIconCore);
+
+    private static void DrawLuxuryDesktopIconCore(ID2D1DeviceContext d2d, float x, float y, float size)
     {
         DrawLuxurySquirclePlate(
             d2d, x, y, size,
@@ -922,6 +1136,9 @@ public static class CrystalUIHelpers
     }
 
     public static void DrawLuxuryExposeIcon(ID2D1DeviceContext d2d, float x, float y, float size)
+        => DrawCachedLuxuryIcon(d2d, "expose", x, y, size, DrawLuxuryExposeIconCore);
+
+    private static void DrawLuxuryExposeIconCore(ID2D1DeviceContext d2d, float x, float y, float size)
     {
         DrawLuxurySquirclePlate(
             d2d, x, y, size,
@@ -959,12 +1176,10 @@ public static class CrystalUIHelpers
         // Micro traffic lights + miniature content skeleton inside Hero Window
         float dotR = Math.Max(1.1f, size * 0.024f);
         float dy = y3 + size * 0.068f;
-        using (var br = d2d.CreateSolidColorBrush(new Color4(1f, 0.37f, 0.34f, 0.95f)))
-            d2d.FillEllipse(new Ellipse(new Vector2(x3 + size * 0.07f, dy), dotR, dotR), br);
-        using (var by = d2d.CreateSolidColorBrush(new Color4(1f, 0.74f, 0.18f, 0.95f)))
-            d2d.FillEllipse(new Ellipse(new Vector2(x3 + size * 0.13f, dy), dotR, dotR), by);
-        using (var bg = d2d.CreateSolidColorBrush(new Color4(0.18f, 0.82f, 0.44f, 0.95f)))
-            d2d.FillEllipse(new Ellipse(new Vector2(x3 + size * 0.19f, dy), dotR, dotR), bg);
+        var luxCache = GetCache(d2d);
+        d2d.FillEllipse(new Ellipse(new Vector2(x3 + size * 0.07f, dy), dotR, dotR), luxCache.GetSolid(d2d, new Color4(1f, 0.37f, 0.34f, 0.95f)));
+        d2d.FillEllipse(new Ellipse(new Vector2(x3 + size * 0.13f, dy), dotR, dotR), luxCache.GetSolid(d2d, new Color4(1f, 0.74f, 0.18f, 0.95f)));
+        d2d.FillEllipse(new Ellipse(new Vector2(x3 + size * 0.19f, dy), dotR, dotR), luxCache.GetSolid(d2d, new Color4(0.18f, 0.82f, 0.44f, 0.95f)));
 
         DrawRoundedRect(d2d, x3 + size * 0.07f, y3 + h3 * 0.34f, w3 * 0.36f, h3 * 0.48f, 2f, new Color4(0.16f, 0.42f, 0.84f, 0.28f));
         DrawRoundedRect(d2d, x3 + w3 * 0.50f, y3 + h3 * 0.34f, w3 * 0.38f, h3 * 0.18f, 1.5f, new Color4(0.12f, 0.24f, 0.48f, 0.32f));
@@ -972,6 +1187,9 @@ public static class CrystalUIHelpers
     }
 
     public static void DrawLuxuryGlassLabIcon(ID2D1DeviceContext d2d, float x, float y, float size)
+        => DrawCachedLuxuryIcon(d2d, "glasslab", x, y, size, DrawLuxuryGlassLabIconCore);
+
+    private static void DrawLuxuryGlassLabIconCore(ID2D1DeviceContext d2d, float x, float y, float size)
     {
         DrawLuxurySquirclePlate(
             d2d, x, y, size,
@@ -1031,6 +1249,9 @@ public static class CrystalUIHelpers
     }
 
     public static void DrawLuxuryFolderStackIcon(ID2D1DeviceContext d2d, float x, float y, float size)
+        => DrawCachedLuxuryIcon(d2d, "folderstack", x, y, size, DrawLuxuryFolderStackIconCore);
+
+    private static void DrawLuxuryFolderStackIconCore(ID2D1DeviceContext d2d, float x, float y, float size)
     {
         DrawLuxurySquirclePlate(
             d2d, x, y, size,
@@ -1092,7 +1313,7 @@ public static class CrystalUIHelpers
             new Color4(1f, 1f, 1f, color.A * 0.45f),
             new Color4(color.R, color.G, color.B, color.A * 0.20f),
             apex, keel);
-        using var edgeB = d2d.CreateSolidColorBrush(new Color4(color.R, color.G, color.B, color.A * 0.72f));
+        var edgeB = GetCache(d2d).GetSolid(d2d, new Color4(color.R, color.G, color.B, color.A * 0.72f));
         d2d.DrawLine(topL, topR, edgeB, 0.9f);
         d2d.DrawLine(apex, midL, edgeB, 0.8f);
         d2d.DrawLine(apex, midR, edgeB, 0.8f);
@@ -1101,7 +1322,7 @@ public static class CrystalUIHelpers
     public static void DrawWifiIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color, bool connected)
     {
         Color4 c = connected ? color : new Color4(color.R, color.G, color.B, 0.35f);
-        using var brush = d2d.CreateSolidColorBrush(c);
+        var brush = GetCache(d2d).GetSolid(d2d, c);
         float r = size * 0.45f;
         float yBase = cy + r * 0.58f;
         d2d.FillEllipse(new Ellipse(new Vector2(cx, yBase), 1.6f, 1.6f), brush);
@@ -1115,7 +1336,7 @@ public static class CrystalUIHelpers
     public static void DrawEthernetIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color, bool up)
     {
         Color4 c = up ? color : new Color4(color.R, color.G, color.B, 0.4f);
-        using var brush = d2d.CreateSolidColorBrush(c);
+        var brush = GetCache(d2d).GetSolid(d2d, c);
         float s = size * 0.40f;
         FillRoundedRectLinearGradient(d2d, cx - s, cy - s * 0.82f, s * 2f, s * 1.42f, 2f,
             new Color4(c.R, c.G, c.B, c.A * 0.26f), new Color4(c.R, c.G, c.B, c.A * 0.08f));
@@ -1127,7 +1348,7 @@ public static class CrystalUIHelpers
 
     public static void DrawBluetoothIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color, bool active)
     {
-        using var brush = d2d.CreateSolidColorBrush(active ? color : new Color4(color.R, color.G, color.B, 0.38f));
+        var brush = GetCache(d2d).GetSolid(d2d, active ? color : new Color4(color.R, color.G, color.B, 0.38f));
         float h = size * 0.44f;
         float w = size * 0.26f;
         d2d.DrawLine(new Vector2(cx, cy - h), new Vector2(cx, cy + h), brush, 1.45f);
@@ -1139,7 +1360,7 @@ public static class CrystalUIHelpers
 
     public static void DrawVolumeIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color, float level, bool muted)
     {
-        using var brush = d2d.CreateSolidColorBrush(color);
+        var brush = GetCache(d2d).GetSolid(d2d, color);
         float s = size * 0.42f;
         var cone = new[]
         {
@@ -1168,7 +1389,7 @@ public static class CrystalUIHelpers
 
     public static void DrawBatteryIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color, int percent, bool hasBattery)
     {
-        using var brush = d2d.CreateSolidColorBrush(color);
+        var brush = GetCache(d2d).GetSolid(d2d, color);
         float w = size * 0.95f;
         float h = size * 0.54f;
         float x = cx - w * 0.5f;
@@ -1186,7 +1407,7 @@ public static class CrystalUIHelpers
         float w = size * 0.86f;
         float rH = size * 0.28f;
         DrawRoundedRect(d2d, cx - w * 0.5f, cy - rH - 1.5f, w, rH, rH * 0.5f, new Color4(color.R, color.G, color.B, 0.16f), color, 1.15f);
-        using var knobB = d2d.CreateSolidColorBrush(color);
+        var knobB = GetCache(d2d).GetSolid(d2d, color);
         d2d.FillEllipse(new Ellipse(new Vector2(cx + w * 0.22f, cy - rH * 0.5f - 1.5f), rH * 0.34f, rH * 0.34f), knobB);
         DrawRoundedRect(d2d, cx - w * 0.5f, cy + 1.5f, w, rH, rH * 0.5f, new Color4(color.R, color.G, color.B, 0.36f), color, 1.15f);
         d2d.FillEllipse(new Ellipse(new Vector2(cx - w * 0.22f, cy + rH * 0.5f + 1.5f), rH * 0.34f, rH * 0.34f), knobB);
@@ -1198,9 +1419,10 @@ public static class CrystalUIHelpers
         float lx = cx - r * 0.24f, ly = cy - r * 0.24f;
         FillEllipseRadialGradient(d2d, lx, ly, r, r,
             new Color4(color.R, color.G, color.B, 0.26f), new Color4(color.R, color.G, color.B, 0.04f));
-        using var brush = d2d.CreateSolidColorBrush(color);
+        var cache = GetCache(d2d);
+        var brush = cache.GetSolid(d2d, color);
         d2d.DrawEllipse(new Ellipse(new Vector2(lx, ly), r, r), brush, 1.7f);
-        using var capStyle = d2d.Factory.CreateStrokeStyle(new StrokeStyleProperties { StartCap = CapStyle.Round, EndCap = CapStyle.Round });
+        var capStyle = cache.GetRoundCap(d2d.Factory);
         d2d.DrawLine(new Vector2(cx + r * 0.48f, cy + r * 0.48f), new Vector2(cx + r * 1.22f, cy + r * 1.22f), brush, 2.2f, capStyle);
     }
 
@@ -1220,8 +1442,7 @@ public static class CrystalUIHelpers
         FillPolygonGradient(d2d, bellPts, new Color4(color.R, color.G, color.B, color.A * 0.45f),
             new Color4(color.R, color.G, color.B, color.A * 0.16f),
             new Vector2(cx, cy - r), new Vector2(cx, cy + r), color, 1.35f);
-        using var brush = d2d.CreateSolidColorBrush(color);
-        d2d.FillEllipse(new Ellipse(new Vector2(cx, cy + r * 1.08f), 1.8f, 1.8f), brush);
+        d2d.FillEllipse(new Ellipse(new Vector2(cx, cy + r * 1.08f), 1.8f, 1.8f), GetCache(d2d).GetSolid(d2d, color));
     }
 
     public static void DrawExposeGridIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
@@ -1246,7 +1467,7 @@ public static class CrystalUIHelpers
         float h = size * 0.34f;
         FillRoundedRectLinearGradient(d2d, cx - w, cy - h - size * 0.06f, w * 2f, h * 2f, 2.6f,
             new Color4(color.R, color.G, color.B, 0.38f), new Color4(color.R, color.G, color.B, 0.14f));
-        using var brush = d2d.CreateSolidColorBrush(color);
+        var brush = GetCache(d2d).GetSolid(d2d, color);
         d2d.DrawRoundedRectangle(new RoundedRectangle(new RawRectF(cx - w, cy - h - size * 0.06f, cx + w, cy + h - size * 0.06f), 2.6f, 2.6f), brush, 1.35f);
         // Inner glowing dock pill + stand
         d2d.FillRoundedRectangle(new RoundedRectangle(new RawRectF(cx - w * 0.56f, cy + h - size * 0.19f, cx + w * 0.56f, cy + h - size * 0.12f), 1f, 1f), brush);
@@ -1257,8 +1478,9 @@ public static class CrystalUIHelpers
     public static void DrawPowerIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
     {
         float r = size * 0.36f;
-        using var brush = d2d.CreateSolidColorBrush(color);
-        using var cap = d2d.Factory.CreateStrokeStyle(new StrokeStyleProperties { StartCap = CapStyle.Round, EndCap = CapStyle.Round });
+        var cache = GetCache(d2d);
+        var brush = cache.GetSolid(d2d, color);
+        var cap = cache.GetRoundCap(d2d.Factory);
         const int segs = 18;
         float startRad = -55f * (MathF.PI / 180f);
         float endRad = 235f * (MathF.PI / 180f);
@@ -1278,10 +1500,11 @@ public static class CrystalUIHelpers
     {
         FillEllipseRadialGradient(d2d, cx, cy, size * 0.48f, size * 0.48f,
             new Color4(color.R, color.G, color.B, 0.34f), new Color4(color.R, color.G, color.B, 0f));
-        using var brush = d2d.CreateSolidColorBrush(color);
+        var cache = GetCache(d2d);
+        var brush = cache.GetSolid(d2d, color);
         float r = size * 0.24f;
         d2d.FillEllipse(new Ellipse(new Vector2(cx, cy), r, r), brush);
-        using var cap = d2d.Factory.CreateStrokeStyle(new StrokeStyleProperties { StartCap = CapStyle.Round, EndCap = CapStyle.Round });
+        var cap = cache.GetRoundCap(d2d.Factory);
         for (int i = 0; i < 8; i++)
         {
             float a = i * MathF.PI / 4f;
@@ -1324,19 +1547,14 @@ public static class CrystalUIHelpers
             sink.EndFigure(FigureEnd.Closed);
             sink.Close();
         }
-        var stops = new[] { new GradientStop(0f, new Color4(1f, 1f, 1f, 0.96f)), new GradientStop(1f, color) };
-        using var col = d2d.CreateGradientStopCollection(stops);
-        using var brush = d2d.CreateLinearGradientBrush(new LinearGradientBrushProperties
-        {
-            StartPoint = new Vector2(cx - r, cy - r),
-            EndPoint = new Vector2(cx + r, cy + r)
-        }, col);
-        d2d.FillGeometry(path, brush);
+        DrawWithLinear2(d2d, new Color4(1f, 1f, 1f, 0.96f), color, 0f, 1f,
+            new Vector2(cx - r, cy - r), new Vector2(cx + r, cy + r),
+            brush => d2d.FillGeometry(path, brush));
     }
 
     public static void DrawPlayIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
     {
-        using var brush = d2d.CreateSolidColorBrush(color);
+        var brush = GetCache(d2d).GetSolid(d2d, color);
         float r = size * 0.38f;
         using var path = d2d.Factory.CreatePathGeometry();
         using (var sink = path.Open())
@@ -1352,7 +1570,7 @@ public static class CrystalUIHelpers
 
     public static void DrawPauseIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
     {
-        using var brush = d2d.CreateSolidColorBrush(color);
+        var brush = GetCache(d2d).GetSolid(d2d, color);
         float h = size * 0.36f;
         float w = size * 0.14f;
         float gap = size * 0.14f;
@@ -1362,7 +1580,7 @@ public static class CrystalUIHelpers
 
     public static void DrawSkipIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color, bool next)
     {
-        using var brush = d2d.CreateSolidColorBrush(color);
+        var brush = GetCache(d2d).GetSolid(d2d, color);
         float r = size * 0.32f;
         float dir = next ? 1f : -1f;
         using var path = d2d.Factory.CreatePathGeometry();
@@ -1392,7 +1610,7 @@ public static class CrystalUIHelpers
 
     public static void DrawRefreshIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
     {
-        using var brush = d2d.CreateSolidColorBrush(color);
+        var brush = GetCache(d2d).GetSolid(d2d, color);
         float r = size * 0.34f;
         DrawArcSegments(d2d, cx, cy, r, -2.4f, 2.2f, color, 1.55f, 16);
         d2d.DrawLine(new Vector2(cx + r * 0.35f, cy - r * 1.10f), new Vector2(cx + r * 1.05f, cy - r * 0.45f), brush, 1.6f);
@@ -1400,7 +1618,7 @@ public static class CrystalUIHelpers
 
     public static void DrawCloseXIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
     {
-        using var brush = d2d.CreateSolidColorBrush(color);
+        var brush = GetCache(d2d).GetSolid(d2d, color);
         float r = size * 0.32f;
         d2d.DrawLine(new Vector2(cx - r, cy - r), new Vector2(cx + r, cy + r), brush, 1.6f);
         d2d.DrawLine(new Vector2(cx + r, cy - r), new Vector2(cx - r, cy + r), brush, 1.6f);
@@ -1408,7 +1626,7 @@ public static class CrystalUIHelpers
 
     public static void DrawStarIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color, bool filled)
     {
-        using var brush = d2d.CreateSolidColorBrush(color);
+        var brush = GetCache(d2d).GetSolid(d2d, color);
         float rOuter = size * 0.44f;
         float rInner = size * 0.20f;
         using var path = d2d.Factory.CreatePathGeometry();
@@ -1464,8 +1682,9 @@ public static class CrystalUIHelpers
 
         if (wmoCode >= 51)
         {
-            using var rain = d2d.CreateSolidColorBrush(pal.Accent);
-            using var cap = d2d.Factory.CreateStrokeStyle(new StrokeStyleProperties { StartCap = CapStyle.Round, EndCap = CapStyle.Round });
+            var cache = GetCache(d2d);
+            var rain = cache.GetSolid(d2d, pal.Accent);
+            var cap = cache.GetRoundCap(d2d.Factory);
             for (int i = -1; i <= 1; i++)
                 d2d.DrawLine(new Vector2(cx + i * 6.5f, cy + h + 3f), new Vector2(cx + i * 6.5f - 2.4f, cy + h + 9.5f), rain, 1.8f, cap);
         }
@@ -1573,7 +1792,7 @@ public static class CrystalUIHelpers
         float w = size * 0.62f, h = size * 0.46f;
         float x = cx - w * 0.56f, y = cy - h * 0.25f;
         DrawRoundedRect(d2d, x, y, w, h, 2.5f, active ? new Color4(color.R, color.G, color.B, 0.24f) : default, color, 1.35f);
-        using var b = d2d.CreateSolidColorBrush(color);
+        var b = GetCache(d2d).GetSolid(d2d, color);
         d2d.DrawEllipse(new Ellipse(new Vector2(x + w + size * 0.10f, y + h * 0.46f), size * 0.12f, size * 0.14f), b, 1.25f);
         // Steam wisps
         for (int s = -1; s <= 1; s += 2)
@@ -1593,7 +1812,7 @@ public static class CrystalUIHelpers
         float w = size * 0.86f, h = size * 0.68f;
         float x = cx - w * 0.5f, y = cy - h * 0.5f;
         DrawRoundedRect(d2d, x, y, w, h, 2.6f, new Color4(color.R, color.G, color.B, 0.12f), color, 1.3f);
-        using var b = d2d.CreateSolidColorBrush(color);
+        var b = GetCache(d2d).GetSolid(d2d, color);
         d2d.FillEllipse(new Ellipse(new Vector2(x + w * 0.72f, y + h * 0.30f), size * 0.09f, size * 0.09f), b);
         d2d.DrawLine(new Vector2(x + 2f, y + h - 2f), new Vector2(x + w * 0.38f, y + h * 0.46f), b, 1.3f);
         d2d.DrawLine(new Vector2(x + w * 0.38f, y + h * 0.46f), new Vector2(x + w - 2f, y + h - 2f), b, 1.3f);
@@ -1622,14 +1841,36 @@ public static class CrystalUIHelpers
         }
 
         float r = Math.Min(w, h) * 0.24f;
-        using var bmpBrush = d2d.CreateBitmapBrush(bmp, new BitmapBrushProperties1
+        var lux = GetLuxCache(d2d);
+        if (lux.BitmapBrushes.TryGetValue(bmp, out var cachedBrush))
+        {
+            cachedBrush.Opacity = opacity;
+            cachedBrush.Transform = Matrix3x2.CreateScale(w / bmp.Size.Width, h / bmp.Size.Height) * Matrix3x2.CreateTranslation(x, y);
+            d2d.FillRoundedRectangle(new RoundedRectangle(dest, r, r), cachedBrush);
+            return;
+        }
+
+        var props = new BitmapBrushProperties1
         {
             ExtendModeX = ExtendMode.Clamp,
             ExtendModeY = ExtendMode.Clamp,
             InterpolationMode = InterpolationMode.Linear
-        });
-        bmpBrush.Opacity = opacity;
-        bmpBrush.Transform = Matrix3x2.CreateScale(w / bmp.Size.Width, h / bmp.Size.Height) * Matrix3x2.CreateTranslation(x, y);
-        d2d.FillRoundedRectangle(new RoundedRectangle(dest, r, r), bmpBrush);
+        };
+        if (lux.CachedBitmapBrushCount < 128)
+        {
+            var bmpBrush = d2d.CreateBitmapBrush(bmp, props);
+            lux.BitmapBrushes.Add(bmp, bmpBrush);
+            lux.BitmapBrushRefs.Add(new WeakReference<ID2D1BitmapBrush>(bmpBrush));
+            lux.CachedBitmapBrushCount++;
+            bmpBrush.Opacity = opacity;
+            bmpBrush.Transform = Matrix3x2.CreateScale(w / bmp.Size.Width, h / bmp.Size.Height) * Matrix3x2.CreateTranslation(x, y);
+            d2d.FillRoundedRectangle(new RoundedRectangle(dest, r, r), bmpBrush);
+            return;
+        }
+
+        using var tempBrush = d2d.CreateBitmapBrush(bmp, props);
+        tempBrush.Opacity = opacity;
+        tempBrush.Transform = Matrix3x2.CreateScale(w / bmp.Size.Width, h / bmp.Size.Height) * Matrix3x2.CreateTranslation(x, y);
+        d2d.FillRoundedRectangle(new RoundedRectangle(dest, r, r), tempBrush);
     }
 }

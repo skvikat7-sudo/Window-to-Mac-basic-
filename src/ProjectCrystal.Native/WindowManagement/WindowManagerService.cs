@@ -82,6 +82,11 @@ public sealed class WindowManagerService
         return false;
     }
 
+    [ThreadStatic]
+    private static StringBuilder? t_titleSb;
+    [ThreadStatic]
+    private static StringBuilder? t_classSb;
+
     public IReadOnlyList<WindowInfo> GetOpenWindows()
     {
         var results = new List<WindowInfo>();
@@ -118,13 +123,16 @@ public sealed class WindowManagerService
 
             int len = Win32Interop.GetWindowTextLength(hwnd);
             if (len <= 0) return true;
-            var sb = new StringBuilder(len + 1);
+            var sb = t_titleSb ??= new StringBuilder(512);
+            sb.Clear();
+            sb.EnsureCapacity(len + 1);
             Win32Interop.GetWindowText(hwnd, sb, sb.Capacity);
             string title = sb.ToString();
             if (string.IsNullOrWhiteSpace(title) || title == "Program Manager" || title == "Windows Input Experience")
                 return true;
 
-            var clsSb = new StringBuilder(128);
+            var clsSb = t_classSb ??= new StringBuilder(256);
+            clsSb.Clear();
             Win32Interop.GetClassName(hwnd, clsSb, clsSb.Capacity);
             string cls = clsSb.ToString();
             if (cls is "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "Progman" or "WorkerW"
@@ -520,13 +528,17 @@ public sealed class WindowManagerService
         }
     };
 
+    [ThreadStatic]
+    private static StringBuilder? t_procPathSb;
+
     private static string QueryProcessPathSafely(uint pid)
     {
         nint hProc = Win32Interop.OpenProcess(Win32Interop.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
         if (hProc == 0) return "";
         try
         {
-            var sb = new StringBuilder(1024);
+            var sb = t_procPathSb ??= new StringBuilder(1024);
+            sb.Clear();
             int cap = sb.Capacity;
             if (Win32Interop.QueryFullProcessImageName(hProc, 0, sb, ref cap))
                 return sb.ToString();

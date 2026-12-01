@@ -61,6 +61,8 @@ public sealed class MenuBarWindow : GlassWindowBase
     private string _lastClockText = "";
     private DateTime _lastActiveMouseUtc = DateTime.UtcNow;
 
+    public event Action? Revealed;
+
     public MenuBarWindow(
         GpuDeviceContext gpu,
         ConfigManager configMgr,
@@ -215,7 +217,7 @@ public sealed class MenuBarWindow : GlassWindowBase
         if (!Config.MenuBar.AutoHide)
         {
             _wantVisible = true;
-            if (!Visible) { Show(); _revealSlide.Target = 0f; MarkDirty(); }
+            if (!Visible) { Show(); _revealSlide.Target = 0f; MarkDirty(); Revealed?.Invoke(); }
             return;
         }
 
@@ -245,6 +247,7 @@ public sealed class MenuBarWindow : GlassWindowBase
                 Win32Interop.SetWindowPos(Handle, Win32Interop.HWND_TOPMOST, Left, Top, Width, Height,
                     Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_SHOWWINDOW);
                 BringToFront();
+                Revealed?.Invoke();
             }
         }
         else if (insideBar || popupLocked)
@@ -372,8 +375,7 @@ public sealed class MenuBarWindow : GlassWindowBase
         _hitZones.Add(("crystal", crystalRect, () => _onOpenCrystalMenu(new Point(Left + (int)crystalRect.X, Top + (int)(barTop + barH + 6)))));
         lx += 36f;
 
-        using (var sepB = d2d.CreateSolidColorBrush(pal.Divider))
-            d2d.DrawLine(new System.Numerics.Vector2(lx + 2f, barTop + 7f), new System.Numerics.Vector2(lx + 2f, barTop + barH - 7f), sepB, 1f);
+        d2d.DrawLine(new System.Numerics.Vector2(lx + 2f, barTop + 7f), new System.Numerics.Vector2(lx + 2f, barTop + barH - 7f), CrystalUIHelpers.GetSolidBrush(d2d, pal.Divider), 1f);
         lx += 8f;
 
         if (Config.MenuBar.ShowActiveApp)

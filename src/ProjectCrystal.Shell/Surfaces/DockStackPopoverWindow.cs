@@ -27,6 +27,7 @@ public sealed class DockStackPopoverWindow : GlassWindowBase
     private string _hoverKey = "";
 
     protected override PanelMotionPreset MotionPreset => PanelMotionPreset.MacPopover;
+    protected override bool ReleaseSurfaceWhenHidden => true;
 
     public DockStackPopoverWindow(
         GpuDeviceContext gpu,

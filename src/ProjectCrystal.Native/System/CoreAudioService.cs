@@ -113,17 +113,20 @@ public sealed class CoreAudioService
 
     public (float VolumeScalar, bool IsMuted, string DefaultDeviceName) GetMasterVolumeState()
     {
+        IMMDeviceEnumerator? enumerator = null;
+        IMMDevice? device = null;
+        object? volObj = null;
         try
         {
-            var enumerator = CreateEnumerator();
+            enumerator = CreateEnumerator();
             if (enumerator is null) return (0.5f, false, "Unavailable");
 
-            int hr = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia, out var device);
+            int hr = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia, out device);
             if (hr != 0 || device is null) return (0f, true, "No Output Device");
 
             string name = GetDeviceName(device);
             var guid = IID_IAudioEndpointVolume;
-            hr = device.Activate(ref guid, 23, 0, out object volObj);
+            hr = device.Activate(ref guid, 23, 0, out volObj);
             if (hr != 0 || volObj is not IAudioEndpointVolume endpoint) return (0.5f, false, name);
 
             endpoint.GetMasterVolumeLevelScalar(out float level);
@@ -135,18 +138,27 @@ public sealed class CoreAudioService
             CrystalLogger.Debug("Audio", $"GetMasterVolumeState failed: {ex.Message}");
             return (0.5f, false, "Audio Error");
         }
+        finally
+        {
+            SafeRelease(volObj);
+            SafeRelease(device);
+            SafeRelease(enumerator);
+        }
     }
 
     public bool SetMasterVolumeScalar(float scalar)
     {
         scalar = Math.Clamp(scalar, 0f, 1f);
+        IMMDeviceEnumerator? enumerator = null;
+        IMMDevice? device = null;
+        object? volObj = null;
         try
         {
-            var enumerator = CreateEnumerator();
+            enumerator = CreateEnumerator();
             if (enumerator is null) return false;
-            if (enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia, out var device) != 0 || device is null) return false;
+            if (enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia, out device) != 0 || device is null) return false;
             var guid = IID_IAudioEndpointVolume;
-            if (device.Activate(ref guid, 23, 0, out object volObj) != 0 || volObj is not IAudioEndpointVolume endpoint) return false;
+            if (device.Activate(ref guid, 23, 0, out volObj) != 0 || volObj is not IAudioEndpointVolume endpoint) return false;
 
             Guid ctx = Guid.Empty;
             int hr = endpoint.SetMasterVolumeLevelScalar(scalar, ref ctx);
@@ -158,6 +170,12 @@ public sealed class CoreAudioService
             CrystalLogger.Warn("Audio", $"SetMasterVolumeScalar failed: {ex.Message}");
             return false;
         }
+        finally
+        {
+            SafeRelease(volObj);
+            SafeRelease(device);
+            SafeRelease(enumerator);
+        }
     }
 
     public bool ToggleMute()
@@ -168,13 +186,16 @@ public sealed class CoreAudioService
 
     public bool SetMute(bool muted)
     {
+        IMMDeviceEnumerator? enumerator = null;
+        IMMDevice? device = null;
+        object? volObj = null;
         try
         {
-            var enumerator = CreateEnumerator();
+            enumerator = CreateEnumerator();
             if (enumerator is null) return false;
-            if (enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia, out var device) != 0 || device is null) return false;
+            if (enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia, out device) != 0 || device is null) return false;
             var guid = IID_IAudioEndpointVolume;
-            if (device.Activate(ref guid, 23, 0, out object volObj) != 0 || volObj is not IAudioEndpointVolume endpoint) return false;
+            if (device.Activate(ref guid, 23, 0, out volObj) != 0 || volObj is not IAudioEndpointVolume endpoint) return false;
 
             Guid ctx = Guid.Empty;
             return endpoint.SetMute(muted, ref ctx) == 0;
@@ -184,31 +205,48 @@ public sealed class CoreAudioService
             CrystalLogger.Warn("Audio", $"SetMute failed: {ex.Message}");
             return false;
         }
+        finally
+        {
+            SafeRelease(volObj);
+            SafeRelease(device);
+            SafeRelease(enumerator);
+        }
     }
 
     public IReadOnlyList<AudioDeviceInfo> GetOutputDevices()
     {
         var list = new List<AudioDeviceInfo>();
+        IMMDeviceEnumerator? enumerator = null;
+        IMMDevice? defDev = null;
+        IMMDeviceCollection? collection = null;
         try
         {
-            var enumerator = CreateEnumerator();
+            enumerator = CreateEnumerator();
             if (enumerator is null) return list;
 
             string defaultId = "";
-            if (enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia, out var defDev) == 0 && defDev != null)
+            if (enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia, out defDev) == 0 && defDev != null)
                 defDev.GetId(out defaultId);
 
-            if (enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, out var collection) != 0 || collection is null)
+            if (enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, out collection) != 0 || collection is null)
                 return list;
 
             collection.GetCount(out uint count);
             for (uint i = 0; i < count; i++)
             {
-                if (collection.Item(i, out var dev) == 0 && dev != null)
+                IMMDevice? dev = null;
+                try
                 {
-                    dev.GetId(out string id);
-                    string name = GetDeviceName(dev);
-                    list.Add(new AudioDeviceInfo(id, name, string.Equals(id, defaultId, StringComparison.OrdinalIgnoreCase), true));
+                    if (collection.Item(i, out dev) == 0 && dev != null)
+                    {
+                        dev.GetId(out string id);
+                        string name = GetDeviceName(dev);
+                        list.Add(new AudioDeviceInfo(id, name, string.Equals(id, defaultId, StringComparison.OrdinalIgnoreCase), true));
+                    }
+                }
+                finally
+                {
+                    SafeRelease(dev);
                 }
             }
         }
@@ -216,16 +254,23 @@ public sealed class CoreAudioService
         {
             CrystalLogger.Warn("Audio", $"GetOutputDevices failed: {ex.Message}");
         }
+        finally
+        {
+            SafeRelease(collection);
+            SafeRelease(defDev);
+            SafeRelease(enumerator);
+        }
         return list;
     }
 
     public bool SetDefaultOutputDevice(string deviceId)
     {
+        object? obj = null;
         try
         {
             var type = Type.GetTypeFromCLSID(CLSID_PolicyConfigClient);
             if (type is null) return false;
-            var obj = Activator.CreateInstance(type);
+            obj = Activator.CreateInstance(type);
             if (obj is IPolicyConfig policy)
             {
                 policy.SetDefaultEndpoint(deviceId, 0); // Console
@@ -239,6 +284,10 @@ public sealed class CoreAudioService
         {
             CrystalLogger.Warn("Audio", $"SetDefaultOutputDevice failed: {ex.Message}");
         }
+        finally
+        {
+            SafeRelease(obj);
+        }
         return false;
     }
 
@@ -248,11 +297,20 @@ public sealed class CoreAudioService
         return type is null ? null : Activator.CreateInstance(type) as IMMDeviceEnumerator;
     }
 
+    private static void SafeRelease(object? comObj)
+    {
+        if (comObj != null && Marshal.IsComObject(comObj))
+        {
+            try { Marshal.ReleaseComObject(comObj); } catch { }
+        }
+    }
+
     private static string GetDeviceName(IMMDevice device)
     {
+        IPropertyStore? store = null;
         try
         {
-            if (device.OpenPropertyStore(STGM_READ, out var store) == 0 && store != null)
+            if (device.OpenPropertyStore(STGM_READ, out store) == 0 && store != null)
             {
                 var key = PKEY_Device_FriendlyName;
                 if (store.GetValue(ref key, out var pv) == 0)
@@ -270,6 +328,10 @@ public sealed class CoreAudioService
             }
         }
         catch { }
+        finally
+        {
+            SafeRelease(store);
+        }
         return "Audio Output";
     }
 }

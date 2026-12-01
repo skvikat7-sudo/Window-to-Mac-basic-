@@ -23,6 +23,7 @@ public sealed class LauncherWindow : GlassWindowBase
     private const int GridMaxItems = 12;
 
     protected override PanelMotionPreset MotionPreset => PanelMotionPreset.MacLaunchpad;
+    protected override bool ReleaseSurfaceWhenHidden => true;
 
     public event Action<AppEntry>? LaunchAppRequested;
     public event Action<nint>? RestoreWindowRequested;

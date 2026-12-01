@@ -32,6 +32,7 @@ public sealed class ClipboardHistoryWindow : GlassWindowBase
     private string _hoverZone = "";
 
     protected override PanelMotionPreset MotionPreset => PanelMotionPreset.MacLaunchpad;
+    protected override bool ReleaseSurfaceWhenHidden => true;
 
     public ClipboardHistoryWindow(
         GpuDeviceContext gpu,

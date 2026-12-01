@@ -9,6 +9,52 @@ namespace ProjectCrystal.Native.System;
 
 public sealed class NetworkRadioService
 {
+    private readonly SemaphoreSlim _radioGate = new(1, 1);
+    private DateTime _lastRadioQueryUtc = DateTime.MinValue;
+    private bool _cachedHasWifi;
+    private bool _cachedWifiEnabled;
+    private BluetoothStatusInfo _cachedBluetooth = new(false, false, "Unavailable", 0);
+
+    private async Task EnsureRadioCacheAsync()
+    {
+        if ((DateTime.UtcNow - _lastRadioQueryUtc).TotalSeconds < 10.0)
+            return;
+
+        await _radioGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if ((DateTime.UtcNow - _lastRadioQueryUtc).TotalSeconds < 10.0)
+                return;
+
+            var radios = await Radio.GetRadiosAsync();
+            var wifiRadio = radios.FirstOrDefault(r => r.Kind == RadioKind.WiFi);
+            _cachedHasWifi = wifiRadio != null;
+            _cachedWifiEnabled = wifiRadio != null && wifiRadio.State == RadioState.On;
+
+            var bt = radios.FirstOrDefault(r => r.Kind == RadioKind.Bluetooth);
+            _cachedBluetooth = bt is null
+                ? new BluetoothStatusInfo(false, false, "No Bluetooth Hardware", 0)
+                : new BluetoothStatusInfo(true, bt.State == RadioState.On, bt.Name, 0);
+
+            _lastRadioQueryUtc = DateTime.UtcNow;
+        }
+        catch (Exception ex)
+        {
+            CrystalLogger.Debug("Radio", $"Radio query failed: {ex.Message}");
+        }
+        finally
+        {
+            _radioGate.Release();
+        }
+    }
+
+    public async Task<(NetworkStatusInfo Network, BluetoothStatusInfo Bluetooth)> GetCombinedStatusAsync()
+    {
+        var net = await GetNetworkStatusAsync().ConfigureAwait(false);
+        var bt = await GetBluetoothStatusAsync().ConfigureAwait(false);
+        return (net, bt);
+    }
+
     public async Task<NetworkStatusInfo> GetNetworkStatusAsync()
     {
         bool isConnected = false;
@@ -68,17 +114,12 @@ public sealed class NetworkRadioService
             }
             catch { }
 
-            try
+            await EnsureRadioCacheAsync().ConfigureAwait(false);
+            if (_cachedHasWifi)
             {
-                var radios = await Radio.GetRadiosAsync();
-                var wifiRadio = radios.FirstOrDefault(r => r.Kind == RadioKind.WiFi);
-                if (wifiRadio != null)
-                {
-                    hasWifi = true;
-                    isWifiEnabled = wifiRadio.State == RadioState.On;
-                }
+                hasWifi = true;
+                isWifiEnabled = _cachedWifiEnabled;
             }
-            catch { }
         }
         catch (Exception ex)
         {
@@ -98,6 +139,7 @@ public sealed class NetworkRadioService
             var wifi = radios.FirstOrDefault(r => r.Kind == RadioKind.WiFi);
             if (wifi is null) return false;
             var result = await wifi.SetStateAsync(enable ? RadioState.On : RadioState.Off);
+            _lastRadioQueryUtc = DateTime.MinValue;
             return result == RadioAccessStatus.Allowed;
         }
         catch (Exception ex)
@@ -109,20 +151,8 @@ public sealed class NetworkRadioService
 
     public async Task<BluetoothStatusInfo> GetBluetoothStatusAsync()
     {
-        try
-        {
-            var radios = await Radio.GetRadiosAsync();
-            var bt = radios.FirstOrDefault(r => r.Kind == RadioKind.Bluetooth);
-            if (bt is null)
-                return new BluetoothStatusInfo(false, false, "No Bluetooth Hardware", 0);
-
-            return new BluetoothStatusInfo(true, bt.State == RadioState.On, bt.Name, 0);
-        }
-        catch (Exception ex)
-        {
-            CrystalLogger.Debug("Bluetooth", $"Query failed: {ex.Message}");
-            return new BluetoothStatusInfo(false, false, "Unavailable", 0);
-        }
+        await EnsureRadioCacheAsync().ConfigureAwait(false);
+        return _cachedBluetooth;
     }
 
     public async Task<bool> SetBluetoothEnabledAsync(bool enable)
@@ -135,6 +165,7 @@ public sealed class NetworkRadioService
             var bt = radios.FirstOrDefault(r => r.Kind == RadioKind.Bluetooth);
             if (bt is null) return false;
             var res = await bt.SetStateAsync(enable ? RadioState.On : RadioState.Off);
+            _lastRadioQueryUtc = DateTime.MinValue;
             return res == RadioAccessStatus.Allowed;
         }
         catch (Exception ex)

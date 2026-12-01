@@ -32,12 +32,14 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
     private readonly Action _onOpenExpose;
     private readonly Action<Action<ColorSample>>? _onPickScreenColor;
     private readonly Action<string>? _onWallpaperChanged;
+    private readonly Func<string>? _onRunAutoTune;
 
     private string _activeTab = "Glass Lab";
     private SpringFloat _activeTabY = new(82f);
     private readonly Dictionary<string, SpringFloat> _toggleSprings = new(StringComparer.OrdinalIgnoreCase);
 
     protected override PanelMotionPreset MotionPreset => PanelMotionPreset.MacWindowPop;
+    protected override bool ReleaseSurfaceWhenHidden => true;
 
     private static readonly string[] Tabs =
     {
@@ -72,7 +74,8 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
         Action onOpenLauncher,
         Action onOpenExpose,
         Action<Action<ColorSample>>? onPickScreenColor = null,
-        Action<string>? onWallpaperChanged = null)
+        Action<string>? onWallpaperChanged = null,
+        Func<string>? onRunAutoTune = null)
         : base(gpu, configMgr, backdrop, noActivate: false, topMost: true, useShellOwner: false)
     {
         _hardware = hardware;
@@ -88,6 +91,7 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
         _onOpenExpose = onOpenExpose;
         _onPickScreenColor = onPickScreenColor;
         _onWallpaperChanged = onWallpaperChanged;
+        _onRunAutoTune = onRunAutoTune;
 
         SetBounds(160, 70, 1052, 708);
         KeyPreview = true;
@@ -849,14 +853,20 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
         float y = 68f;
         y = AddSegmentedRow(d2d, pal, "Quality Profile", cx, y, cw, new[] { "Auto", "Ultra", "Balanced", "Eco" }, Config.Performance.Quality.ToString(), val =>
         {
+            var q = Enum.Parse<QualityPreset>(val);
+            if (q == QualityPreset.Auto && _onRunAutoTune != null)
+            {
+                _statusToast = _onRunAutoTune();
+                return;
+            }
             ConfigMgr.Update(c =>
             {
-                var q = Enum.Parse<QualityPreset>(val);
                 c.Performance.Quality = q;
-                if (q == QualityPreset.Eco) { c.Performance.TargetFps = 30; c.Performance.CaptureRateFps = 30; }
-                else if (q == QualityPreset.Balanced) { c.Performance.TargetFps = 60; c.Performance.CaptureRateFps = 45; }
-                else { c.Performance.TargetFps = 60; c.Performance.CaptureRateFps = 60; }
+                if (q == QualityPreset.Eco) { c.Performance.TargetFps = 30; c.Performance.CaptureRateFps = 20; }
+                else if (q == QualityPreset.Balanced) { c.Performance.TargetFps = 60; c.Performance.CaptureRateFps = 30; }
+                else { c.Performance.TargetFps = _hardware.RefreshRateHz >= 90 ? 90 : 60; c.Performance.CaptureRateFps = 60; }
             }, true);
+            _statusToast = $"Quality profile set to {q}.";
         });
         y = AddToggleRow(d2d, pal, "pfIdle", "Zero-Overhead Idle Rendering Pause", cx, y, cw, Config.Performance.PauseWhenIdle, v => ConfigMgr.Update(c => c.Performance.PauseWhenIdle = v));
 
@@ -872,12 +882,45 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
         AddSliderRow(d2d, pal, "pfPoll", "Metrics Poll Interval", sx, sy, sw, 500f, 5000f, () => Config.Performance.MetricsPollIntervalMs, v => ConfigMgr.Update(c => c.Performance.MetricsPollIntervalMs = (int)v), $"{Config.Performance.MetricsPollIntervalMs} ms", 42f);
         y += 128f;
 
-        y = AddInfoBox(d2d, pal, cx, y, cw, "Detected Hardware Profile",
-            $"CPU: {_hardware.CpuName} ({_hardware.LogicalProcessors} threads)\nGPU: {_hardware.GpuName}  |  RAM: {_hardware.TotalRamGb:0.0} GB  |  Recommended: {_hardware.RecommendedQuality}");
+        // Mini Hardware Benchmark & Auto-Tuner Strip
+        CrystalUIHelpers.DrawHairlineCard(d2d, cx, y, cw, 50f, 12f, pal);
+        string tuneSummary = string.IsNullOrWhiteSpace(Config.Performance.LastAutoTuneSummary)
+            ? "Run GPU & thermal calibration to tailor settings for this PC."
+            : Config.Performance.LastAutoTuneSummary;
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "PC Benchmark & Auto-Tune Agent", cx + 14f, y + 7f, cw - 220f, 17f, 11.5f, pal.Accent, FontWeight.Bold);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, tuneSummary, cx + 14f, y + 25f, cw - 220f, 18f, 10.5f, pal.SecondaryText, FontWeight.Regular);
+
+        var tuneBtn = new RectangleF(cx + cw - 196f, y + 9f, 182f, 32f);
+        CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, tuneBtn.X, tuneBtn.Y, tuneBtn.Width, tuneBtn.Height, 9f,
+            pal.Accent, new Color4(pal.Accent.R * 0.72f, pal.Accent.G * 0.72f, pal.Accent.B * 0.90f, 0.95f));
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Re-Run GPU Calibration", tuneBtn.X, tuneBtn.Y, tuneBtn.Width, tuneBtn.Height, 10.8f, new Color4(1f, 1f, 1f, 1f), FontWeight.Bold, TextAlignment.Center);
+        _controls.Add(("runAutoTune", tuneBtn, _ =>
+        {
+            if (_onRunAutoTune != null)
+                _statusToast = _onRunAutoTune();
+            MarkDirty();
+        }));
+        y += 58f;
+
+        var reqs = HardwareInspector.EvaluateRequirements(_hardware, Gpu.DedicatedVideoMemoryMb, Gpu.IsSoftwareAdapter);
+        string readinessText = reqs.MeetsRecommendedRequirements
+            ? "Meets Recommended (Smooth Ultra / Balanced)"
+            : reqs.MeetsMinimumRequirements
+                ? "Meets Minimum (Smooth Balanced / Eco)"
+                : "Below Minimum (Safe Eco Fallback)";
+        string powerNote = reqs.IsHighPerformancePowerPlan
+            ? $"{reqs.PowerPlanName} (High idle heat - switch Windows to Balanced)"
+            : reqs.PowerPlanName;
+
+        y = AddInfoBox(d2d, pal, cx, y, cw, "Detected PC Profile & Requirements Check",
+            $"CPU: {_hardware.CpuName} ({_hardware.LogicalProcessors} threads)  |  GPU: {_hardware.GpuName}\n" +
+            $"RAM: {_hardware.TotalRamGb:0.0} GB  |  Power Plan: {powerNote}\n" +
+            $"Readiness: {readinessText}  |  Recommended Tier: {reqs.Tier}\n" +
+            $"Minimum Req: {HardwareInspector.MinimumRequirementsText}");
 
         var mons = _displaySvc.GetMonitors();
         string monText = string.Join("\n", mons.Select(m => $"Display {m.Index + 1} ({m.DeviceName}): {m.Width}x{m.Height} @ {m.Dpi} DPI {(m.IsPrimary ? "[Primary]" : "")}"));
-        AddInfoBox(d2d, pal, cx, y + 10f, cw, "Connected Displays", monText);
+        AddInfoBox(d2d, pal, cx, y + 8f, cw, "Connected Displays", monText);
     }
 
     private void DrawShellTab(ID2D1DeviceContext d2d, UiPalette pal, float cx, float cw)

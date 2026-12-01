@@ -30,6 +30,7 @@ public sealed class ShutdownVibeWindow : GlassWindowBase
     private bool _actionFired;
 
     protected override PanelMotionPreset MotionPreset => PanelMotionPreset.MacPopover;
+    protected override bool ReleaseSurfaceWhenHidden => true;
 
     public ShutdownVibeWindow(
         GpuDeviceContext gpu,

@@ -25,6 +25,7 @@ public sealed class ExposeOverlayWindow : GlassWindowBase
     private int _hoverIdx = -1;
 
     protected override PanelMotionPreset MotionPreset => PanelMotionPreset.MacMissionControl;
+    protected override bool ReleaseSurfaceWhenHidden => true;
 
     public event Action<nint>? CloseWindowRequested;
     public event Action<nint>? RestoreWindowRequested;

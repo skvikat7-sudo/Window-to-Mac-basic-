@@ -10,10 +10,44 @@ Project Crystal transforms the Windows desktop into a cohesive, fluid workspace 
 ### Option A — One-Click Setup (Recommended)
 1. Click **Code → Download ZIP** (or clone this repository) and extract it.
 2. Double-click **`Install-ProjectCrystal.bat`** (or run **`dist\ProjectCrystalSetup.exe`** directly).
-   - `Install-ProjectCrystal.bat` automatically checks for the **.NET 8 Desktop Runtime (x64)** (installing it via `winget` if needed) and launches the installer.
-3. Follow the setup prompt to install and launch Project Crystal.
+   - `Install-ProjectCrystal.bat` automatically checks for the **.NET 8 Desktop Runtime (x64)** (installing it via `winget` if needed) and launches Setup.
+3. Setup shows a **Live PC Readiness Check** against the minimum requirements below, installs Project Crystal user-scoped (~28 MB, no admin needed), and runs the built-in **Hardware & GPU Auto-Tuner** (`--auto-tune`) so animations and thermals fit your PC from the very first launch.
 
-> **Requirements:** Windows 10/11 (x64), DirectX 11 capable GPU, and [.NET 8.0 Desktop Runtime (x64)](https://dotnet.microsoft.com/en-us/download/dotnet/8.0).
+### Option B — Clone, Benchmark & Auto-Tune From Source
+If you downloaded/cloned the source repository and want tests + per-PC calibration run automatically:
+```powershell
+.\scripts\Configure-ForThisPC.ps1
+```
+*(Optional: pass `-SwitchBalancedPowerPlan` on laptops currently using Windows `High performance` power mode to cut idle heat significantly while keeping 60 FPS glass animations.)*
+
+---
+
+## System Requirements (Minimum vs. Recommended)
+
+| Component | Minimum (Smooth Eco / Balanced) | Recommended (Smooth Balanced / Ultra) |
+|-----------|---------------------------------|---------------------------------------|
+| **Operating System** | Windows 10 2004 (Build 19041) or Windows 11 **(64-bit)** | Windows 11 22H2+ **(64-bit)** |
+| **Processor (CPU)** | 4+ logical threads (2+ threads Eco fallback) | 8+ logical threads (modern dual/quad+ core mobile/desktop CPU) |
+| **Memory (RAM)** | **8 GB system RAM** (6 GB Eco fallback) | **16 GB+ system RAM** (Unified or Discrete) |
+| **Graphics (GPU)** | Direct3D 11 Hardware GPU (Intel UHD / Iris Xe, AMD Radeon, NVIDIA) — *no WARP/Microsoft Basic Render Driver* | Direct3D 11 Hardware GPU with **2 GB+ VRAM / Shared Graphics** |
+| **Display** | 1280×720+ @ 60 Hz | 1920×1080+ @ 60–120 Hz |
+| **.NET Runtime** | [.NET 8.0 Desktop Runtime (x64)](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) *(auto-installed by `Install-ProjectCrystal.bat`)* | .NET 8.0 Desktop Runtime (x64) |
+| **Power / Thermals** | Windows **Balanced** Power Plan recommended on laptops | Windows **Balanced** Power Plan (avoids idle CPU boost heat) |
+
+> **Why Unified-Memory (UMA) Laptops Run Cool Here:** Project Crystal uses idle-paused `Windows.Graphics.Capture` (`WGC`), lazy on-demand `IDXGISwapChain1` creation & disposal on hidden overlays, `IDXGIDevice3.Trim()`, cached `ID2D1Bitmap` / brush / stroke tables, early-out AABB culled HLSL optical refraction shaders, and adaptive timer pacing (`8 ms` active → `32–48 ms` settled → `120 ms` standby).
+
+---
+
+## Automatic Hardware Calibration Agent (`--auto-tune`)
+Every time a new user installs Project Crystal, runs `.\scripts\Configure-ForThisPC.ps1`, launches for the first time, or clicks **Glass Lab → Performance → Re-Run GPU Calibration**, the built-in **Mini Calibration Agent (`HardwareAutoTuner`)**:
+1. Inspects CPU thread count, physical RAM, Direct3D 11 GPU hardware vs. WARP fallback, active display refresh rate, and active Windows Power Plan.
+2. Executes an offscreen **720×96 Liquid Glass HLSL + Direct2D 1.1 benchmark** against the user's actual GPU (`p50` and `p95` ms).
+3. Automatically calibrates `Quality` (`Eco` / `Balanced` / `Ultra`), UI FPS (`30` / `60` / `90`), WGC capture cadence (`20` / `30` / `60` FPS), optical blur/dispersion intensity, Wallpaper Composited fallback (if a software adapter is detected), and low-RAM widget trimming — writing both `%LOCALAPPDATA%\ProjectCrystal\config.json` and a human-readable `%LOCALAPPDATA%\ProjectCrystal\autotune_report.txt`.
+
+You can also run it anytime manually:
+```powershell
+"$env:LOCALAPPDATA\Programs\ProjectCrystal\ProjectCrystal.exe" --auto-tune
+```
 
 ---
 
@@ -65,7 +99,10 @@ Requires **.NET 8.0 SDK** on Windows x64:
 git clone https://github.com/skvikat7-sudo/Window-to-Mac-basic-.git
 cd Window-to-Mac-basic-
 
-# Run automated tests
+# Recommended: check this PC, run tests, and auto-tune config for your GPU/CPU/RAM
+.\scripts\Configure-ForThisPC.ps1
+
+# Or run tests manually
 dotnet test src\ProjectCrystal.Tests\ProjectCrystal.Tests.csproj --configuration Release
 
 # Build standalone installer (dist\ProjectCrystalSetup.exe)

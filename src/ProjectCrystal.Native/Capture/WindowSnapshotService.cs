@@ -18,7 +18,7 @@ public sealed record WindowSnapshot(
 
 public static class WindowSnapshotService
 {
-    private const int MaxCachedSnapshots = 6;
+    private const int MaxCachedSnapshots = 3;
     private static readonly ConcurrentDictionary<nint, WindowSnapshot> _cache = new();
 
     public static WindowSnapshot? GetCached(nint hwnd, TimeSpan maxAge)
@@ -39,7 +39,7 @@ public static class WindowSnapshotService
 
     private static void ScheduleDelayedDispose(ID3D11Texture2D tex)
     {
-        _ = Task.Delay(2500).ContinueWith(_ =>
+        _ = Task.Delay(600).ContinueWith(_ =>
         {
             try { tex.Dispose(); } catch { }
         });

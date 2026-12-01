@@ -16,6 +16,9 @@ public sealed class ShellIntegrationService
     private readonly RecoveryGuard _recoveryGuard;
     private nint _registeredAppBarHwnd;
     private int _workAreaFixCount;
+    private bool _loggedTaskbarRehideOnce;
+    [ThreadStatic]
+    private static StringBuilder? t_trayClassSb;
 
     public bool IsOriginalTaskbarPeeked { get; private set; }
 
@@ -195,9 +198,10 @@ public sealed class ShellIntegrationService
 
         Win32Interop.EnumWindows((hwnd, _) =>
         {
-            var sb = new StringBuilder(64);
+            var sb = t_trayClassSb ??= new StringBuilder(64);
+            sb.Clear();
             Win32Interop.GetClassName(hwnd, sb, sb.Capacity);
-            if (sb.ToString() == "Shell_SecondaryTrayWnd")
+            if (sb.Length == "Shell_SecondaryTrayWnd".Length && sb.ToString() == "Shell_SecondaryTrayWnd")
                 Win32Interop.ShowWindow(hwnd, cmd);
             return true;
         }, 0);
@@ -214,11 +218,18 @@ public sealed class ShellIntegrationService
         nint primary = Win32Interop.FindWindow("Shell_TrayWnd", null);
         if (primary != 0 && Win32Interop.IsWindowVisible(primary))
         {
-            // Taskbar snuck back in (e.g. Explorer restart). Re-hide and reset work-area fix counter
-            // so we re-verify the work area on the next few polls.
+            // Taskbar snuck back in (e.g. Explorer restart or window transition). Re-hide cleanly.
             SetAllTaskbarWindowsVisible(false);
             _workAreaFixCount = 0;
-            CrystalLogger.Info("Shell", "Taskbar reappeared; re-hiding and resetting work-area fix pass.");
+            if (!_loggedTaskbarRehideOnce)
+            {
+                _loggedTaskbarRehideOnce = true;
+                CrystalLogger.Info("Shell", "Taskbar reappeared; re-hiding and resetting work-area fix pass.");
+            }
+            else
+            {
+                CrystalLogger.Debug("Shell", "Taskbar reappeared; re-hidden.");
+            }
         }
 
         // Allow up to 5 work-area correction passes each time the counter resets.

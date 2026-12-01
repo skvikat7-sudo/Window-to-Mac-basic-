@@ -19,16 +19,18 @@ public sealed class IconTextureRegistry : IDisposable
         _appsService = appsService;
     }
 
+    private const int IconExtractSize = 64;
+
     public void PreloadIcon(string key, Action? onLoaded = null)
     {
-        if (string.IsNullOrWhiteSpace(key) || _rawCache.ContainsKey(key)) return;
+        if (string.IsNullOrWhiteSpace(key) || _d2dCache.ContainsKey(key) || _rawCache.ContainsKey(key)) return;
         if (!_inflight.TryAdd(key, 1)) return;
         _ = Task.Run(() =>
         {
             try
             {
-                if (!_rawCache.ContainsKey(key))
-                    _rawCache[key] = _appsService.GetOrExtractIcon(key, 96);
+                if (!_d2dCache.ContainsKey(key) && !_rawCache.ContainsKey(key))
+                    _rawCache[key] = _appsService.GetOrExtractIcon(key, IconExtractSize, cacheResult: false);
                 onLoaded?.Invoke();
             }
             finally
@@ -38,16 +40,19 @@ public sealed class IconTextureRegistry : IDisposable
         });
     }
 
-    public void WarmIcons(IEnumerable<string> keys, int maxCount = 36)
+    public void WarmIcons(IEnumerable<string> keys, int maxCount = 16)
     {
-        var batch = keys.Where(k => !string.IsNullOrWhiteSpace(k) && !_rawCache.ContainsKey(k)).Distinct(StringComparer.OrdinalIgnoreCase).Take(maxCount).ToArray();
+        var batch = keys.Where(k => !string.IsNullOrWhiteSpace(k) && !_d2dCache.ContainsKey(k) && !_rawCache.ContainsKey(k))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(maxCount)
+            .ToArray();
         if (batch.Length == 0) return;
         _ = Task.Run(() =>
         {
             foreach (string key in batch)
             {
-                if (!_rawCache.ContainsKey(key))
-                    _rawCache[key] = _appsService.GetOrExtractIcon(key, 96);
+                if (!_d2dCache.ContainsKey(key) && !_rawCache.ContainsKey(key))
+                    _rawCache[key] = _appsService.GetOrExtractIcon(key, IconExtractSize, cacheResult: false);
             }
         });
     }
@@ -69,6 +74,8 @@ public sealed class IconTextureRegistry : IDisposable
             var bmpReady = CrystalUIHelpers.CreateBitmapFromBgra(d2d, cachedRaw.Width, cachedRaw.Height, cachedRaw.BgraPixels);
             var wrappedReady = bmpReady != null ? new CachedAppIcon(bmpReady, cachedRaw.HasOpaqueCorners) : null;
             _d2dCache[lookup] = wrappedReady;
+            if (wrappedReady != null)
+                _rawCache.TryRemove(key, out _);
             return wrappedReady;
         }
 
@@ -83,7 +90,7 @@ public sealed class IconTextureRegistry : IDisposable
                     {
                         if (!_rawCache.TryGetValue(key, out raw))
                         {
-                            raw = _appsService.GetOrExtractIcon(key, 96);
+                            raw = _appsService.GetOrExtractIcon(key, IconExtractSize, cacheResult: false);
                             _rawCache[key] = raw;
                         }
                     }
@@ -91,10 +98,10 @@ public sealed class IconTextureRegistry : IDisposable
                     {
                         string? resolved = _appsService.FindAppTargetByNameOrTitle(appName);
                         if (!string.IsNullOrEmpty(resolved))
-                            raw = _appsService.GetOrExtractIcon(resolved, 96);
+                            raw = _appsService.GetOrExtractIcon(resolved, IconExtractSize, cacheResult: false);
                     }
                     if (raw == null && fallbackHwnd != 0)
-                        raw = _appsService.GetOrExtractWindowIcon(fallbackHwnd, 96);
+                        raw = _appsService.GetOrExtractWindowIcon(fallbackHwnd, IconExtractSize, cacheResult: false);
 
                     if (!string.IsNullOrWhiteSpace(key) && !isGenericFrameHost)
                         _rawCache[key] = raw;
@@ -124,8 +131,7 @@ public sealed class IconTextureRegistry : IDisposable
         {
             if (!_rawCache.TryGetValue(key, out raw))
             {
-                raw = _appsService.GetOrExtractIcon(key, 96);
-                _rawCache[key] = raw;
+                raw = _appsService.GetOrExtractIcon(key, IconExtractSize, cacheResult: false);
             }
         }
 
@@ -134,13 +140,13 @@ public sealed class IconTextureRegistry : IDisposable
             string? resolved = _appsService.FindAppTargetByNameOrTitle(appName);
             if (!string.IsNullOrEmpty(resolved))
             {
-                raw = _appsService.GetOrExtractIcon(resolved, 96);
+                raw = _appsService.GetOrExtractIcon(resolved, IconExtractSize, cacheResult: false);
             }
         }
 
         if (raw == null && fallbackHwnd != 0)
         {
-            raw = _appsService.GetOrExtractWindowIcon(fallbackHwnd, 96);
+            raw = _appsService.GetOrExtractWindowIcon(fallbackHwnd, IconExtractSize, cacheResult: false);
         }
 
         if (raw == null)
@@ -152,6 +158,8 @@ public sealed class IconTextureRegistry : IDisposable
         var bmp = CrystalUIHelpers.CreateBitmapFromBgra(d2d, raw.Width, raw.Height, raw.BgraPixels);
         var wrapped = bmp != null ? new CachedAppIcon(bmp, raw.HasOpaqueCorners) : null;
         _d2dCache[lookup] = wrapped;
+        if (wrapped != null && !string.IsNullOrWhiteSpace(key))
+            _rawCache.TryRemove(key, out _);
         return wrapped;
     }
 
@@ -160,5 +168,6 @@ public sealed class IconTextureRegistry : IDisposable
         foreach (var kv in _d2dCache)
             kv.Value?.Bitmap.Dispose();
         _d2dCache.Clear();
+        _rawCache.Clear();
     }
 }

@@ -31,6 +31,7 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
     private readonly ID3D11DeviceContext _context;
     private readonly nint _hMonitor;
     private readonly object _deviceLock;
+    private readonly object _sessionLock = new();
     private ID3D11Texture2D? _sharedTex;
     private ID3D11ShaderResourceView? _sharedSrv;
     private ID3D11Texture2D? _probeStagingTex;
@@ -50,6 +51,8 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
     private Windows.Graphics.SizeInt32 _itemSize;
     private volatile bool _pausedForHeavyTransition;
     private volatile bool _missedFrameWhilePaused;
+    private volatile bool _idleCapturePaused;
+    private volatile bool _missedFrameWhileIdle;
     private int _minIntervalMs = 16;
 
     public object SyncRoot { get; } = new();
@@ -72,6 +75,7 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
         }
     }
     public bool HasFreshPostPauseFrame => _hasValidNonBlackFrame && _lastAcceptedFrameUtc > _resumedFromPauseUtc;
+    public bool IsIdleCapturePaused => _idleCapturePaused;
     public bool IsLiveCaptureActive { get; private set; }
     public bool HasValidCaptureFrame => _hasValidNonBlackFrame;
     public long FrameSequence => Interlocked.Read(ref _frameSequence);
@@ -139,25 +143,29 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
             _width = _itemSize.Width;
             _height = _itemSize.Height;
 
-            _framePool = Direct3D11CaptureFramePool.CreateFreeThreaded(
-                _winrtDevice,
-                DirectXPixelFormat.B8G8R8A8UIntNormalized,
-                2,
-                _itemSize);
-            _framePool.FrameArrived += OnFrameArrived;
-
-            _session = _framePool.CreateCaptureSession(item);
-            _session.IsCursorCaptureEnabled = false;
-            try
+            lock (_sessionLock)
             {
-                _session.IsBorderRequired = false;
-            }
-            catch (Exception ex)
-            {
-                CrystalLogger.Warn("Capture", $"Could not disable WGC capture border: {ex.Message}");
-            }
+                _framePool = Direct3D11CaptureFramePool.CreateFreeThreaded(
+                    _winrtDevice,
+                    DirectXPixelFormat.B8G8R8A8UIntNormalized,
+                    2,
+                    _itemSize);
+                if (!_idleCapturePaused)
+                    _framePool.FrameArrived += OnFrameArrived;
 
-            _session.StartCapture();
+                _session = _framePool.CreateCaptureSession(item);
+                _session.IsCursorCaptureEnabled = false;
+                try
+                {
+                    _session.IsBorderRequired = false;
+                }
+                catch (Exception ex)
+                {
+                    CrystalLogger.Warn("Capture", $"Could not disable WGC capture border: {ex.Message}");
+                }
+
+                _session.StartCapture();
+            }
             IsLiveCaptureActive = true;
             BackendStatusText = $"Windows.Graphics.Capture Active ({_width}x{_height}, Borderless)";
             CrystalLogger.Info("Capture", BackendStatusText);
@@ -172,43 +180,86 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
         }
     }
 
+    public void SetIdleCapturePaused(bool paused)
+    {
+        if (_disposed || _idleCapturePaused == paused) return;
+
+        Direct3D11CaptureFrame? drained = null;
+        lock (_sessionLock)
+        {
+            if (_idleCapturePaused == paused) return;
+            _idleCapturePaused = paused;
+            if (_framePool == null) return;
+
+            if (paused)
+            {
+                _framePool.FrameArrived -= OnFrameArrived;
+            }
+            else
+            {
+                _framePool.FrameArrived -= OnFrameArrived;
+                _framePool.FrameArrived += OnFrameArrived;
+                drained = DrainLatestFrame(_framePool);
+                if (drained == null)
+                    _missedFrameWhileIdle = true;
+            }
+        }
+
+        if (drained != null)
+        {
+            Task.Run(() =>
+            {
+                using (drained)
+                    ProcessFrame(drained);
+            });
+        }
+        else if (!paused && _missedFrameWhileIdle)
+        {
+            _missedFrameWhileIdle = false;
+            RequestRefreshIfStale(0);
+        }
+    }
+
     public void RequestRefreshIfStale(int maxAgeMs = 120)
     {
-        if (_disposed || !IsLiveCaptureActive || _framePool == null || _winrtDevice == null || _itemSize.Width <= 0)
-            return;
-
-        if (maxAgeMs > 0 && (DateTime.UtcNow - _lastFrameCopiedUtc).TotalMilliseconds < maxAgeMs)
-            return;
-
-        try
+        lock (_sessionLock)
         {
-            _framePool.Recreate(_winrtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, _itemSize);
-        }
-        catch (Exception ex)
-        {
-            CrystalLogger.Debug("Capture", $"FramePool recreate skipped: {ex.Message}");
+            if (_disposed || !IsLiveCaptureActive || _framePool == null || _winrtDevice == null || _itemSize.Width <= 0)
+                return;
+
+            if (maxAgeMs > 0 && (DateTime.UtcNow - _lastFrameCopiedUtc).TotalMilliseconds < maxAgeMs)
+                return;
+
+            try
+            {
+                _framePool.Recreate(_winrtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, _itemSize);
+            }
+            catch (Exception ex)
+            {
+                CrystalLogger.Debug("Capture", $"FramePool recreate skipped: {ex.Message}");
+            }
         }
     }
 
     public void Stop()
     {
         IsLiveCaptureActive = false;
-        try
+        lock (_sessionLock)
         {
-            if (_framePool != null) _framePool.FrameArrived -= OnFrameArrived;
-            _session?.Dispose();
-            _framePool?.Dispose();
-            _session = null;
-            _framePool = null;
+            try
+            {
+                if (_framePool != null) _framePool.FrameArrived -= OnFrameArrived;
+                _session?.Dispose();
+                _framePool?.Dispose();
+                _session = null;
+                _framePool = null;
+            }
+            catch { }
         }
-        catch { }
     }
 
-    private void OnFrameArrived(Direct3D11CaptureFramePool sender, object args)
+    private static Direct3D11CaptureFrame? DrainLatestFrame(Direct3D11CaptureFramePool sender)
     {
-        if (_disposed) return;
-
-        // Drain queued frames so rapid window transitions never leave us copying an older transition frame
         Direct3D11CaptureFrame? latest = null;
         try
         {
@@ -221,11 +272,24 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
         catch
         {
             latest?.Dispose();
+            return null;
+        }
+        return latest;
+    }
+
+    private void OnFrameArrived(Direct3D11CaptureFramePool sender, object args)
+    {
+        if (_disposed) return;
+
+        // Drain queued frames so rapid window transitions never leave us copying an older transition frame
+        using var frame = DrainLatestFrame(sender);
+        if (frame == null) return;
+
+        if (_idleCapturePaused)
+        {
+            _missedFrameWhileIdle = true;
             return;
         }
-
-        if (latest == null) return;
-        using var frame = latest;
 
         if (PausedForHeavyTransition)
         {
@@ -233,7 +297,20 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
             return;
         }
 
+        ProcessFrame(frame);
+    }
+
+    private void ProcessFrame(Direct3D11CaptureFrame frame)
+    {
         var now = DateTime.UtcNow;
+        // Skip WGC COM access + D3D11 CopyResource when within capture frame budget,
+        // except immediately after heavy transition pause so the fresh desktop lands right away.
+        if (_hasValidNonBlackFrame &&
+            _lastAcceptedFrameUtc > _resumedFromPauseUtc &&
+            (now - _lastAcceptedFrameUtc).TotalMilliseconds < _minIntervalMs)
+        {
+            return;
+        }
 
         try
         {
@@ -259,8 +336,9 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
                         return;
                     }
                     _loggedBlankFrameSkip = false;
+                    _lastBlankCheckUtc = now;
                 }
-                else if ((now - _lastBlankCheckUtc).TotalMilliseconds >= 120)
+                else if ((now - _lastBlankCheckUtc).TotalMilliseconds >= 15000)
                 {
                     _lastBlankCheckUtc = now;
                     if (IsFrameBlankBlack(srcTex, (int)srcDesc.Width, (int)srcDesc.Height, checkAlphaOnlyZero: true))
@@ -301,15 +379,8 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
                 }
             }
 
-            if ((now - _lastAcceptedFrameUtc).TotalMilliseconds >= _minIntervalMs)
-            {
-                _lastAcceptedFrameUtc = now;
-                FrameUpdated?.Invoke();
-            }
-            else
-            {
-                _lastAcceptedFrameUtc = now;
-            }
+            _lastAcceptedFrameUtc = now;
+            FrameUpdated?.Invoke();
         }
         catch (Exception ex)
         {

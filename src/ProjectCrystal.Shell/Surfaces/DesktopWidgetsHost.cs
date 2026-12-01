@@ -91,12 +91,16 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
         };
     }
 
+    public bool IsWidgetOccluded { get; internal set; }
+    public bool HasFastMotion => Visible && !IsWidgetOccluded && !_host.IsOccluded &&
+        (IsPointerInside || LastTickAnimated || (_placement.Kind == WidgetKind.Media && _host.Media.HasSession && _host.Media.IsPlaying));
+
     protected override double PassiveBackdropMinIntervalMs =>
-        _host.IsOccluded ? 1500.0 : (IsMouseInside ? 42.0 : 240.0);
+        (_host.IsOccluded || IsWidgetOccluded) ? 1500.0 : (IsMouseInside ? 42.0 : 240.0);
 
     protected override bool StepAnimations(float dtSeconds)
     {
-        if (_placement.Kind == WidgetKind.Clock && Visible && !_host.IsOccluded && !ShouldReduceMotion())
+        if (_placement.Kind == WidgetKind.Clock && Visible && !_host.IsOccluded && !IsWidgetOccluded && !ShouldReduceMotion())
         {
             _clockPulseAccum += dtSeconds;
             if (_clockPulseAccum >= 0.25f)
@@ -105,7 +109,7 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
                 return true;
             }
         }
-        if (_placement.Kind == WidgetKind.Media && Visible && !_host.IsOccluded && _host.Media.HasSession && _host.Media.IsPlaying && !ShouldReduceMotion())
+        if (_placement.Kind == WidgetKind.Media && Visible && !_host.IsOccluded && !IsWidgetOccluded && _host.Media.HasSession && _host.Media.IsPlaying && !ShouldReduceMotion())
         {
             _mediaPulseAccum += dtSeconds;
             if (_mediaPulseAccum >= 0.065f)
@@ -274,15 +278,14 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
         float dialCx = 62f, dialCy = height * 0.5f, dialR = 44f;
         CrystalUIHelpers.FillEllipseRadialGradient(d2d, dialCx, dialCy, dialR, dialR,
             new Color4(0.06f, 0.08f, 0.14f, 0.52f), new Color4(0.02f, 0.04f, 0.08f, 0.72f), -10f, -12f);
-        using (var bezel = d2d.CreateSolidColorBrush(new Color4(1f, 1f, 1f, 0.24f)))
-            d2d.DrawEllipse(new Ellipse(new System.Numerics.Vector2(dialCx, dialCy), dialR, dialR), bezel, 1.0f);
+        d2d.DrawEllipse(new Ellipse(new System.Numerics.Vector2(dialCx, dialCy), dialR, dialR), CrystalUIHelpers.GetSolidBrush(d2d, new Color4(1f, 1f, 1f, 0.24f)), 1.0f);
 
         // 12 Hour Index Ticks
         for (int i = 0; i < 12; i++)
         {
             float a = (i * 30f - 90f) * MathF.PI / 180f;
             float rIn = (i % 3 == 0) ? dialR - 8f : dialR - 5f;
-            using var tickB = d2d.CreateSolidColorBrush(new Color4(1f, 1f, 1f, i % 3 == 0 ? 0.85f : 0.34f));
+            var tickB = CrystalUIHelpers.GetSolidBrush(d2d, new Color4(1f, 1f, 1f, i % 3 == 0 ? 0.85f : 0.34f));
             d2d.DrawLine(new System.Numerics.Vector2(dialCx + MathF.Cos(a) * rIn, dialCy + MathF.Sin(a) * rIn),
                          new System.Numerics.Vector2(dialCx + MathF.Cos(a) * (dialR - 2.2f), dialCy + MathF.Sin(a) * (dialR - 2.2f)),
                          tickB, i % 3 == 0 ? 1.6f : 1.0f);
@@ -294,15 +297,11 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
         float hrAng = (((now.Hour % 12) + now.Minute / 60f) * 30f - 90f) * MathF.PI / 180f;
         float secAng = (sec * 6f - 90f) * MathF.PI / 180f;
 
-        using var capStyle = d2d.Factory.CreateStrokeStyle(new StrokeStyleProperties { StartCap = CapStyle.Round, EndCap = CapStyle.Round });
-        using (var hrB = d2d.CreateSolidColorBrush(pal.PrimaryText))
-            d2d.DrawLine(new System.Numerics.Vector2(dialCx, dialCy), new System.Numerics.Vector2(dialCx + MathF.Cos(hrAng) * (dialR * 0.52f), dialCy + MathF.Sin(hrAng) * (dialR * 0.52f)), hrB, 2.8f, capStyle);
-        using (var minB = d2d.CreateSolidColorBrush(new Color4(1f, 1f, 1f, 0.92f)))
-            d2d.DrawLine(new System.Numerics.Vector2(dialCx, dialCy), new System.Numerics.Vector2(dialCx + MathF.Cos(minAng) * (dialR * 0.74f), dialCy + MathF.Sin(minAng) * (dialR * 0.74f)), minB, 2.0f, capStyle);
-        using (var secB = d2d.CreateSolidColorBrush(pal.Accent))
-            d2d.DrawLine(new System.Numerics.Vector2(dialCx - MathF.Cos(secAng) * 7f, dialCy - MathF.Sin(secAng) * 7f), new System.Numerics.Vector2(dialCx + MathF.Cos(secAng) * (dialR * 0.84f), dialCy + MathF.Sin(secAng) * (dialR * 0.84f)), secB, 1.3f, capStyle);
-        using (var pinB = d2d.CreateSolidColorBrush(pal.Accent))
-            d2d.FillEllipse(new Ellipse(new System.Numerics.Vector2(dialCx, dialCy), 2.8f, 2.8f), pinB);
+        var capStyle = CrystalUIHelpers.GetRoundCapStyle(d2d);
+        d2d.DrawLine(new System.Numerics.Vector2(dialCx, dialCy), new System.Numerics.Vector2(dialCx + MathF.Cos(hrAng) * (dialR * 0.52f), dialCy + MathF.Sin(hrAng) * (dialR * 0.52f)), CrystalUIHelpers.GetSolidBrush(d2d, pal.PrimaryText), 2.8f, capStyle);
+        d2d.DrawLine(new System.Numerics.Vector2(dialCx, dialCy), new System.Numerics.Vector2(dialCx + MathF.Cos(minAng) * (dialR * 0.74f), dialCy + MathF.Sin(minAng) * (dialR * 0.74f)), CrystalUIHelpers.GetSolidBrush(d2d, new Color4(1f, 1f, 1f, 0.92f)), 2.0f, capStyle);
+        d2d.DrawLine(new System.Numerics.Vector2(dialCx - MathF.Cos(secAng) * 7f, dialCy - MathF.Sin(secAng) * 7f), new System.Numerics.Vector2(dialCx + MathF.Cos(secAng) * (dialR * 0.84f), dialCy + MathF.Sin(secAng) * (dialR * 0.84f)), CrystalUIHelpers.GetSolidBrush(d2d, pal.Accent), 1.3f, capStyle);
+        d2d.FillEllipse(new Ellipse(new System.Numerics.Vector2(dialCx, dialCy), 2.8f, 2.8f), CrystalUIHelpers.GetSolidBrush(d2d, pal.Accent));
 
         // Right Digital Horology Stack
         float rx = 120f, rw = width - 134f;
@@ -399,22 +398,18 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
             new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, m.IsPlaying ? 0.30f : 0.12f), new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0f));
         CrystalUIHelpers.FillEllipseRadialGradient(d2d, discCx, discCy, discR, discR,
             new Color4(0.18f, 0.22f, 0.32f, 0.96f), new Color4(0.05f, 0.06f, 0.10f, 0.98f), -6f, -8f);
-        using (var groove = d2d.CreateSolidColorBrush(new Color4(1f, 1f, 1f, 0.14f)))
-        {
-            d2d.DrawEllipse(new Ellipse(new System.Numerics.Vector2(discCx, discCy), discR, discR), groove, 1.0f);
-            d2d.DrawEllipse(new Ellipse(new System.Numerics.Vector2(discCx, discCy), discR * 0.72f, discR * 0.72f), groove, 0.8f);
-            d2d.DrawEllipse(new Ellipse(new System.Numerics.Vector2(discCx, discCy), discR * 0.48f, discR * 0.48f), groove, 0.8f);
-        }
+        var groove = CrystalUIHelpers.GetSolidBrush(d2d, new Color4(1f, 1f, 1f, 0.14f));
+        d2d.DrawEllipse(new Ellipse(new System.Numerics.Vector2(discCx, discCy), discR, discR), groove, 1.0f);
+        d2d.DrawEllipse(new Ellipse(new System.Numerics.Vector2(discCx, discCy), discR * 0.72f, discR * 0.72f), groove, 0.8f);
+        d2d.DrawEllipse(new Ellipse(new System.Numerics.Vector2(discCx, discCy), discR * 0.48f, discR * 0.48f), groove, 0.8f);
         // Rotating tone highlight dot
         float spinAng = m.IsPlaying ? pulseSec * 1.8f : -0.6f;
-        using (var glare = d2d.CreateSolidColorBrush(new Color4(1f, 1f, 1f, 0.42f)))
-            d2d.DrawLine(
-                new System.Numerics.Vector2(discCx + MathF.Cos(spinAng) * (discR * 0.34f), discCy + MathF.Sin(spinAng) * (discR * 0.34f)),
-                new System.Numerics.Vector2(discCx + MathF.Cos(spinAng) * (discR * 0.88f), discCy + MathF.Sin(spinAng) * (discR * 0.88f)),
-                glare, 1.8f);
+        d2d.DrawLine(
+            new System.Numerics.Vector2(discCx + MathF.Cos(spinAng) * (discR * 0.34f), discCy + MathF.Sin(spinAng) * (discR * 0.34f)),
+            new System.Numerics.Vector2(discCx + MathF.Cos(spinAng) * (discR * 0.88f), discCy + MathF.Sin(spinAng) * (discR * 0.88f)),
+            CrystalUIHelpers.GetSolidBrush(d2d, new Color4(1f, 1f, 1f, 0.42f)), 1.8f);
         CrystalUIHelpers.FillEllipseRadialGradient(d2d, discCx, discCy, 11f, 11f, pal.Accent, new Color4(pal.Accent.R * 0.5f, pal.Accent.G * 0.5f, pal.Accent.B * 0.8f, 1f));
-        using (var hub = d2d.CreateSolidColorBrush(new Color4(1f, 1f, 1f, 0.96f)))
-            d2d.FillEllipse(new Ellipse(new System.Numerics.Vector2(discCx, discCy), 3f, 3f), hub);
+        d2d.FillEllipse(new Ellipse(new System.Numerics.Vector2(discCx, discCy), 3f, 3f), CrystalUIHelpers.GetSolidBrush(d2d, new Color4(1f, 1f, 1f, 0.96f)));
 
         float rx = 98f, rw = width - 114f;
         CrystalUIHelpers.DrawTextCrisp(d2d, dw, "NOW PLAYING", rx, 14f, 84f, 14f, 9f, pal.Accent, FontWeight.Bold);
@@ -492,6 +487,12 @@ public sealed class DesktopWidgetsHost : IDisposable
     private readonly List<float> _cpuHistory = new();
     private bool _isOccluded;
 
+    public bool HasEnabledWidgets => _windows.Count > 0;
+    public bool HasVisibleUnoccludedWidget { get; private set; }
+    public bool IsTelemetryActive { get; private set; }
+    public bool IsMediaWidgetActive { get; private set; }
+    public bool AnyFastMotion => _windows.Any(w => w.HasFastMotion);
+
     public bool IsOccluded
     {
         get => _isOccluded;
@@ -501,6 +502,66 @@ public sealed class DesktopWidgetsHost : IDisposable
             _isOccluded = value;
             if (!value) MarkAllDirty();
         }
+    }
+
+    public void UpdateOcclusion(IReadOnlyList<WindowInfo> openWindows)
+    {
+        if (_windows.Count == 0)
+        {
+            HasVisibleUnoccludedWidget = false;
+            IsTelemetryActive = false;
+            IsMediaWidgetActive = false;
+            _isOccluded = true;
+            return;
+        }
+
+        bool anyUnoccluded = false;
+        bool telemetryActive = false;
+        bool mediaActive = false;
+
+        foreach (var w in _windows)
+        {
+            if (!w.Visible)
+            {
+                w.IsWidgetOccluded = true;
+                continue;
+            }
+
+            var wb = w.Bounds;
+            int wArea = Math.Max(1, wb.Width * wb.Height);
+            bool covered = false;
+            foreach (var ext in openWindows)
+            {
+                if (ext.IsMinimized || ext.Width < 80 || ext.Height < 80) continue;
+                if (ext.IsMaximized || (ext.Width >= 1400 && ext.Height >= 860))
+                {
+                    covered = true;
+                    break;
+                }
+                var extRect = new Rectangle(ext.X, ext.Y, ext.Width, ext.Height);
+                var inter = Rectangle.Intersect(wb, extRect);
+                if (!inter.IsEmpty && (inter.Width * inter.Height) * 100 >= wArea * 60)
+                {
+                    covered = true;
+                    break;
+                }
+            }
+
+            bool wasOccluded = w.IsWidgetOccluded;
+            w.IsWidgetOccluded = covered;
+            if (!covered)
+            {
+                anyUnoccluded = true;
+                if (w.WidgetId is "telemetry" or "clock") telemetryActive = true;
+                if (w.WidgetId == "media") mediaActive = true;
+                if (wasOccluded) w.MarkDirty();
+            }
+        }
+
+        HasVisibleUnoccludedWidget = anyUnoccluded;
+        IsTelemetryActive = telemetryActive;
+        IsMediaWidgetActive = mediaActive;
+        IsOccluded = !anyUnoccluded;
     }
 
     public SystemMetricsSnapshot Metrics { get; private set; } = new(0, 0, 16, 0, 0, 0, Array.Empty<DriveUsageInfo>(), 0, TimeSpan.Zero);
@@ -531,13 +592,22 @@ public sealed class DesktopWidgetsHost : IDisposable
         foreach (var w in _windows) { w.Close(); w.Dispose(); }
         _windows.Clear();
 
-        if (!Config.Widgets.Enabled) return;
+        if (!Config.Widgets.Enabled)
+        {
+            HasVisibleUnoccludedWidget = false;
+            IsTelemetryActive = false;
+            IsMediaWidgetActive = false;
+            return;
+        }
         foreach (var item in Config.Widgets.Items.Where(i => i.Enabled))
         {
             var win = new DesktopWidgetWindow(_gpu, _configMgr, _backdrop, item, this);
             win.Show();
             _windows.Add(win);
         }
+        HasVisibleUnoccludedWidget = _windows.Count > 0 && !_isOccluded;
+        IsTelemetryActive = HasVisibleUnoccludedWidget && _windows.Any(w => w.WidgetId is "telemetry" or "clock");
+        IsMediaWidgetActive = HasVisibleUnoccludedWidget && _windows.Any(w => w.WidgetId == "media");
     }
 
     private CrystalConfig Config => _configMgr.Current;
@@ -562,15 +632,17 @@ public sealed class DesktopWidgetsHost : IDisposable
             w.MarkDirty();
     }
 
-    public void UpdateMetrics()
+    public void UpdateMetrics() => UpdateMetricsSnapshot(_metricsSvc.Sample());
+
+    public void UpdateMetricsSnapshot(SystemMetricsSnapshot snapshot)
     {
-        Metrics = _metricsSvc.Sample();
+        Metrics = snapshot;
         _cpuHistory.Add((float)Math.Clamp(Metrics.CpuPercent / 100.0, 0.0, 1.0));
         while (_cpuHistory.Count > 28) _cpuHistory.RemoveAt(0);
         if (_isOccluded) return;
         foreach (var w in _windows)
         {
-            if (w.WidgetId is "telemetry" or "clock")
+            if (!w.IsWidgetOccluded && w.WidgetId is "telemetry" or "clock")
                 w.MarkDirty();
         }
     }
@@ -580,7 +652,7 @@ public sealed class DesktopWidgetsHost : IDisposable
         Weather = await _weatherSvc.GetWeatherAsync(Config.Widgets.WeatherLocation, force);
         foreach (var w in _windows)
         {
-            if (w.WidgetId == "weather") w.MarkDirty();
+            if (!w.IsWidgetOccluded && w.WidgetId == "weather") w.MarkDirty();
         }
     }
 
@@ -591,7 +663,7 @@ public sealed class DesktopWidgetsHost : IDisposable
         if (_isOccluded) return;
         foreach (var w in _windows)
         {
-            if (w.WidgetId == "media") w.MarkDirty();
+            if (!w.IsWidgetOccluded && w.WidgetId == "media") w.MarkDirty();
         }
     }
 

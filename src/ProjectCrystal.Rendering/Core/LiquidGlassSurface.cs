@@ -387,6 +387,7 @@ public sealed class LiquidGlassSurface : IDisposable
         {
             ClearCachedTargets();
             UI.CrystalUIHelpers.ReleaseContextCache(_d2dCtx);
+            UI.CrystalUIHelpers.ReleaseLuxuryCache(_d2dCtx);
             _d2dCtx.Dispose();
             _offscreenRtv?.Dispose();
             _offscreenTex?.Dispose();

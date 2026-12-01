@@ -29,6 +29,7 @@ public sealed class ContextMenuWindow : GlassWindowBase
     private const int SepH = 10;
 
     protected override PanelMotionPreset MotionPreset => PanelMotionPreset.MacContextMenu;
+    protected override bool ReleaseSurfaceWhenHidden => true;
 
     public ContextMenuWindow(GpuDeviceContext gpu, ConfigManager configMgr, IDesktopBackdropSource? backdrop)
         : base(gpu, configMgr, backdrop, noActivate: false, topMost: true)

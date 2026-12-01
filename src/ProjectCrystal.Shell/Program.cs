@@ -23,6 +23,21 @@ internal static class Program
             return 0;
         }
 
+        // CLI Hardware Auto-Tune Mode (runs quick GPU shader + CPU/RAM benchmark & writes optimal config.json)
+        if (args.Length >= 1 && string.Equals(args[0], "--auto-tune", StringComparison.OrdinalIgnoreCase))
+        {
+            var cfgMgr = new ConfigManager();
+            using var gpu = new Rendering.Core.GpuDeviceContext();
+            var primary = Screen.PrimaryScreen ?? Screen.AllScreens[0];
+            int refreshHz = HardwareInspector.DetectPrimaryRefreshRateHz();
+            var hw = HardwareInspector.Inspect(gpu.AdapterName, gpu.AdapterMemoryMb, primary.Bounds.Width, primary.Bounds.Height, refreshHz);
+            var report = Rendering.Core.HardwareAutoTuner.CalibrateAndApply(gpu, hw, cfgMgr.Current, forceRetune: true);
+            cfgMgr.SaveImmediate();
+            Rendering.Core.HardwareAutoTuner.SaveReportFile(report, cfgMgr.ConfigDirectory);
+            Console.WriteLine(report.FormatReadableSummary());
+            return 0;
+        }
+
         // CLI Restore Mode (emergency recovery command to restore taskbar/config)
         if (args.Length >= 1 && string.Equals(args[0], "--restore-desktop", StringComparison.OrdinalIgnoreCase))
         {

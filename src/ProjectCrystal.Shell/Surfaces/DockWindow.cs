@@ -858,7 +858,7 @@ public sealed class DockWindow : GlassWindowBase
             var slot = _renderedSlots[i];
             if (slot.Item.IsSeparator)
             {
-                using var div = d2d.CreateSolidColorBrush(pal.Divider);
+                var div = CrystalUIHelpers.GetSolidBrush(d2d, pal.Divider);
                 if (!vertical)
                     d2d.DrawLine(new System.Numerics.Vector2(slot.CenterX, _dockCapsuleRect.Y + 14f), new System.Numerics.Vector2(slot.CenterX, _dockCapsuleRect.Bottom - 14f), div, 1.2f);
                 else
@@ -946,7 +946,7 @@ public sealed class DockWindow : GlassWindowBase
                         CrystalUIHelpers.DrawRoundedRect(d2d, slot.CenterX - pillLen * 0.5f, _dockCapsuleRect.Bottom - 6.8f, pillLen, pillThick, 1.6f, dotCol);
                         if (slot.Item.WindowCount > 1)
                         {
-                            using var dotB = d2d.CreateSolidColorBrush(new Color4(1f, 1f, 1f, 0.78f));
+                            var dotB = CrystalUIHelpers.GetSolidBrush(d2d, new Color4(1f, 1f, 1f, 0.78f));
                             d2d.FillEllipse(new Ellipse(new System.Numerics.Vector2(slot.CenterX + pillLen * 0.5f + 4.2f, _dockCapsuleRect.Bottom - 5.2f), 1.5f, 1.5f), dotB);
                         }
                     }

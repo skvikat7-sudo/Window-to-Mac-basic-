@@ -35,6 +35,7 @@ public sealed class ScreenCaptureOverlayWindow : GlassWindowBase
     private RectangleF _cancelBtnRect;
 
     protected override PanelMotionPreset MotionPreset => PanelMotionPreset.MacWindowPop;
+    protected override bool ReleaseSurfaceWhenHidden => true;
 
     public ScreenCaptureOverlayWindow(
         GpuDeviceContext gpu,

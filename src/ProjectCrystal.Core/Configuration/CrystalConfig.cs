@@ -233,6 +233,10 @@ public sealed class PerformanceConfig
     public bool PauseWhenIdle { get; set; } = true;
     public bool PauseWhenFullscreenGame { get; set; } = true;
     public int MetricsPollIntervalMs { get; set; } = 1500;
+    public bool AutoTuneOnFirstRun { get; set; } = true;
+    public bool HasCompletedAutoTune { get; set; } = false;
+    public double LastMeasuredGlassMs { get; set; } = 0.0;
+    public string LastAutoTuneSummary { get; set; } = "";
 }
 
 public sealed class ShellModeConfig

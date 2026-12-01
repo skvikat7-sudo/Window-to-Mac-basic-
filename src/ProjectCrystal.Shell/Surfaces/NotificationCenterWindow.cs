@@ -72,6 +72,7 @@ public sealed class NotificationCenterWindow : GlassWindowBase
     };
 
     protected override PanelMotionPreset MotionPreset => PanelMotionPreset.MacSlideRight;
+    protected override bool ReleaseSurfaceWhenHidden => true;
 
     public NotificationCenterWindow(
         GpuDeviceContext gpu,

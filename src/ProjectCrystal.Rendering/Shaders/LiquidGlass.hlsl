@@ -74,8 +74,12 @@ float sdSquircleBox(float2 p, float2 halfSize, float radius, float power)
     float2 inner = max(halfSize - r, float2(0.0, 0.0));
     float2 q = abs(p) - inner;
     float2 clampedQ = max(q, float2(0.0, 0.0));
-    float pExp = clamp(power, 2.0, 4.0);
-    float cornerDist = pow(pow(clampedQ.x, pExp) + pow(clampedQ.y, pExp), 1.0 / pExp);
+    float cornerDist = 0.0;
+    if (clampedQ.x > 0.0 || clampedQ.y > 0.0)
+    {
+        float pExp = clamp(power, 2.0, 4.0);
+        cornerDist = pow(pow(clampedQ.x, pExp) + pow(clampedQ.y, pExp), 1.0 / pExp);
+    }
     float interior = min(smoothMax(q.x, q.y, max(3.5, r * 0.65)), 0.0);
     return cornerDist + interior - r;
 }
@@ -153,6 +157,10 @@ float4 PS(VSOut input) : SV_TARGET
     float maxCoverage = 0.0;
     bool foundInside = false;
     float shadowAccum = 0.0;
+    float shadowSpread = max(6.0, 15.0 * Depth);
+    float shadowShift = abs(4.5 * Depth);
+    float cullMargin = shadowSpread + shadowShift + 2.0;
+    bool anyNear = false;
 
     [loop]
     for (int i = 0; i < ShapeCount; i++)
@@ -160,6 +168,12 @@ float4 PS(VSOut input) : SV_TARGET
         if (Shapes[i].Tint.w <= 0.005 || Shapes[i].Rect.z <= 1.0 || Shapes[i].Rect.w <= 1.0)
             continue;
 
+        float4 rect = Shapes[i].Rect;
+        if (px.x < rect.x - cullMargin || px.x > rect.x + rect.z + cullMargin ||
+            px.y < rect.y - cullMargin || px.y > rect.y + rect.w + cullMargin)
+            continue;
+
+        anyNear = true;
         float d = evalShapeSdf(px, Shapes[i]);
         float sAlpha = saturate(Shapes[i].Tint.w);
         maxCoverage = max(maxCoverage, smoothstep(0.75, -0.75, d) * sAlpha);
@@ -176,15 +190,17 @@ float4 PS(VSOut input) : SV_TARGET
             bestIdx = i;
         }
 
-        if (d > -0.5)
+        if (d > -0.5 && d < shadowSpread + shadowShift + 1.5)
         {
             float2 shadowPx = px - float2(0.0, 4.5 * Depth);
             float dShad = evalShapeSdf(shadowPx, Shapes[i]);
-            float spread = max(6.0, 15.0 * Depth);
-            float sMask = smoothstep(spread, -1.5, dShad);
+            float sMask = smoothstep(shadowSpread, -1.5, dShad);
             shadowAccum = max(shadowAccum, sMask * sAlpha);
         }
     }
+
+    if (!anyNear)
+        return float4(0, 0, 0, 0);
 
     if (foundInside)
         shadowAccum = 0.0;
@@ -210,12 +226,15 @@ float4 PS(VSOut input) : SV_TARGET
     float thinBarScale = clamp(minDim / 52.0, 0.48, 1.0);
 
     float eps = 1.4;
-    float hR = crystalHeight(sdSmoothBevelBox(px + float2(eps, 0.0), shape), bevelWidth);
-    float hL = crystalHeight(sdSmoothBevelBox(px - float2(eps, 0.0), shape), bevelWidth);
-    float hU = crystalHeight(sdSmoothBevelBox(px + float2(0.0, eps), shape), bevelWidth);
-    float hD = crystalHeight(sdSmoothBevelBox(px - float2(0.0, eps), shape), bevelWidth);
-
-    float2 bevelGrad = float2(hR - hL, hU - hD) / (2.0 * eps);
+    float2 bevelGrad = float2(0.0, 0.0);
+    if (minD > -(bevelWidth + eps + 6.0) || sdSmoothBevelBox(px, shape) > -(bevelWidth + eps))
+    {
+        float hR = crystalHeight(sdSmoothBevelBox(px + float2(eps, 0.0), shape), bevelWidth);
+        float hL = crystalHeight(sdSmoothBevelBox(px - float2(eps, 0.0), shape), bevelWidth);
+        float hU = crystalHeight(sdSmoothBevelBox(px + float2(0.0, eps), shape), bevelWidth);
+        float hD = crystalHeight(sdSmoothBevelBox(px - float2(0.0, eps), shape), bevelWidth);
+        bevelGrad = float2(hR - hL, hU - hD) / (2.0 * eps);
+    }
     float2 bevelSlope = bevelGrad * bevelWidth * 0.78;
 
     float2 shapeCenter = shape.Rect.xy + shape.Rect.zw * 0.5;
@@ -259,9 +278,14 @@ float4 PS(VSOut input) : SV_TARGET
     // Preserve optical sharpness near crystal edges; silky 9-tap Vogel diffusion inside crystal body
     float interiorBlur = BlurRadius * lerp(0.18, 1.0, edgeTaper);
     float3 refractedG = sampleDesktopFiltered(refractedUV, interiorBlur, texel);
-    float3 refractedR = sampleDesktopFiltered(refractedUV - dispUV, interiorBlur > 1.4 ? interiorBlur : 0.0, texel);
-    float3 refractedB = sampleDesktopFiltered(refractedUV + dispUV, interiorBlur > 1.4 ? interiorBlur : 0.0, texel);
-    float3 refractedColor = float3(refractedR.r, refractedG.g, refractedB.b);
+    float3 refractedColor = refractedG;
+    if (dispersionPx >= 0.15)
+    {
+        float rbBlur = (interiorBlur > 1.4) ? interiorBlur : 0.0;
+        float refractedR = sampleDesktopFiltered(refractedUV - dispUV, rbBlur, texel).r;
+        float refractedB = sampleDesktopFiltered(refractedUV + dispUV, rbBlur, texel).b;
+        refractedColor = float3(refractedR, refractedG.g, refractedB);
+    }
 
     // Rich crystal vibrancy & clarity boost (never washes out underlying app colors to flat grey!)
     float luma = dot(refractedColor, float3(0.299, 0.587, 0.114));
@@ -269,9 +293,12 @@ float4 PS(VSOut input) : SV_TARGET
 
     // 4. Crisp Internal Rim Caustic Bounce (tightened to outer rim so center stays crystal clear!)
     float rimMask = 1.0 - saturate(-minD / max(bevelWidth * 0.85, 1.0));
-    float2 bounceUV = refractedUV + (bevelSlope * 12.0 * texel);
-    float3 bounceSample = DesktopTexture.SampleLevel(LinearClamp, clamp(bounceUV, texel, 1.0 - texel), 0).rgb;
-    refractedColor = lerp(refractedColor, bounceSample * 1.22 + 0.03, rimMask * rimMask * 0.30 * ReflectionIntensity);
+    if (rimMask > 0.001 && ReflectionIntensity > 0.001)
+    {
+        float2 bounceUV = refractedUV + (bevelSlope * 12.0 * texel);
+        float3 bounceSample = DesktopTexture.SampleLevel(LinearClamp, clamp(bounceUV, texel, 1.0 - texel), 0).rgb;
+        refractedColor = lerp(refractedColor, bounceSample * 1.22 + 0.03, rimMask * rimMask * 0.30 * ReflectionIntensity);
+    }
 
     // 5. True Liquid Crystal Transmission Body (NO fake wallpaper bleed over dark apps; deep transparent obsidian crystal!)
     float bgLuma = dot(refractedColor, float3(0.299, 0.587, 0.114));
