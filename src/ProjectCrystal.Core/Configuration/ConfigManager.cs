@@ -327,5 +327,24 @@ public sealed class ConfigManager
         cfg.Performance.TargetFps = Math.Clamp(cfg.Performance.TargetFps, 24, 144);
         cfg.Performance.CaptureRateFps = Math.Clamp(cfg.Performance.CaptureRateFps, 15, 120);
         cfg.Performance.MetricsPollIntervalMs = Math.Clamp(cfg.Performance.MetricsPollIntervalMs, 500, 10000);
+
+        cfg.WindowManagement.HotCorners ??= new HotCornersConfig();
+        cfg.WindowManagement.HotCorners.TriggerBandPx = Math.Clamp(cfg.WindowManagement.HotCorners.TriggerBandPx, 4, 24);
+        cfg.WindowManagement.HotCorners.DwellMs = Math.Clamp(cfg.WindowManagement.HotCorners.DwellMs, 80, 1500);
+        cfg.Widgets.QuickNoteText ??= "";
+        if (!cfg.Widgets.Items.Any(w => w.Kind == WidgetKind.Note))
+        {
+            cfg.Widgets.Items.Add(new WidgetPlacement
+            {
+                Id = "note",
+                Title = "Quick Notes",
+                Kind = WidgetKind.Note,
+                Enabled = false,
+                X = 332,
+                Y = 300,
+                Width = 272,
+                Height = 172
+            });
+        }
     }
 }

@@ -11,15 +11,23 @@
 - **Real Windows Pinned Apps**: On startup (and via **Sync Pinned Apps from Windows Taskbar** in Settings), Project Crystal imports your actual pinned Windows Taskbar shortcuts and Store/UWP apps (`%APPDATA%\...\User Pinned\TaskBar` and `Taskband\Favorites`), deduplicating multi-window instances cleanly.
 
 - **Genie Minimize, Restore & Cold Launch**: Minimizing, restoring, closing, or launching apps from the Dock, Launcher, or Exposé plays a GPU-accelerated curved Genie transition directly to/from the app's live Dock slot across Bottom, Left, or Right Dock positions.
+- **Hot Corners (`Window Mgmt -> Hot Corners`)**: Move and briefly dwell at any monitor corner to trigger configurable desktop actions (default: Top-Left = Exposé, Bottom-Right = Show Desktop; customizable across Exposé, Launcher, Clipboard Vault, Screen Capture, Control Center, Notification Center, Power Vibes, Dark/Light toggle, or Glass Lab).
+- **Clipboard History Vault (`Ctrl + Alt + V`)**: Automatically tracks copied text snippets (up to 25 entries) with live search filtering, snippet pinning (`Clear Free` leaves pinned entries intact), and single-click copy & re-paste.
+- **Screen Capture & Region Snip Studio (`Ctrl + Alt + S`)**: Freezes a crisp screen overlay so you can drag to select any region, saving lossless PNGs to `Pictures\ProjectCrystal` and copying the image to your clipboard with a clickable HUD notification pill.
+- **Magnetic Drag-to-Snap Bar**: Drag any external window toward the top center of a monitor (while `EnableSnapBarOnDrag` is enabled) to reveal a 6-mode Liquid Glass snap bar (`Left ½`, `Right ½`, `Top ½`, `Bottom ½`, `Center Focus`, `Maximize`).
+- **Grid Dock Stack Popovers & Unified HUD Banners**: Click Dock folder stacks (like Downloads) for a 3-column Liquid Glass file grid; toggle volume, brightness, dark/light theme, Do Not Disturb, DeskMinder focus sprints, or incoming Windows alerts to see floating Liquid Glass HUD pills and optional live notification banners.
+- **Spotlight Quick Commands, DeskMinder & Quick Notes**: Type `clip`, `shot`, `timer 5m/15m/25m`, `dnd`, `power`, `lock`, `dark`, `light`, or `g <query>` inside Launcher (`Alt + Space`); track background focus countdowns right in the Menu Bar; and jot/paste thoughts in the **Quick Notes** desktop widget.
 - **Interactive Power Vibes**: Click the top-right Power icon on the Menu Bar, the **Pull the Plug / Power Vibes...** pill in Control Center, or Crystal Menu to sleep, restart, safely exit Crystal, or shut down Windows after restoring the taskbar cleanly.
 
 ## Keyboard Shortcuts
 | Shortcut | Action |
 |---|---|
-| `Alt + Space` | Toggle Application Launcher |
+| `Alt + Space` | Toggle Application Launcher & Quick Commands |
 | `Ctrl + Alt + Up` | Toggle Exposé Window Overview |
+| `Ctrl + Alt + V` | Toggle Clipboard History Vault |
+| `Ctrl + Alt + S` | Open Screen Capture & Region Snip Studio |
 | `Ctrl + Alt + C` | Toggle Control Center |
-| `Ctrl + Alt + N` | Toggle Notification Center |
+| `Ctrl + Alt + N` | Toggle Notification Center & DeskMinder |
 | `Ctrl + Alt + Left` | Snap active window to Left Half |
 | `Ctrl + Alt + Right` | Snap active window to Right Half |
 | `Ctrl + Alt + M` | Maximize active window |

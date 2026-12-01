@@ -29,8 +29,41 @@ public sealed class NotificationCenterWindow : GlassWindowBase
     private SpringFloat _dndSwitchSpring;
     private float _focusDurationSec = 15f * 60f;
     private float _focusRemainingSec = 15f * 60f;
+    private DateTime _focusEndUtc = DateTime.MinValue;
     private float _focusTickAccum;
     private bool _focusRunning;
+    public event Action<int>? FocusTimerCompleted;
+
+    public bool IsFocusRunning => _focusRunning;
+    public float FocusRemainingSeconds => _focusRunning ? Math.Max(0f, (float)(_focusEndUtc - DateTime.UtcNow).TotalSeconds) : _focusRemainingSec;
+
+    public void StartFocusMinutes(int mins)
+    {
+        mins = Math.Clamp(mins, 1, 120);
+        _focusDurationSec = mins * 60f;
+        _focusRemainingSec = _focusDurationSec;
+        _focusEndUtc = DateTime.UtcNow.AddSeconds(_focusDurationSec);
+        _focusRunning = true;
+        MarkDirty();
+    }
+
+    public void TickFocusBackground()
+    {
+        if (!_focusRunning) return;
+        double rem = (_focusEndUtc - DateTime.UtcNow).TotalSeconds;
+        if (rem <= 0.0)
+        {
+            int doneMins = Math.Max(1, (int)Math.Round(_focusDurationSec / 60f));
+            _focusRunning = false;
+            _focusRemainingSec = _focusDurationSec;
+            FocusTimerCompleted?.Invoke(doneMins);
+            MarkDirty();
+        }
+        else
+        {
+            _focusRemainingSec = (float)rem;
+        }
+    }
     private readonly List<DeskMinderTask> _tasks = new()
     {
         new() { Id = "t1", Title = "Deep focus sprint", TimeTag = "25m", Completed = false },
@@ -86,16 +119,18 @@ public sealed class NotificationCenterWindow : GlassWindowBase
         _dndSwitchSpring.Target = Config.Notifications.DoNotDisturb ? 1f : 0f;
         moving |= _dndSwitchSpring.Step(dtSeconds, 520f, 30f, instant);
 
-        if (_focusRunning && Visible)
+        if (_focusRunning)
         {
-            _focusRemainingSec = Math.Max(0f, _focusRemainingSec - dtSeconds);
+            _focusRemainingSec = Math.Max(0f, (float)(_focusEndUtc - DateTime.UtcNow).TotalSeconds);
             if (_focusRemainingSec <= 0.01f)
             {
+                int doneMins = Math.Max(1, (int)Math.Round(_focusDurationSec / 60f));
                 _focusRunning = false;
                 _focusRemainingSec = _focusDurationSec;
+                FocusTimerCompleted?.Invoke(doneMins);
                 moving = true;
             }
-            else
+            else if (Visible)
             {
                 _focusTickAccum += dtSeconds;
                 if (_focusTickAccum >= 0.25f)
@@ -128,8 +163,22 @@ public sealed class NotificationCenterWindow : GlassWindowBase
             onToggleDnd: () => { ConfigMgr.Update(c => c.Notifications.DoNotDisturb = !c.Notifications.DoNotDisturb); MarkDirty(); },
             onClearNotifs: () => { _notifSvc.ClearAll(); MarkDirty(); },
             onDismissNotif: pid => { _notifSvc.Dismiss(pid); MarkDirty(); },
-            onToggleTimer: () => { _focusRunning = !_focusRunning; MarkDirty(); },
-            onSelectPresetMins: mins => { _focusDurationSec = mins * 60f; _focusRemainingSec = _focusDurationSec; _focusRunning = true; MarkDirty(); },
+            onToggleTimer: () =>
+            {
+                if (_focusRunning)
+                {
+                    _focusRemainingSec = Math.Max(0f, (float)(_focusEndUtc - DateTime.UtcNow).TotalSeconds);
+                    _focusRunning = false;
+                }
+                else
+                {
+                    if (_focusRemainingSec <= 0.5f) _focusRemainingSec = _focusDurationSec;
+                    _focusEndUtc = DateTime.UtcNow.AddSeconds(_focusRemainingSec);
+                    _focusRunning = true;
+                }
+                MarkDirty();
+            },
+            onSelectPresetMins: mins => StartFocusMinutes(mins),
             onToggleTask: task => { task.Completed = !task.Completed; MarkDirty(); });
     }
 

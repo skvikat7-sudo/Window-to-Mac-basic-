@@ -171,7 +171,99 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
             case WidgetKind.Telemetry: DrawTelemetryWidget(d2d, Gpu.DWriteFactory, pal, _host.Metrics, _host.CpuHistory, Width, Height); break;
             case WidgetKind.Media: DrawMediaWidget(d2d, Gpu.DWriteFactory, pal, _host.Media, Width, Height, (float)(DateTime.UtcNow - DateTime.Today).TotalSeconds, () => _ = _host.MediaPreviousAsync(), () => _ = _host.MediaPlayPauseAsync(), () => _ = _host.MediaNextAsync(), _buttons); break;
             case WidgetKind.Calendar: DrawCalendarWidget(d2d, Gpu.DWriteFactory, pal, Width, Height); break;
+            case WidgetKind.Note:
+                DrawQuickNoteWidget(
+                    d2d, Gpu.DWriteFactory, pal, Config, Width, Height,
+                    onEdit: () => EditQuickNoteInteractive(),
+                    onPaste: () =>
+                    {
+                        try
+                        {
+                            if (Clipboard.ContainsText())
+                            {
+                                string txt = Clipboard.GetText().Trim();
+                                if (!string.IsNullOrEmpty(txt))
+                                    ConfigMgr.Update(c => c.Widgets.QuickNoteText = txt, saveNow: true);
+                            }
+                        }
+                        catch { }
+                    },
+                    onClear: () => ConfigMgr.Update(c => c.Widgets.QuickNoteText = "", saveNow: true),
+                    _buttons);
+                break;
         }
+    }
+
+    private void EditQuickNoteInteractive()
+    {
+        bool dark = IsDarkModeActive();
+        using var dlg = new Form
+        {
+            Text = "Crystal Quick Note",
+            FormBorderStyle = FormBorderStyle.FixedToolWindow,
+            StartPosition = FormStartPosition.Manual,
+            Location = new Point(Left + 8, Top + 28),
+            Size = new global::System.Drawing.Size(310, 210),
+            TopMost = true,
+            BackColor = dark ? global::System.Drawing.Color.FromArgb(24, 29, 40) : global::System.Drawing.Color.FromArgb(244, 247, 252),
+            ForeColor = dark ? global::System.Drawing.Color.White : global::System.Drawing.Color.Black
+        };
+        var box = new TextBox
+        {
+            Multiline = true,
+            AcceptsReturn = true,
+            ScrollBars = ScrollBars.Vertical,
+            Dock = DockStyle.Fill,
+            BorderStyle = BorderStyle.FixedSingle,
+            Font = new Font("Segoe UI", 10f),
+            BackColor = dark ? global::System.Drawing.Color.FromArgb(16, 20, 30) : global::System.Drawing.Color.White,
+            ForeColor = dark ? global::System.Drawing.Color.White : global::System.Drawing.Color.Black,
+            Text = Config.Widgets.QuickNoteText ?? ""
+        };
+        var panel = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 36, FlowDirection = global::System.Windows.Forms.FlowDirection.RightToLeft, Padding = new Padding(6, 4, 6, 4) };
+        var saveBtn = new Button { Text = "Save Note", DialogResult = DialogResult.OK, Width = 86, Height = 26 };
+        var cancelBtn = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel, Width = 72, Height = 26 };
+        panel.Controls.Add(saveBtn);
+        panel.Controls.Add(cancelBtn);
+        dlg.Controls.Add(box);
+        dlg.Controls.Add(panel);
+        dlg.AcceptButton = saveBtn;
+        dlg.CancelButton = cancelBtn;
+
+        if (dlg.ShowDialog() == DialogResult.OK)
+        {
+            string updated = box.Text ?? "";
+            ConfigMgr.Update(c => c.Widgets.QuickNoteText = updated, saveNow: true);
+            MarkDirty();
+        }
+    }
+
+    public static void DrawQuickNoteWidget(
+        ID2D1DeviceContext d2d, IDWriteFactory dw, UiPalette pal, CrystalConfig cfg, int width, int height,
+        Action? onEdit = null, Action? onPaste = null, Action? onClear = null, List<(RectangleF Rect, Action OnClick)>? buttons = null)
+    {
+        CrystalUIHelpers.DrawNoteIcon(d2d, 25f, 22f, 15f, pal.Accent);
+        CrystalUIHelpers.DrawTextCrisp(d2d, dw, "QUICK NOTES", 38f, 14f, 110f, 16f, 9.5f, pal.Accent, FontWeight.Bold);
+
+        void DrawPill(float x, string lbl, Action? act)
+        {
+            var r = new RectangleF(x, 12f, 40f, 20f);
+            CrystalUIHelpers.DrawRoundedRect(d2d, r.X, r.Y, r.Width, r.Height, 8f, pal.ControlSurface, pal.HairlineStroke, 0.7f);
+            CrystalUIHelpers.DrawTextCrisp(d2d, dw, lbl, r.X, r.Y, r.Width, r.Height, 9f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Center, ParagraphAlignment.Center, false);
+            if (act != null && buttons != null) buttons.Add((r, act));
+        }
+
+        DrawPill(width - 138f, "Paste", onPaste);
+        DrawPill(width - 94f, "Edit", onEdit);
+        DrawPill(width - 50f, "Clear", onClear);
+
+        CrystalUIHelpers.DrawHairlineCard(d2d, 14f, 40f, width - 28f, height - 54f, 12f, pal);
+        string body = string.IsNullOrWhiteSpace(cfg.Widgets.QuickNoteText)
+            ? "Empty note — click Edit to jot thoughts or Paste from clipboard."
+            : cfg.Widgets.QuickNoteText;
+        CrystalUIHelpers.DrawTextCrisp(d2d, dw, body, 22f, 48f, width - 44f, height - 70f, 11.5f,
+            string.IsNullOrWhiteSpace(cfg.Widgets.QuickNoteText) ? pal.SubtleText : pal.PrimaryText,
+            FontWeight.Normal, TextAlignment.Leading, ParagraphAlignment.Near, false, true);
     }
 
     public static void DrawClockWidget(ID2D1DeviceContext d2d, IDWriteFactory dw, UiPalette pal, CrystalConfig cfg, int width, int height)

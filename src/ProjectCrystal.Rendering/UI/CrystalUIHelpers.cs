@@ -1494,10 +1494,53 @@ public static class CrystalUIHelpers
                 FillRoundedRectLinearGradient(d2d, x + 2f, y + 2f, w - 4f, h - 4f, 1.6f, activeFill, new Color4(activeFill.R * 0.7f, activeFill.G * 0.7f, activeFill.B * 0.8f, 0.6f));
                 DrawRoundedRect(d2d, x + 2f, y + 2f, w - 4f, h - 4f, 1.6f, default, activeRim, 0.6f);
                 break;
+            case 4:
+                FillRoundedRectLinearGradient(d2d, x + 2f, y + 2f, w - 4f, h * 0.45f, 1.4f, activeFill, new Color4(activeFill.R * 0.7f, activeFill.G * 0.7f, activeFill.B * 0.8f, 0.6f));
+                DrawRoundedRect(d2d, x + 2f, y + 2f, w - 4f, h * 0.45f, 1.4f, default, activeRim, 0.6f);
+                break;
+            case 5:
+                FillRoundedRectLinearGradient(d2d, x + 2f, cy + 1f, w - 4f, h * 0.45f, 1.4f, activeFill, new Color4(activeFill.R * 0.7f, activeFill.G * 0.7f, activeFill.B * 0.8f, 0.6f));
+                DrawRoundedRect(d2d, x + 2f, cy + 1f, w - 4f, h * 0.45f, 1.4f, default, activeRim, 0.6f);
+                break;
             default:
                 FillRoundedRectLinearGradient(d2d, x + w * 0.16f, y + h * 0.16f, w * 0.68f, h * 0.68f, 1.6f, activeFill, new Color4(activeFill.R * 0.7f, activeFill.G * 0.7f, activeFill.B * 0.8f, 0.6f));
                 DrawRoundedRect(d2d, x + w * 0.16f, y + h * 0.16f, w * 0.68f, h * 0.68f, 1.6f, default, activeRim, 0.6f);
                 break;
+        }
+    }
+
+    public static void DrawClipboardIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
+    {
+        float w = size * 0.68f, h = size * 0.82f;
+        float x = cx - w * 0.5f, y = cy - h * 0.46f;
+        DrawRoundedRect(d2d, x, y, w, h, 2.2f, default, color, 1.4f);
+        DrawRoundedRect(d2d, cx - w * 0.28f, y - 2.2f, w * 0.56f, 3.8f, 1.4f, color);
+        using var b = d2d.CreateSolidColorBrush(new Color4(color.R, color.G, color.B, color.A * 0.75f));
+        d2d.DrawLine(new Vector2(x + 2.6f, cy - 0.5f), new Vector2(x + w - 2.6f, cy - 0.5f), b, 1.15f);
+        d2d.DrawLine(new Vector2(x + 2.6f, cy + 2.8f), new Vector2(x + w - 4.0f, cy + 2.8f), b, 1.15f);
+    }
+
+    public static void DrawCameraIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
+    {
+        float w = size * 0.86f, h = size * 0.62f;
+        float x = cx - w * 0.5f, y = cy - h * 0.44f;
+        DrawRoundedRect(d2d, x, y, w, h, 2.5f, default, color, 1.4f);
+        DrawRoundedRect(d2d, cx - w * 0.20f, y - 2.3f, w * 0.40f, 2.6f, 1.0f, color);
+        using var b = d2d.CreateSolidColorBrush(color);
+        d2d.DrawEllipse(new Ellipse(new Vector2(cx, y + h * 0.54f), size * 0.16f, size * 0.16f), b, 1.35f);
+    }
+
+    public static void DrawNoteIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
+    {
+        float w = size * 0.76f, h = size * 0.80f;
+        float x = cx - w * 0.5f, y = cy - h * 0.5f;
+        DrawRoundedRect(d2d, x, y, w, h, 2.6f, new Color4(color.R, color.G, color.B, 0.14f), color, 1.35f);
+        using var b = d2d.CreateSolidColorBrush(color);
+        for (int row = 0; row < 3; row++)
+        {
+            float ly = y + h * (0.30f + row * 0.22f);
+            float rw = row == 2 ? w * 0.48f : w * 0.64f;
+            d2d.DrawLine(new Vector2(x + w * 0.18f, ly), new Vector2(x + w * 0.18f + rw, ly), b, 1.2f);
         }
     }
 

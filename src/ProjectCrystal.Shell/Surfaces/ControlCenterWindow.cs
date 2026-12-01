@@ -49,6 +49,12 @@ public sealed class ControlCenterWindow : GlassWindowBase
 
     public event Action<SnapTarget>? SnapRequested;
     public event Action? PowerMenuRequested;
+    public event Action? ClipboardRequested;
+    public event Action? ScreenshotRequested;
+    public event Action<float, bool>? VolumeChanged;
+    public event Action<int>? BrightnessChanged;
+    public event Action<bool>? ThemeChanged;
+    public event Action<bool>? DndChanged;
 
     public ControlCenterWindow(
         GpuDeviceContext gpu,
@@ -310,6 +316,7 @@ public sealed class ControlCenterWindow : GlassWindowBase
             DisplayBrightnessService.SetWindowsDarkMode(nextDark);
             _darkMode = nextDark;
             ConfigMgr.Update(c => c.Appearance.Theme = nextDark ? ThemeAppearance.Dark : ThemeAppearance.Light);
+            ThemeChanged?.Invoke(nextDark);
             MarkDirty();
         }));
 
@@ -326,7 +333,9 @@ public sealed class ControlCenterWindow : GlassWindowBase
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, dnd ? "Silent" : "Alerts", rDnd.X, rDnd.Y + 32, bw, 16, 10.5f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Center);
         _controls.Add(("dnd", rDnd, _ =>
         {
-            ConfigMgr.Update(c => c.Notifications.DoNotDisturb = !c.Notifications.DoNotDisturb);
+            bool nextDnd = !Config.Notifications.DoNotDisturb;
+            ConfigMgr.Update(c => c.Notifications.DoNotDisturb = nextDnd);
+            DndChanged?.Invoke(nextDnd);
             MarkDirty();
         }));
 
@@ -380,6 +389,7 @@ public sealed class ControlCenterWindow : GlassWindowBase
         {
             _audio.ToggleMute();
             (_volume, _muted, _) = _audio.GetMasterVolumeState();
+            VolumeChanged?.Invoke(_volume, _muted);
             MarkDirty();
         }));
 
@@ -439,25 +449,39 @@ public sealed class ControlCenterWindow : GlassWindowBase
     private void DrawSnapCard(ID2D1DeviceContext d2d, UiPalette pal, float x, float y, float w, float h)
     {
         CrystalUIHelpers.DrawHairlineCard(d2d, x, y, w, h, 15, pal);
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "WINDOW LAYOUT", x + 14, y + 8, 160, 14, 9.5f, pal.SubtleText, FontWeight.Bold);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "WINDOW LAYOUT", x + 14, y + 7, 130, 14, 9.5f, pal.SubtleText, FontWeight.Bold);
+
+        // Quick Capture & Clipboard Micro Pills in Header
+        var clipPill = new RectangleF(x + w - 122f, y + 5f, 52f, 19f);
+        CrystalUIHelpers.DrawRoundedRect(d2d, clipPill.X, clipPill.Y, clipPill.Width, clipPill.Height, 8f, _hoverId == "ccClip" ? pal.ControlHover : pal.ControlSurface, pal.HairlineStroke, 0.7f);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Clip", clipPill.X, clipPill.Y, clipPill.Width, clipPill.Height, 9.5f, pal.Accent, FontWeight.SemiBold, TextAlignment.Center, ParagraphAlignment.Center, false);
+        _controls.Add(("ccClip", clipPill, _ => { HideAnimated(-8f); ClipboardRequested?.Invoke(); }));
+
+        var snipPill = new RectangleF(x + w - 64f, y + 5f, 52f, 19f);
+        CrystalUIHelpers.DrawRoundedRect(d2d, snipPill.X, snipPill.Y, snipPill.Width, snipPill.Height, 8f, _hoverId == "ccSnip" ? pal.ControlHover : pal.ControlSurface, pal.HairlineStroke, 0.7f);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Snip", snipPill.X, snipPill.Y, snipPill.Width, snipPill.Height, 9.5f, pal.Accent, FontWeight.SemiBold, TextAlignment.Center, ParagraphAlignment.Center, false);
+        _controls.Add(("ccSnip", snipPill, _ => { Hide(); ScreenshotRequested?.Invoke(); }));
 
         var items = new (string Label, int Glyph, Action Act)[]
         {
             ("Left", 0, () => { if (SnapRequested != null) SnapRequested(SnapTarget.LeftHalf); else _windowMgr.SnapWindow(0, SnapTarget.LeftHalf, 12, 12); }),
             ("Right", 1, () => { if (SnapRequested != null) SnapRequested(SnapTarget.RightHalf); else _windowMgr.SnapWindow(0, SnapTarget.RightHalf, 12, 12); }),
-            ("Full", 2, () => { if (SnapRequested != null) SnapRequested(SnapTarget.Maximize); else _windowMgr.SnapWindow(0, SnapTarget.Maximize, 12, 12); }),
-            ("Center", 3, () => { if (SnapRequested != null) SnapRequested(SnapTarget.CenterFocus); else _windowMgr.SnapWindow(0, SnapTarget.CenterFocus, 12, 12); })
+            ("Top", 4, () => { if (SnapRequested != null) SnapRequested(SnapTarget.TopHalf); else _windowMgr.SnapWindow(0, SnapTarget.TopHalf, 12, 12); }),
+            ("Bottom", 5, () => { if (SnapRequested != null) SnapRequested(SnapTarget.BottomHalf); else _windowMgr.SnapWindow(0, SnapTarget.BottomHalf, 12, 12); }),
+            ("Center", 3, () => { if (SnapRequested != null) SnapRequested(SnapTarget.CenterFocus); else _windowMgr.SnapWindow(0, SnapTarget.CenterFocus, 12, 12); }),
+            ("Full", 2, () => { if (SnapRequested != null) SnapRequested(SnapTarget.Maximize); else _windowMgr.SnapWindow(0, SnapTarget.Maximize, 12, 12); })
         };
 
-        float bx = x + 12f;
-        float bw = (w - 24f - 18f) / 4f;
+        float bx = x + 10f;
+        float gap = 5f;
+        float bw = (w - 20f - gap * (items.Length - 1)) / items.Length;
         for (int i = 0; i < items.Length; i++)
         {
-            var r = new RectangleF(bx + i * (bw + 6f), y + 28f, bw, 42f);
+            var r = new RectangleF(bx + i * (bw + gap), y + 29f, bw, 42f);
             string id = $"snap:{i}";
             CrystalUIHelpers.DrawRoundedRect(d2d, r.X, r.Y, r.Width, r.Height, 10, _hoverId == id ? pal.ControlHover : pal.ControlSurface, pal.HairlineStroke, 0.7f);
-            CrystalUIHelpers.DrawSnapTileGlyph(d2d, r.X + r.Width * 0.5f, r.Y + 15f, 16f, pal.PrimaryText, items[i].Glyph);
-            CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, items[i].Label, r.X, r.Y + 24f, r.Width, 16, 10f, pal.SecondaryText, FontWeight.Medium, TextAlignment.Center);
+            CrystalUIHelpers.DrawSnapTileGlyph(d2d, r.X + r.Width * 0.5f, r.Y + 15f, 15f, pal.PrimaryText, items[i].Glyph);
+            CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, items[i].Label, r.X, r.Y + 25f, r.Width, 15, 9.2f, pal.SecondaryText, FontWeight.Medium, TextAlignment.Center);
             var act = items[i].Act;
             _controls.Add((id, r, _ => act()));
         }
@@ -493,6 +517,7 @@ public sealed class ControlCenterWindow : GlassWindowBase
         _audio.SetMasterVolumeScalar(t);
         _volume = t;
         _muted = t <= 0.005f;
+        VolumeChanged?.Invoke(_volume, _muted);
         MarkDirty();
     }
 
@@ -502,6 +527,7 @@ public sealed class ControlCenterWindow : GlassWindowBase
         int val = (int)Math.Round(_bright.Min + t * (_bright.Max - _bright.Min));
         _display.SetBrightness(val);
         _bright = _bright with { Current = val };
+        BrightnessChanged?.Invoke(val);
         MarkDirty();
     }
 }

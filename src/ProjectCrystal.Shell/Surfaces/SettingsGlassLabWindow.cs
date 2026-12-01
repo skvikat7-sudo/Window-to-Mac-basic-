@@ -662,6 +662,7 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
         y = AddInfoBox(d2d, pal, cx, y, cw, "Windows Notification Listener", _notifSvc.StatusNote);
         y += 10f;
         y = AddToggleRow(d2d, pal, "ntEn", "Enable Crystal Notification Center", cx, y, cw, Config.Notifications.Enabled, v => ConfigMgr.Update(c => c.Notifications.Enabled = v));
+        y = AddToggleRow(d2d, pal, "ntBanners", "Show Floating Live Notification & HUD Banners", cx, y, cw, Config.Notifications.ShowLiveBanners, v => ConfigMgr.Update(c => c.Notifications.ShowLiveBanners = v));
         y = AddToggleRow(d2d, pal, "ntDnd", "Do Not Disturb (Silence Popups)", cx, y, cw, Config.Notifications.DoNotDisturb, v => ConfigMgr.Update(c => c.Notifications.DoNotDisturb = v));
         y = AddToggleRow(d2d, pal, "ntGrp", "Group Notifications by Application", cx, y, cw, Config.Notifications.GroupByApp, v => ConfigMgr.Update(c => c.Notifications.GroupByApp = v));
         CrystalUIHelpers.DrawHairlineCard(d2d, cx, y + 4f, cw, 58f, 13f, pal);
@@ -672,13 +673,48 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
     {
         float y = 68f;
         y = AddToggleRow(d2d, pal, "wmHot", "Enable Global Desktop & Stage Hotkeys", cx, y, cw, Config.WindowManagement.EnableHotkeys, v => ConfigMgr.Update(c => c.WindowManagement.EnableHotkeys = v, true));
-        y = AddToggleRow(d2d, pal, "wmWork", "Reserve Top Work Area (when Menu Bar Auto-Hide is Off)", cx, y, cw, Config.WindowManagement.ReserveDesktopWorkArea, v => { ConfigMgr.Update(c => c.WindowManagement.ReserveDesktopWorkArea = v, true); _onRestartShellSurfaces(); });
+        y = AddToggleRow(d2d, pal, "wmSnapDrag", "Magnetic Drag-to-Snap Glass Bar near Top Edge", cx, y, cw, Config.WindowManagement.EnableSnapBarOnDrag, v => ConfigMgr.Update(c => c.WindowManagement.EnableSnapBarOnDrag = v, true));
+        y = AddToggleRow(d2d, pal, "wmClip", "Enable Clipboard History Vault (Ctrl+Alt+V)", cx, y, cw, Config.WindowManagement.EnableClipboardHistory, v => ConfigMgr.Update(c => c.WindowManagement.EnableClipboardHistory = v, true));
+        y = AddToggleRow(d2d, pal, "wmCornersEn", "Enable Interactive Hot Corners (Click Corners Below to Cycle)", cx, y, cw, Config.WindowManagement.HotCorners.Enabled, v => ConfigMgr.Update(c => c.WindowManagement.HotCorners.Enabled = v, true));
 
-        y += 6f;
+        // Hot Corners 2x2 interactive configurator
+        CrystalUIHelpers.DrawHairlineCard(d2d, cx, y + 2f, cw, 114f, 14f, pal);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "HOT CORNERS (SCREEN EDGE ACTIONS)", cx + 14f, y + 8f, cw - 28f, 15f, 9.2f, pal.Accent, FontWeight.Bold);
+
+        var hc = Config.WindowManagement.HotCorners;
+        var cornerDefs = new (string Id, string Name, HotCornerAction Action, Action<HotCornerAction> Apply)[]
+        {
+            ("hcTL", "Top Left", hc.TopLeft, a => ConfigMgr.Update(c => c.WindowManagement.HotCorners.TopLeft = a, true)),
+            ("hcTR", "Top Right", hc.TopRight, a => ConfigMgr.Update(c => c.WindowManagement.HotCorners.TopRight = a, true)),
+            ("hcBL", "Bottom Left", hc.BottomLeft, a => ConfigMgr.Update(c => c.WindowManagement.HotCorners.BottomLeft = a, true)),
+            ("hcBR", "Bottom Right", hc.BottomRight, a => ConfigMgr.Update(c => c.WindowManagement.HotCorners.BottomRight = a, true))
+        };
+        float cardW = (cw - 38f) * 0.5f;
+        for (int i = 0; i < cornerDefs.Length; i++)
+        {
+            int col = i % 2;
+            int row = i / 2;
+            var cd = cornerDefs[i];
+            var cr = new RectangleF(cx + 14f + col * (cardW + 10f), y + 28f + row * 40f, cardW, 34f);
+            bool active = hc.Enabled && cd.Action != HotCornerAction.None;
+            CrystalUIHelpers.DrawRoundedRect(d2d, cr.X, cr.Y, cr.Width, cr.Height, 10f,
+                active ? pal.AccentSoft : pal.ControlSurface, active ? pal.Accent : pal.HairlineStroke, active ? 0.95f : 0.7f);
+            CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, cd.Name, cr.X + 12f, cr.Y, 94f, cr.Height, 11f, pal.SecondaryText, FontWeight.SemiBold);
+            CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, FormatHotCornerAction(cd.Action), cr.X + 102f, cr.Y, cr.Width - 114f, cr.Height, 11f, active ? pal.Accent : pal.PrimaryText, FontWeight.Bold, TextAlignment.Trailing);
+            _controls.Add((cd.Id, cr, _ =>
+            {
+                var next = NextHotCornerAction(cd.Action);
+                cd.Apply(next);
+                _statusToast = $"{cd.Name} Hot Corner → {FormatHotCornerAction(next)}";
+                MarkDirty();
+            }));
+        }
+        y += 122f;
+
         y = AddInfoBox(d2d, pal, cx, y, cw, "Global Shortcut Bindings",
-            $"Launcher: {Config.WindowManagement.LauncherShortcut}  |  Exposé: {Config.WindowManagement.ExposeShortcut}  |  Control Center: {Config.WindowManagement.ControlCenterShortcut}\nSnap Left/Right/Max: {Config.WindowManagement.SnapLeftShortcut}, {Config.WindowManagement.SnapRightShortcut}, {Config.WindowManagement.SnapMaximizeShortcut}");
+            $"Launcher: {Config.WindowManagement.LauncherShortcut}  |  Exposé: {Config.WindowManagement.ExposeShortcut}  |  Clipboard: {Config.WindowManagement.ClipboardShortcut}  |  Capture: {Config.WindowManagement.ScreenshotShortcut}\nControl Center: {Config.WindowManagement.ControlCenterShortcut}  |  Notifications: {Config.WindowManagement.NotificationCenterShortcut}  |  Snap: Ctrl+Alt+Left/Right/M");
 
-        y += 14f;
+        y += 10f;
         var rowBtns = new (string Label, int GlyphMode, Action Act)[]
         {
             ("App Spotlight", 3, _onOpenLauncher),
@@ -690,15 +726,38 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
         float bw = (cw - 30f) / 4f;
         foreach (var b in rowBtns)
         {
-            var r = new RectangleF(bx, y, bw, 56f);
+            var r = new RectangleF(bx, y, bw, 52f);
             CrystalUIHelpers.DrawHairlineCard(d2d, r.X, r.Y, r.Width, r.Height, 12f, pal, true);
-            CrystalUIHelpers.DrawSnapTileGlyph(d2d, r.X + r.Width * 0.5f, r.Y + 20f, 18f, pal.Accent, b.GlyphMode);
-            CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, b.Label, r.X, r.Y + 32f, r.Width, 20f, 11f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Center);
+            CrystalUIHelpers.DrawSnapTileGlyph(d2d, r.X + r.Width * 0.5f, r.Y + 18f, 17f, pal.Accent, b.GlyphMode);
+            CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, b.Label, r.X, r.Y + 30f, r.Width, 18f, 11f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Center);
             var act = b.Act;
             _controls.Add(($"wmBtn:{b.Label}", r, _ => act()));
             bx += bw + 10f;
         }
     }
+
+    private static HotCornerAction NextHotCornerAction(HotCornerAction cur)
+    {
+        var values = Enum.GetValues<HotCornerAction>();
+        int idx = Array.IndexOf(values, cur);
+        return values[(idx + 1) % values.Length];
+    }
+
+    private static string FormatHotCornerAction(HotCornerAction action) => action switch
+    {
+        HotCornerAction.None => "Disabled",
+        HotCornerAction.Expose => "Exposé Stage",
+        HotCornerAction.Launcher => "App Spotlight",
+        HotCornerAction.ControlCenter => "Control Center",
+        HotCornerAction.NotificationCenter => "Notifications",
+        HotCornerAction.ShowDesktop => "Show Desktop",
+        HotCornerAction.ClipboardHistory => "Clipboard Vault",
+        HotCornerAction.Screenshot => "Screenshot Snip",
+        HotCornerAction.PowerVibes => "Power Vibes",
+        HotCornerAction.ToggleTheme => "Dark / Light",
+        HotCornerAction.GlassLab => "Glass Studio",
+        _ => action.ToString()
+    };
 
     private void DrawPerformanceTab(ID2D1DeviceContext d2d, UiPalette pal, float cx, float cw)
     {

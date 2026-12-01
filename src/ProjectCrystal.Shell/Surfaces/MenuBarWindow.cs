@@ -30,6 +30,9 @@ public sealed class MenuBarWindow : GlassWindowBase
     private readonly Action _onToggleMute;
     private readonly Action? _onShowDesktop;
     private readonly Action? _onOpenPowerMenu;
+    private readonly Action? _onOpenClipboard;
+    private readonly Action? _onCaptureScreen;
+    private readonly Func<string?>? _focusTimerTextProvider;
 
     private string _activeAppName = "Desktop";
     private WindowInfo? _activeWindow;
@@ -72,7 +75,10 @@ public sealed class MenuBarWindow : GlassWindowBase
         Action<float> onAdjustVolumeDelta,
         Action onToggleMute,
         Action? onShowDesktop = null,
-        Action? onOpenPowerMenu = null)
+        Action? onOpenPowerMenu = null,
+        Action? onOpenClipboard = null,
+        Action? onCaptureScreen = null,
+        Func<string?>? focusTimerTextProvider = null)
         : base(gpu, configMgr, backdrop, noActivate: true, topMost: true)
     {
         _monitorBounds = monitorBounds;
@@ -90,6 +96,9 @@ public sealed class MenuBarWindow : GlassWindowBase
         _onToggleMute = onToggleMute;
         _onShowDesktop = onShowDesktop;
         _onOpenPowerMenu = onOpenPowerMenu;
+        _onOpenClipboard = onOpenClipboard;
+        _onCaptureScreen = onCaptureScreen;
+        _focusTimerTextProvider = focusTimerTextProvider;
 
         bool autoHide = Config.MenuBar.AutoHide;
         _wantVisible = !autoHide;
@@ -422,6 +431,36 @@ public sealed class MenuBarWindow : GlassWindowBase
         CrystalUIHelpers.DrawControlCenterIcon(d2d, ccRect.X + 14f, barTop + barH * 0.5f, 15f, pal.PrimaryText);
         _hitZones.Add(("cc", ccRect, _onToggleControlCenter));
         rx -= 4f;
+
+        if (_onCaptureScreen != null)
+        {
+            rx -= 26f;
+            var camRect = new RectangleF(rx, barTop + 3f, 26f, barH - 6f);
+            CrystalUIHelpers.DrawCameraIcon(d2d, camRect.X + 13f, barTop + barH * 0.5f, 13.5f, pal.PrimaryText);
+            _hitZones.Add(("snip", camRect, _onCaptureScreen));
+            rx -= 3f;
+        }
+
+        if (_onOpenClipboard != null)
+        {
+            rx -= 26f;
+            var clipRect = new RectangleF(rx, barTop + 3f, 26f, barH - 6f);
+            CrystalUIHelpers.DrawClipboardIcon(d2d, clipRect.X + 13f, barTop + barH * 0.5f, 13.5f, pal.PrimaryText);
+            _hitZones.Add(("clip", clipRect, _onOpenClipboard));
+            rx -= 3f;
+        }
+
+        string? focusTxt = _focusTimerTextProvider?.Invoke();
+        if (!string.IsNullOrEmpty(focusTxt))
+        {
+            float fw = 58f;
+            rx -= fw;
+            var focusR = new RectangleF(rx, barTop + 4f, fw, barH - 8f);
+            CrystalUIHelpers.DrawRoundedRect(d2d, focusR.X, focusR.Y, focusR.Width, focusR.Height, (barH - 8f) * 0.5f, pal.AccentSoft, new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.5f), 0.7f);
+            CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, focusTxt, focusR.X, focusR.Y, focusR.Width, focusR.Height, 10.2f, pal.Accent, FontWeight.Bold, TextAlignment.Center, ParagraphAlignment.Center, false);
+            _hitZones.Add(("focus", focusR, _onToggleNotificationCenter));
+            rx -= 4f;
+        }
 
         // Search
         rx -= 26f;

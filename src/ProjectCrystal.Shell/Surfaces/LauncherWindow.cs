@@ -25,6 +25,12 @@ public sealed class LauncherWindow : GlassWindowBase
 
     public event Action<AppEntry>? LaunchAppRequested;
     public event Action<nint>? RestoreWindowRequested;
+    public event Action? ClipboardRequested;
+    public event Action? ScreenshotRequested;
+    public event Action? PowerMenuRequested;
+    public event Action<int>? StartFocusTimerRequested;
+    public event Action<bool>? ThemeChangedRequested;
+    public event Action? DndToggledRequested;
 
     private readonly InstalledAppsService _appsService;
     private readonly IconTextureRegistry _icons;
@@ -133,7 +139,7 @@ public sealed class LauncherWindow : GlassWindowBase
         _selectedIdx = Math.Clamp(_selectedIdx, 0, Math.Max(0, _filtered.Count - 1));
     }
 
-    private static string? TryEvaluateQuickCommand(string raw)
+    public static string? TryEvaluateQuickCommand(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return null;
         string trimmed = raw.Trim();
@@ -147,23 +153,67 @@ public sealed class LauncherWindow : GlassWindowBase
             }
             catch { return null; }
         }
-        return trimmed.ToLowerInvariant() switch
+
+        string lower = trimmed.ToLowerInvariant();
+        if (lower.StartsWith("g ") || lower.StartsWith("web ") || lower.StartsWith("search "))
+        {
+            string q = trimmed[(trimmed.IndexOf(' ') + 1)..].Trim();
+            if (!string.IsNullOrEmpty(q))
+                return $"Web Search: \"{q}\"";
+        }
+        if (lower.StartsWith("timer"))
+        {
+            int mins = lower.Contains("25") ? 25 : (lower.Contains("5") && !lower.Contains("15") ? 5 : 15);
+            return $"Start DeskMinder {mins}-Minute Focus Sprint";
+        }
+
+        return lower switch
         {
             "dark" => "Switch Windows to Dark Appearance",
             "light" => "Switch Windows to Light Appearance",
             "expose" or "windows" => "Open Exposé Stage Overview",
             "glass" or "lab" or "settings" => "Open Project Crystal Glass Studio",
+            "clip" or "clipboard" or "paste" => "Open Clipboard History Vault (Ctrl+Alt+V)",
+            "shot" or "snip" or "screenshot" => "Capture Region Screenshot (Ctrl+Alt+S)",
+            "dnd" or "silent" or "mute" => "Toggle Do Not Disturb Mode",
+            "power" or "shutdown" or "restart" or "sleep" => "Open Interactive Power Vibes Menu",
+            "lock" => "Lock Windows Workstation",
+            "bin" or "trash" or "recycle" => "Open Recycle Bin",
             _ => null
         };
     }
 
     private void ExecuteSelected()
     {
-        string cmd = _query.Trim().ToLowerInvariant();
-        if (cmd == "dark") { DisplayBrightnessService.SetWindowsDarkMode(true); HideAnimated(-12f); return; }
-        if (cmd == "light") { DisplayBrightnessService.SetWindowsDarkMode(false); HideAnimated(-12f); return; }
+        string trimmed = _query.Trim();
+        string cmd = trimmed.ToLowerInvariant();
+        if (cmd == "dark") { DisplayBrightnessService.SetWindowsDarkMode(true); ThemeChangedRequested?.Invoke(true); HideAnimated(-12f); return; }
+        if (cmd == "light") { DisplayBrightnessService.SetWindowsDarkMode(false); ThemeChangedRequested?.Invoke(false); HideAnimated(-12f); return; }
         if (cmd is "expose" or "windows") { HideAnimated(-12f); _onOpenExpose(); return; }
         if (cmd is "glass" or "lab" or "settings") { HideAnimated(-12f); _onOpenSettings(); return; }
+        if (cmd is "clip" or "clipboard" or "paste") { HideAnimated(-12f); ClipboardRequested?.Invoke(); return; }
+        if (cmd is "shot" or "snip" or "screenshot") { Hide(); ScreenshotRequested?.Invoke(); return; }
+        if (cmd is "dnd" or "silent" or "mute") { DndToggledRequested?.Invoke(); HideAnimated(-12f); return; }
+        if (cmd is "power" or "shutdown" or "restart" or "sleep") { HideAnimated(-12f); PowerMenuRequested?.Invoke(); return; }
+        if (cmd == "lock") { Hide(); ProjectCrystal.Native.Interop.Win32Interop.LockWorkStation(); return; }
+        if (cmd is "bin" or "trash" or "recycle") { HideAnimated(-12f); try { Process.Start(new ProcessStartInfo("explorer.exe", "shell:RecycleBinFolder") { UseShellExecute = true }); } catch { } return; }
+        if (cmd.StartsWith("timer"))
+        {
+            int mins = cmd.Contains("25") ? 25 : (cmd.Contains("5") && !cmd.Contains("15") ? 5 : 15);
+            StartFocusTimerRequested?.Invoke(mins);
+            HideAnimated(-12f);
+            return;
+        }
+        if (cmd.StartsWith("g ") || cmd.StartsWith("web ") || cmd.StartsWith("search "))
+        {
+            string q = trimmed[(trimmed.IndexOf(' ') + 1)..].Trim();
+            if (!string.IsNullOrEmpty(q))
+            {
+                OpenWebSearch(q);
+                HideAnimated(-12f);
+                return;
+            }
+        }
         if (!string.IsNullOrEmpty(_calcResult) && _query.TrimStart().StartsWith("="))
         {
             try
@@ -173,6 +223,13 @@ public sealed class LauncherWindow : GlassWindowBase
                 MarkDirty();
             }
             catch { }
+            return;
+        }
+
+        if (_filtered.Count == 0 && !string.IsNullOrWhiteSpace(trimmed))
+        {
+            OpenWebSearch(trimmed);
+            HideAnimated(-12f);
             return;
         }
 
@@ -201,6 +258,16 @@ public sealed class LauncherWindow : GlassWindowBase
                 _appsService.LaunchApp(app.LaunchTarget, app.Arguments);
             }
         }
+    }
+
+    private static void OpenWebSearch(string query)
+    {
+        try
+        {
+            string url = "https://www.google.com/search?q=" + Uri.EscapeDataString(query);
+            Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true });
+        }
+        catch { }
     }
 
     private WindowInfo? FindRunningWindow(AppEntry app)
@@ -447,8 +514,13 @@ public sealed class LauncherWindow : GlassWindowBase
 
         float bodyTopY = 84f;
 
-        // 2. Editorial Inline Math / Command Hero Showcase Banner (if triggered)
-        if (!string.IsNullOrEmpty(calcResult))
+        // 2. Editorial Inline Math / Command / Web-Fallback Hero Showcase Banner
+        string? effectiveBanner = !string.IsNullOrEmpty(calcResult)
+            ? calcResult
+            : (filtered.Count == 0 && !string.IsNullOrWhiteSpace(query)
+                ? $"Search Web for \"{query.Trim()}\""
+                : null);
+        if (!string.IsNullOrEmpty(effectiveBanner))
         {
             float heroH = 44f;
             CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, 18f, bodyTopY, width - 36f, heroH, 13f,
@@ -457,8 +529,8 @@ public sealed class LauncherWindow : GlassWindowBase
             CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, 18f, bodyTopY, width - 36f, heroH, 13f,
                 new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.65f), new Color4(1f, 1f, 1f, 0.14f), 1.0f);
             CrystalUIHelpers.DrawCrystalEmblem(d2d, 40f, bodyTopY + heroH * 0.5f, 18f, pal.Accent);
-            CrystalUIHelpers.DrawTextCrisp(d2d, dw, calcResult, 62f, bodyTopY + 3f, width - 220f, 24f, 16f, pal.PrimaryText, FontWeight.Bold);
-            string sub = string.IsNullOrEmpty(copiedToast) ? "Instant Evaluation  •  Press Enter to execute or copy" : copiedToast;
+            CrystalUIHelpers.DrawTextCrisp(d2d, dw, effectiveBanner, 62f, bodyTopY + 3f, width - 220f, 24f, 16f, pal.PrimaryText, FontWeight.Bold);
+            string sub = string.IsNullOrEmpty(copiedToast) ? "Instant Command  •  Press Enter to run" : copiedToast;
             CrystalUIHelpers.DrawTextCrisp(d2d, dw, sub, 62f, bodyTopY + 23f, width - 220f, 16f, 10f, pal.SecondaryText);
             CrystalUIHelpers.DrawLuxuryKeycap(d2d, dw, "Enter  Run", width - 120f, bodyTopY + 11f, 22f, pal, true);
             bodyTopY += heroH + 10f;

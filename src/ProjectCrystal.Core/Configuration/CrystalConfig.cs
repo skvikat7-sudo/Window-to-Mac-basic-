@@ -11,6 +11,20 @@ public enum QualityPreset { Auto, Ultra, Balanced, Eco }
 public enum ShellOperatingMode { SafeDesktop, AdvancedShellIntegration }
 public enum WindowsTaskbarMode { AutoHideAndReplace, WindowsAutoHideOnly, KeepVisible }
 public enum ReducedMotionMode { FollowWindows, AlwaysReduce, AlwaysFull }
+public enum HotCornerAction
+{
+    None,
+    Expose,
+    Launcher,
+    ControlCenter,
+    NotificationCenter,
+    ShowDesktop,
+    ClipboardHistory,
+    Screenshot,
+    PowerVibes,
+    ToggleTheme,
+    GlassLab
+}
 
 public sealed class CrystalConfig
 {
@@ -128,17 +142,19 @@ public sealed class WidgetsConfig
     public bool Enabled { get; set; } = true;
     public string WeatherLocation { get; set; } = "Auto";
     public bool UseFahrenheit { get; set; } = false;
+    public string QuickNoteText { get; set; } = "Crystal Scratchpad\n• Click Paste or type to jot ideas\n• Drag any widget freely on desktop";
     public List<WidgetPlacement> Items { get; set; } = new()
     {
         new WidgetPlacement { Id = "clock", Title = "Clock & Date", Kind = WidgetKind.Clock, Enabled = true, X = 36, Y = 56, Width = 280, Height = 128 },
         new WidgetPlacement { Id = "weather", Title = "Weather", Kind = WidgetKind.Weather, Enabled = true, X = 36, Y = 198, Width = 280, Height = 144 },
         new WidgetPlacement { Id = "telemetry", Title = "System Monitor", Kind = WidgetKind.Telemetry, Enabled = true, X = 36, Y = 356, Width = 280, Height = 184 },
         new WidgetPlacement { Id = "media", Title = "Now Playing", Kind = WidgetKind.Media, Enabled = true, X = 36, Y = 554, Width = 280, Height = 124 },
-        new WidgetPlacement { Id = "calendar", Title = "Calendar", Kind = WidgetKind.Calendar, Enabled = false, X = 332, Y = 56, Width = 272, Height = 228 }
+        new WidgetPlacement { Id = "calendar", Title = "Calendar", Kind = WidgetKind.Calendar, Enabled = false, X = 332, Y = 56, Width = 272, Height = 228 },
+        new WidgetPlacement { Id = "note", Title = "Quick Notes", Kind = WidgetKind.Note, Enabled = false, X = 332, Y = 300, Width = 272, Height = 172 }
     };
 }
 
-public enum WidgetKind { Clock, Calendar, Weather, Telemetry, Media }
+public enum WidgetKind { Clock, Calendar, Weather, Telemetry, Media, Note }
 
 public sealed class WidgetPlacement
 {
@@ -170,11 +186,34 @@ public sealed class WindowManagementConfig
     public string ExposeShortcut { get; set; } = "Ctrl+Alt+Up";
     public string ControlCenterShortcut { get; set; } = "Ctrl+Alt+C";
     public string NotificationCenterShortcut { get; set; } = "Ctrl+Alt+N";
+    public string ClipboardShortcut { get; set; } = "Ctrl+Alt+V";
+    public string ScreenshotShortcut { get; set; } = "Ctrl+Alt+S";
     public string SnapLeftShortcut { get; set; } = "Ctrl+Alt+Left";
     public string SnapRightShortcut { get; set; } = "Ctrl+Alt+Right";
     public string SnapMaximizeShortcut { get; set; } = "Ctrl+Alt+M";
     public bool ReserveDesktopWorkArea { get; set; } = false;
     public bool EnableSnapBarOnDrag { get; set; } = true;
+    public bool EnableClipboardHistory { get; set; } = true;
+    public HotCornersConfig HotCorners { get; set; } = new();
+}
+
+public sealed class HotCornersConfig
+{
+    public bool Enabled { get; set; } = true;
+    public int TriggerBandPx { get; set; } = 10;
+    public int DwellMs { get; set; } = 260;
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public HotCornerAction TopLeft { get; set; } = HotCornerAction.Expose;
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public HotCornerAction TopRight { get; set; } = HotCornerAction.None;
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public HotCornerAction BottomLeft { get; set; } = HotCornerAction.None;
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public HotCornerAction BottomRight { get; set; } = HotCornerAction.ShowDesktop;
 }
 
 public sealed class PerformanceConfig

@@ -45,12 +45,14 @@ public static class Win32Interop
     public const uint SWP_HIDEWINDOW = 0x0080;
 
     public const int WM_HOTKEY = 0x0312;
+    public const int WM_CLIPBOARDUPDATE = 0x031D;
     public const int WM_CLOSE = 0x0010;
     public const int WM_SYSCOMMAND = 0x0112;
     public const nint SC_MINIMIZE = 0xF020;
     public const int WM_SETTINGCHANGE = 0x001A;
     public const int WM_NCHITTEST = 0x0084;
     public const int HTTRANSPARENT = -1;
+    public const int VK_LBUTTON = 0x01;
 
     public const int DWMWA_TRANSITIONS_FORCEDISABLED = 3;
     public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
@@ -459,6 +461,18 @@ public static class Win32Interop
 
     [DllImport("user32.dll")]
     public static extern bool UnhookWinEvent(nint hWinEventHook);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool AddClipboardFormatListener(nint hwnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool RemoveClipboardFormatListener(nint hwnd);
+
+    [DllImport("user32.dll")]
+    public static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool LockWorkStation();
 
     [DllImport("gdi32.dll")]
     public static extern nint CreateCompatibleDC(nint hdc);
