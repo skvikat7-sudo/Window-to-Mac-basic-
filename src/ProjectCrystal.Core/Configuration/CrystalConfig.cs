@@ -23,7 +23,11 @@ public enum HotCornerAction
     Screenshot,
     PowerVibes,
     ToggleTheme,
-    GlassLab
+    GlassLab,
+    AppSwitcher,
+    ColorPicker,
+    ToggleKeepAwake,
+    PinActiveWindow
 }
 
 public sealed class CrystalConfig
@@ -188,6 +192,10 @@ public sealed class WindowManagementConfig
     public string NotificationCenterShortcut { get; set; } = "Ctrl+Alt+N";
     public string ClipboardShortcut { get; set; } = "Ctrl+Alt+V";
     public string ScreenshotShortcut { get; set; } = "Ctrl+Alt+S";
+    public string AppSwitcherShortcut { get; set; } = "Ctrl+Alt+Tab";
+    public string ColorPickerShortcut { get; set; } = "Ctrl+Alt+P";
+    public string PinWindowShortcut { get; set; } = "Ctrl+Alt+T";
+    public string KeepAwakeShortcut { get; set; } = "Ctrl+Alt+A";
     public string SnapLeftShortcut { get; set; } = "Ctrl+Alt+Left";
     public string SnapRightShortcut { get; set; } = "Ctrl+Alt+Right";
     public string SnapMaximizeShortcut { get; set; } = "Ctrl+Alt+M";

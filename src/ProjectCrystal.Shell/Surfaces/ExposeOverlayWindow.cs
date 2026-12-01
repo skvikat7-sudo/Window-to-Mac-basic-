@@ -185,7 +185,7 @@ public sealed class ExposeOverlayWindow : GlassWindowBase
         var pal = CrystalUIHelpers.GetPalette(IsDarkModeActive(), Config.Appearance.AccentColorHex);
 
         // Top Stage Control Island
-        float barW = 616f;
+        float barW = 720f;
         float barX = (Width - barW) * 0.5f;
         CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, barX, 22, barW, 54, 22, new Color4(1f, 1f, 1f, 0.45f), new Color4(1f, 1f, 1f, 0.12f), 1.0f);
 
@@ -193,24 +193,28 @@ public sealed class ExposeOverlayWindow : GlassWindowBase
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Exposé Stage", barX + 54f, 24f, 124f, 28f, 14f, pal.PrimaryText, FontWeight.Bold);
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, $"{_windows.Count} Open Windows", barX + 54f, 45f, 140f, 20f, 10f, pal.Accent, FontWeight.SemiBold);
 
-        var prevSpace = new RectangleF(barX + 206, 33, 94, 32);
-        var nextSpace = new RectangleF(barX + 306, 33, 94, 32);
-        var deskBtn = new RectangleF(barX + 406, 33, 108, 32);
-        var closeBtn = new RectangleF(barX + 522, 33, 78, 32);
+        var prevSpace = new RectangleF(barX + 196, 33, 94, 32);
+        var nextSpace = new RectangleF(barX + 296, 33, 94, 32);
+        var splitBtn = new RectangleF(barX + 396, 33, 96, 32);
+        var deskBtn = new RectangleF(barX + 498, 33, 112, 32);
+        var closeBtn = new RectangleF(barX + 618, 33, 84, 32);
 
         CrystalUIHelpers.DrawHairlineCard(d2d, prevSpace.X, prevSpace.Y, prevSpace.Width, prevSpace.Height, 10, pal);
         CrystalUIHelpers.DrawHairlineCard(d2d, nextSpace.X, nextSpace.Y, nextSpace.Width, nextSpace.Height, 10, pal);
+        CrystalUIHelpers.DrawHairlineCard(d2d, splitBtn.X, splitBtn.Y, splitBtn.Width, splitBtn.Height, 10, pal);
         CrystalUIHelpers.DrawHairlineCard(d2d, deskBtn.X, deskBtn.Y, deskBtn.Width, deskBtn.Height, 10, pal);
         CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, closeBtn.X, closeBtn.Y, closeBtn.Width, closeBtn.Height, 10,
             pal.Accent, new Color4(pal.Accent.R * 0.72f, pal.Accent.G * 0.72f, pal.Accent.B * 0.90f, 0.96f));
 
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "‹ Prev Space", prevSpace.X, prevSpace.Y, prevSpace.Width, prevSpace.Height, 11f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Center);
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Next Space ›", nextSpace.X, nextSpace.Y, nextSpace.Width, nextSpace.Height, 11f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Center);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Split Top 2", splitBtn.X, splitBtn.Y, splitBtn.Width, splitBtn.Height, 11f, pal.Accent, FontWeight.Bold, TextAlignment.Center);
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Show Desktop", deskBtn.X, deskBtn.Y, deskBtn.Width, deskBtn.Height, 11f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Center);
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Done", closeBtn.X, closeBtn.Y, closeBtn.Width, closeBtn.Height, 11.5f, new Color4(1f, 1f, 1f, 1f), FontWeight.Bold, TextAlignment.Center);
 
         _headerButtons.Add((prevSpace, () => { CloseOverlay(); _windowMgr.SwitchVirtualDesktop(false); }));
         _headerButtons.Add((nextSpace, () => { CloseOverlay(); _windowMgr.SwitchVirtualDesktop(true); }));
+        _headerButtons.Add((splitBtn, () => { CloseOverlay(); _windowMgr.ArrangeTopTwoSideBySide(Config.MenuBar.Height, Config.Dock.AutoHide ? 12 : 84); }));
         _headerButtons.Add((deskBtn, () => { CloseOverlay(); _windowMgr.ToggleShowDesktop(); }));
         _headerButtons.Add((closeBtn, () => CloseOverlay()));
 

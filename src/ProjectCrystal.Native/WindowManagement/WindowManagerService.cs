@@ -328,6 +328,80 @@ public sealed class WindowManagerService
         if (hwnd != 0) Win32Interop.PostMessage(hwnd, Win32Interop.WM_CLOSE, 0, 0);
     }
 
+    public bool IsWindowAlwaysOnTop(nint hwnd)
+    {
+        if (hwnd == 0 || !Win32Interop.IsWindow(hwnd)) return false;
+        int exStyle = Win32Interop.GetWindowLong(hwnd, Win32Interop.GWL_EXSTYLE);
+        return (exStyle & Win32Interop.WS_EX_TOPMOST) != 0;
+    }
+
+    public bool ToggleAlwaysOnTop(nint hwnd)
+    {
+        if (hwnd == 0) hwnd = _lastExternalForeground;
+        if (hwnd == 0 || !Win32Interop.IsWindow(hwnd)) return false;
+
+        bool currentlyPinned = IsWindowAlwaysOnTop(hwnd);
+        nint insertAfter = currentlyPinned ? Win32Interop.HWND_NOTOPMOST : Win32Interop.HWND_TOPMOST;
+        Win32Interop.SetWindowPos(hwnd, insertAfter, 0, 0, 0, 0,
+            Win32Interop.SWP_NOMOVE | Win32Interop.SWP_NOSIZE | Win32Interop.SWP_NOACTIVATE);
+        return !currentlyPinned;
+    }
+
+    public int GetWindowOpacityPercent(nint hwnd)
+    {
+        if (hwnd == 0 || !Win32Interop.IsWindow(hwnd)) return 100;
+        int exStyle = Win32Interop.GetWindowLong(hwnd, Win32Interop.GWL_EXSTYLE);
+        if ((exStyle & Win32Interop.WS_EX_LAYERED) != 0
+            && Win32Interop.GetLayeredWindowAttributes(hwnd, out _, out byte alpha, out uint flags)
+            && (flags & Win32Interop.LWA_ALPHA) != 0)
+        {
+            return Math.Clamp((int)Math.Round(alpha * 100.0 / 255.0), 30, 100);
+        }
+        return 100;
+    }
+
+    public int CycleWindowOpacity(nint hwnd)
+    {
+        if (hwnd == 0) hwnd = _lastExternalForeground;
+        if (hwnd == 0 || !Win32Interop.IsWindow(hwnd)) return 100;
+
+        int curPct = GetWindowOpacityPercent(hwnd);
+        int nextPct = curPct > 94 ? 86 : (curPct > 78 ? 72 : 100);
+        int exStyle = Win32Interop.GetWindowLong(hwnd, Win32Interop.GWL_EXSTYLE);
+
+        if (nextPct >= 100)
+        {
+            if ((exStyle & Win32Interop.WS_EX_LAYERED) != 0)
+            {
+                Win32Interop.SetLayeredWindowAttributes(hwnd, 0, 255, Win32Interop.LWA_ALPHA);
+                Win32Interop.SetWindowLong(hwnd, Win32Interop.GWL_EXSTYLE, exStyle & ~Win32Interop.WS_EX_LAYERED);
+            }
+            return 100;
+        }
+
+        if ((exStyle & Win32Interop.WS_EX_LAYERED) == 0)
+            Win32Interop.SetWindowLong(hwnd, Win32Interop.GWL_EXSTYLE, exStyle | Win32Interop.WS_EX_LAYERED);
+        byte alpha = (byte)Math.Clamp((int)Math.Round(nextPct * 255.0 / 100.0), 80, 255);
+        Win32Interop.SetLayeredWindowAttributes(hwnd, 0, alpha, Win32Interop.LWA_ALPHA);
+        return nextPct;
+    }
+
+    public int ArrangeTopTwoSideBySide(int topMenuHeight = 34, int bottomDockReserve = 82)
+    {
+        var candidates = GetOpenWindows().Where(w => !w.IsMinimized).Take(2).ToList();
+        if (candidates.Count == 0) return 0;
+        if (candidates.Count == 1)
+        {
+            SnapWindow(candidates[0].Handle, SnapTarget.LeftHalf, topMenuHeight, bottomDockReserve);
+            return 1;
+        }
+
+        SnapWindow(candidates[0].Handle, SnapTarget.LeftHalf, topMenuHeight, bottomDockReserve);
+        SnapWindow(candidates[1].Handle, SnapTarget.RightHalf, topMenuHeight, bottomDockReserve);
+        FocusWindow(candidates[0].Handle);
+        return 2;
+    }
+
     public bool SnapWindow(nint hwnd, SnapTarget target, int topMenuHeight = 34, int bottomDockReserve = 82)
     {
         if (hwnd == 0) hwnd = _lastExternalForeground;

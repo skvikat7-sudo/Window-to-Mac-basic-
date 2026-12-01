@@ -56,6 +56,7 @@ public sealed class ShellCoordinator : IDisposable
     private readonly WeatherService _weatherSvc = new();
     private readonly WindowManagerService _windowMgr = new();
     private readonly ClipboardMonitorService _clipboardSvc = new();
+    private readonly KeepAwakeService _keepAwakeSvc = new();
     private readonly HotCornersTracker _hotCorners = new();
     private readonly ShellIntegrationService _shellSvc;
     private readonly IconTextureRegistry _icons;
@@ -75,6 +76,8 @@ public sealed class ShellCoordinator : IDisposable
     private ScreenCaptureOverlayWindow? _snipOverlay;
     private SnapBarOverlayWindow? _snapBar;
     private DockStackPopoverWindow? _stackPopover;
+    private AppSwitcherWindow? _appSwitcher;
+    private ColorPickerOverlayWindow? _colorPicker;
     private readonly HashSet<uint> _seenNotificationIds = new();
     private bool _seededTelemetry;
     private nint _draggingExternalHwnd;
@@ -277,7 +280,12 @@ public sealed class ShellCoordinator : IDisposable
             _gpu, _configMgr, _backdrop,
             _audioSvc, _displaySvc, _networkSvc, _mediaSvc, _windowMgr,
             () => OpenGlassLab(),
-            OpenExpose);
+            OpenExpose,
+            ToggleKeepAwakeMode,
+            () => _keepAwakeSvc.IsAwake,
+            () => StartColorPicker(),
+            ArrangeSideBySide,
+            TogglePinActiveWindow);
         _controlCenter.SnapRequested += t => SnapWindowWithMorph(0, t);
         _controlCenter.PowerMenuRequested += ShowShutdownVibe;
         _controlCenter.ClipboardRequested += OpenClipboardHistory;
@@ -325,6 +333,20 @@ public sealed class ShellCoordinator : IDisposable
         _snapBar = new SnapBarOverlayWindow(_gpu, _configMgr, _backdrop);
         _stackPopover = new DockStackPopoverWindow(_gpu, _configMgr, _backdrop, _icons);
 
+        _appSwitcher = new AppSwitcherWindow(
+            _gpu, _configMgr, _backdrop, _windowMgr, _icons,
+            hwnd => RestoreWindowWithGenie(hwnd),
+            hwnd => MinimizeWindowWithGenie(hwnd),
+            hwnd => CloseWindowWithGenie(hwnd));
+
+        _colorPicker = new ColorPickerOverlayWindow(
+            _gpu, _configMgr, _clipboardSvc,
+            (sample, formatted) =>
+            {
+                var c4 = new Color4(sample.R / 255f, sample.G / 255f, sample.B / 255f, 1f);
+                _hud?.ShowSystemOsd("EYEDROPPER", $"Copied {formatted}", $"{sample.RgbText}  •  {sample.HslText}", null, HudGlyph.ColorSwatch, 2400, customAccent: c4);
+            });
+
         _launcher = new LauncherWindow(
             _gpu, _configMgr, _backdrop,
             _appsSvc, _icons, _windowMgr,
@@ -339,6 +361,12 @@ public sealed class ShellCoordinator : IDisposable
         _launcher.ClipboardRequested += OpenClipboardHistory;
         _launcher.ScreenshotRequested += StartScreenCapture;
         _launcher.PowerMenuRequested += ShowShutdownVibe;
+        _launcher.ColorPickerRequested += () => StartColorPicker();
+        _launcher.KeepAwakeRequested += ToggleKeepAwakeMode;
+        _launcher.PinWindowRequested += TogglePinActiveWindow;
+        _launcher.ArrangeSplitRequested += ArrangeSideBySide;
+        _launcher.AppSwitcherRequested += OpenAppSwitcher;
+        _launcher.OpenWallpapersRequested += () => OpenGlassLab("Appearance");
         _launcher.StartFocusTimerRequested += mins =>
         {
             _notificationCenter?.StartFocusMinutes(mins);
@@ -367,7 +395,23 @@ public sealed class ShellCoordinator : IDisposable
             SyncTaskbarPinsFromWindows,
             SafeExitApplication,
             OpenLauncher,
-            OpenExpose);
+            OpenExpose,
+            onPickScreenColor: applySample => StartColorPicker(sample =>
+            {
+                applySample(sample);
+                var c4 = new Color4(sample.R / 255f, sample.G / 255f, sample.B / 255f, 1f);
+                _hud?.ShowSystemOsd("ACCENT PICKED", sample.Hex, "Updated Glass Lab Accent Color", null, HudGlyph.ColorSwatch, 2200, customAccent: c4);
+                OpenGlassLab("Appearance");
+            }),
+            onWallpaperChanged: wpTitle =>
+            {
+                _ = Task.Run(async () =>
+                {
+                    var wp = await WallpaperService.LoadWallpaperOrFallbackAsync(1920, 1080);
+                    _gpu.UpdateFallbackBackdrop(wp.BgraPixels, wp.Width, wp.Height);
+                });
+                _hud?.ShowSystemOsd("WALLPAPER STUDIO", wpTitle, "Applied desktop wallpaper", null, HudGlyph.Wallpaper, 1900);
+            });
 
         _widgetsHost = new DesktopWidgetsHost(
             _gpu, _configMgr, _backdrop,
@@ -391,7 +435,8 @@ public sealed class ShellCoordinator : IDisposable
         || (_notificationCenter?.Visible ?? false)
         || (_shutdownVibe?.Visible ?? false)
         || (_clipboardWin?.Visible ?? false)
-        || (_stackPopover?.Visible ?? false);
+        || (_stackPopover?.Visible ?? false)
+        || (_appSwitcher?.Visible ?? false);
 
     private bool IsDockPopupOpen() =>
         (_contextMenu?.Visible ?? false)
@@ -450,7 +495,11 @@ public sealed class ShellCoordinator : IDisposable
                     ShowShutdownVibe,
                     OpenClipboardHistory,
                     StartScreenCapture,
-                    GetFocusTimerBadgeText);
+                    GetFocusTimerBadgeText,
+                    () => StartColorPicker(),
+                    ToggleKeepAwakeMode,
+                    () => _keepAwakeSvc.IsAwake,
+                    OpenAppSwitcher);
 
                 if (!cfg.MenuBar.AutoHide)
                     mb.Show();
@@ -509,6 +558,7 @@ public sealed class ShellCoordinator : IDisposable
         UpdateDragSnapBar(cursor, scr);
 
         if (!_safeMode && !(_snapBar?.Visible ?? false) && !(_snipOverlay?.Visible ?? false)
+            && !(_colorPicker?.Visible ?? false)
             && !IsAnyMenuBarPopupOpen() && !(_launcher?.Visible ?? false) && !(_expose?.Visible ?? false)
             && !_windowMgr.IsFullscreenApplicationActive(scr))
         {
@@ -516,7 +566,7 @@ public sealed class ShellCoordinator : IDisposable
             if (trig != null)
                 ExecuteHotCornerAction(trig.Action, scr);
         }
-        else if (IsAnyMenuBarPopupOpen() || (_snipOverlay?.Visible ?? false))
+        else if (IsAnyMenuBarPopupOpen() || (_snipOverlay?.Visible ?? false) || (_colorPicker?.Visible ?? false))
         {
             _hotCorners.Reset();
         }
@@ -588,6 +638,7 @@ public sealed class ShellCoordinator : IDisposable
         _clipboardWin?.ApplyCaptureExclusionAffinity();
         _snapBar?.ApplyCaptureExclusionAffinity();
         _stackPopover?.ApplyCaptureExclusionAffinity();
+        _appSwitcher?.ApplyCaptureExclusionAffinity();
         _widgetsHost?.ApplyCaptureExclusion();
     }
 
@@ -635,6 +686,8 @@ public sealed class ShellCoordinator : IDisposable
         if (_snipOverlay != null) anyRendered |= _snipOverlay.TickAndRenderIfNeeded(commitDComp: false);
         if (_snapBar != null) anyRendered |= _snapBar.TickAndRenderIfNeeded(commitDComp: false);
         if (_stackPopover != null) anyRendered |= _stackPopover.TickAndRenderIfNeeded(commitDComp: false);
+        if (_appSwitcher != null) anyRendered |= _appSwitcher.TickAndRenderIfNeeded(commitDComp: false);
+        if (_colorPicker != null) anyRendered |= _colorPicker.TickAndRenderIfNeeded(commitDComp: false);
         if (_widgetsHost != null) anyRendered |= _widgetsHost.TickAll(commitDComp: false);
         if (_genieOverlay != null) anyRendered |= _genieOverlay.TickAndRenderIfNeeded(commitDComp: false);
 
@@ -873,6 +926,8 @@ public sealed class ShellCoordinator : IDisposable
         if (!ReferenceEquals(keep, _stackPopover) && (_stackPopover?.Visible ?? false)) _stackPopover!.Hide();
         if (!ReferenceEquals(keep, _snipOverlay) && (_snipOverlay?.Visible ?? false)) _snipOverlay!.Hide();
         if (!ReferenceEquals(keep, _snapBar) && (_snapBar?.Visible ?? false)) _snapBar!.DismissBar();
+        if (!ReferenceEquals(keep, _appSwitcher) && (_appSwitcher?.Visible ?? false)) _appSwitcher!.Hide();
+        if (!ReferenceEquals(keep, _colorPicker) && (_colorPicker?.Visible ?? false)) _colorPicker!.Hide();
     }
 
     private void ShowShutdownVibe()
@@ -979,6 +1034,82 @@ public sealed class ShellCoordinator : IDisposable
         _snipOverlay?.BeginInteractiveSnip(scr);
     }
 
+    private void OpenAppSwitcher()
+    {
+        DismissTransientPopups(_appSwitcher);
+        var scr = Screen.FromPoint(Cursor.Position).Bounds;
+        _appSwitcher?.ToggleOrAdvance(scr);
+    }
+
+    private void StartColorPicker(Action<ProjectCrystal.Core.Colors.ColorSample>? customApplyCallback = null)
+    {
+        DismissTransientPopups(_colorPicker);
+        var scr = Screen.FromPoint(Cursor.Position).Bounds;
+        _colorPicker?.BeginPick(scr, customApplyCallback);
+    }
+
+    private void ToggleKeepAwakeMode()
+    {
+        bool awake = _keepAwakeSvc.Toggle();
+        foreach (var mb in _menuBars) mb.MarkDirty();
+        _controlCenter?.MarkDirty();
+        var amber = new Color4(1f, 0.72f, 0.24f, 1f);
+        _hud?.ShowSystemOsd(
+            "KEEP AWAKE",
+            awake ? "Caffeine Mode Active" : "Sleep Restored",
+            awake ? "Display & PC will stay awake" : "Normal power sleep resumed",
+            null,
+            HudGlyph.Awake,
+            1700,
+            customAccent: awake ? amber : null);
+    }
+
+    private void TogglePinActiveWindow() => TogglePinActiveWindow(0);
+
+    private void TogglePinActiveWindow(nint explicitHwnd)
+    {
+        nint target = explicitHwnd != 0 ? explicitHwnd : _windowMgr.LastExternalForeground;
+        if (target == 0)
+        {
+            _hud?.ShowSystemOsd("WINDOW PIN", "No Active App Selected", "Focus any window first", null, HudGlyph.Pin, 1400);
+            return;
+        }
+        bool pinned = _windowMgr.ToggleAlwaysOnTop(target);
+        _hud?.ShowSystemOsd(
+            "WINDOW PIN",
+            pinned ? "Pinned Always on Top" : "Unpinned Window",
+            pinned ? "Stays floating above other windows" : "Returned to standard window layer",
+            null,
+            HudGlyph.Pin,
+            1550);
+    }
+
+    private void CycleActiveWindowOpacity(nint explicitHwnd = 0)
+    {
+        nint target = explicitHwnd != 0 ? explicitHwnd : _windowMgr.LastExternalForeground;
+        if (target == 0) return;
+        int pct = _windowMgr.CycleWindowOpacity(target);
+        _hud?.ShowSystemOsd(
+            "WINDOW OPACITY",
+            pct >= 100 ? "100% Opaque" : $"{pct}% Translucent",
+            "Window transparency cycled",
+            pct / 100f,
+            HudGlyph.Pin,
+            1350);
+    }
+
+    private void ArrangeSideBySide()
+    {
+        int docked = _windowMgr.ArrangeTopTwoSideBySide(_configMgr.Current.MenuBar.Height, _configMgr.Current.Dock.AutoHide ? 12 : 84);
+        _hud?.ShowSystemOsd(
+            "SMART SPLIT",
+            docked >= 2 ? "Split Top 2 Side-by-Side" : (docked == 1 ? "Snapped Active Left Half" : "No Open Windows"),
+            docked >= 2 ? "Left ½ + Right ½ workspace ready" : "",
+            null,
+            HudGlyph.Split,
+            1450);
+    }
+
     private void ShowVolumeHud(float scalar, bool muted)
     {
         _lastVolumeScalar = scalar;
@@ -1041,6 +1172,18 @@ public sealed class ShellCoordinator : IDisposable
             case HotCornerAction.GlassLab:
                 OpenGlassLab("Window Mgmt");
                 break;
+            case HotCornerAction.AppSwitcher:
+                OpenAppSwitcher();
+                break;
+            case HotCornerAction.ColorPicker:
+                StartColorPicker();
+                break;
+            case HotCornerAction.ToggleKeepAwake:
+                ToggleKeepAwakeMode();
+                break;
+            case HotCornerAction.PinActiveWindow:
+                TogglePinActiveWindow();
+                break;
         }
     }
 
@@ -1050,11 +1193,15 @@ public sealed class ShellCoordinator : IDisposable
         _contextMenu?.ShowMenu(pt, new List<CrystalMenuEntry>
         {
             new("Glass Appearance Lab & Settings", () => { DismissTransientPopups(_settingsLab); _settingsLab?.ShowAndFocus("Glass Lab"); }, ShortcutHint: "Lab"),
+            new("Wallpaper Studio...", () => OpenGlassLab("Appearance")),
             new("Show Desktop Homescreen", ToggleShowDesktop),
             new("Application Launcher", OpenLauncher, ShortcutHint: "Alt+Space"),
+            new("App Switcher", OpenAppSwitcher, ShortcutHint: "Ctrl+Alt+Tab"),
             new("Exposé Window Overview", OpenExpose, ShortcutHint: "Ctrl+Alt+↑"),
             new("Clipboard History Vault", OpenClipboardHistory, ShortcutHint: "Ctrl+Alt+V"),
             new("Screen Capture & Region Snip", StartScreenCapture, ShortcutHint: "Ctrl+Alt+S"),
+            new("Color Eyedropper & Loupe", () => StartColorPicker(), ShortcutHint: "Ctrl+Alt+P"),
+            new(_keepAwakeSvc.IsAwake ? "Keep Awake: ON (Click to Sleep OK)" : "Keep Awake / Caffeine Mode", ToggleKeepAwakeMode, ShortcutHint: "Ctrl+Alt+A"),
             new("", IsSeparator: true),
             new("Toggle Dark / Light Mode", () =>
             {
@@ -1068,15 +1215,21 @@ public sealed class ShellCoordinator : IDisposable
             new("", IsSeparator: true),
             new("Pull the Plug / Power Vibes...", ShowShutdownVibe, ShortcutHint: "Power"),
             new("Safe Exit & Restore Windows Desktop", SafeExitApplication)
-        }, 288);
+        }, 306);
     }
 
     private void ShowActiveAppMenu(Point pt, WindowInfo? win)
     {
         string title = win?.ProcessName ?? "Desktop";
+        bool pinnedTop = win != null && _windowMgr.IsWindowAlwaysOnTop(win.Handle);
+        int opacityPct = win != null ? _windowMgr.GetWindowOpacityPercent(win.Handle) : 100;
         _contextMenu?.ShowMenu(pt, new List<CrystalMenuEntry>
         {
             new($"Active: {title}", Enabled: false),
+            new("", IsSeparator: true),
+            new(pinnedTop ? "Unpin from Top" : "Pin Always on Top", () => TogglePinActiveWindow(win?.Handle ?? 0), Enabled: win != null, ShortcutHint: "Ctrl+Alt+T"),
+            new($"Cycle Opacity ({opacityPct}%)", () => CycleActiveWindowOpacity(win?.Handle ?? 0), Enabled: win != null),
+            new("Split Top 2 Side-by-Side", ArrangeSideBySide),
             new("", IsSeparator: true),
             new("Snap Left Half", () => SnapWindowWithMorph(win?.Handle ?? 0, SnapTarget.LeftHalf), ShortcutHint: "Ctrl+Alt+←"),
             new("Snap Right Half", () => SnapWindowWithMorph(win?.Handle ?? 0, SnapTarget.RightHalf), ShortcutHint: "Ctrl+Alt+→"),
@@ -1087,7 +1240,7 @@ public sealed class ShellCoordinator : IDisposable
             new("", IsSeparator: true),
             new("Minimize", () => { if (win != null) MinimizeWindowWithGenie(win.Handle); }, Enabled: win != null),
             new("Close Window", () => { if (win != null) CloseWindowWithGenie(win.Handle); }, Enabled: win != null)
-        }, 250);
+        }, 268);
     }
 
     private void ShowDockItemContextMenu(Point pt, DockItemView item)
@@ -1211,6 +1364,10 @@ public sealed class ShellCoordinator : IDisposable
         if (_configMgr.Current.WindowManagement.EnableClipboardHistory)
             Win32Interop.RegisterHotKey(_hotkeyWin.Handle, 8, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.V);
         Win32Interop.RegisterHotKey(_hotkeyWin.Handle, 9, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.S);
+        Win32Interop.RegisterHotKey(_hotkeyWin.Handle, 10, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.Tab);
+        Win32Interop.RegisterHotKey(_hotkeyWin.Handle, 11, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.P);
+        Win32Interop.RegisterHotKey(_hotkeyWin.Handle, 12, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.T);
+        Win32Interop.RegisterHotKey(_hotkeyWin.Handle, 13, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.A);
     }
 
     private void OnHotkeyPressed(int id)
@@ -1227,6 +1384,10 @@ public sealed class ShellCoordinator : IDisposable
             case 7: SnapWindowWithMorph(0, SnapTarget.Maximize); break;
             case 8: OpenClipboardHistory(); break;
             case 9: StartScreenCapture(); break;
+            case 10: OpenAppSwitcher(); break;
+            case 11: StartColorPicker(); break;
+            case 12: TogglePinActiveWindow(); break;
+            case 13: ToggleKeepAwakeMode(); break;
         }
     }
 
@@ -2195,9 +2356,14 @@ public sealed class ShellCoordinator : IDisposable
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open Glass Lab & Settings", null, (_, __) => _settingsLab?.ShowAndFocus("Glass Lab"));
         menu.Items.Add("Open App Launcher (Alt+Space)", null, (_, __) => OpenLauncher());
+        menu.Items.Add("Open App Switcher (Ctrl+Alt+Tab)", null, (_, __) => OpenAppSwitcher());
         menu.Items.Add("Open Exposé (Ctrl+Alt+Up)", null, (_, __) => OpenExpose());
         menu.Items.Add("Clipboard History Vault (Ctrl+Alt+V)", null, (_, __) => OpenClipboardHistory());
         menu.Items.Add("Capture Screen Region (Ctrl+Alt+S)", null, (_, __) => StartScreenCapture());
+        menu.Items.Add("Color Eyedropper Loupe (Ctrl+Alt+P)", null, (_, __) => StartColorPicker());
+        menu.Items.Add("Toggle Keep Awake / Caffeine (Ctrl+Alt+A)", null, (_, __) => ToggleKeepAwakeMode());
+        menu.Items.Add("Pin Active Window on Top (Ctrl+Alt+T)", null, (_, __) => TogglePinActiveWindow());
+        menu.Items.Add("Split Top 2 Windows Side-by-Side", null, (_, __) => ArrangeSideBySide());
         menu.Items.Add("Peek / Hide Original Windows Taskbar", null, (_, __) => _shellSvc.TogglePeekOriginalTaskbar(_configMgr.Current.ShellMode));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Safe Exit & Restore Windows Desktop", null, (_, __) => SafeExitApplication());
@@ -2528,6 +2694,48 @@ public sealed class ShellCoordinator : IDisposable
             });
             SaveBgraPng(noteSurf.CaptureOffscreenBgra(), 280, 160, Path.Combine(outDir, "surface_quicknote.png"));
         }
+
+        // 11. Render App Switcher & Eyedropper Pixel Loupe Proof Frames
+        using (var swSurf = new LiquidGlassSurface(gpu, 0, 520, 186))
+        {
+            var swRects = new List<(int, RectangleF)>();
+            var sampleApps = new[]
+            {
+                new AppSwitcherEntry("code", "VS Code", new[] { new WindowInfo(101, "ShellCoordinator.cs - ProjectCrystal", "code", 1, 0, 0, 900, 700, false, false, true, 0, "") },
+                    new WindowInfo(101, "ShellCoordinator.cs - ProjectCrystal", "code", 1, 0, 0, 900, 700, false, false, true, 0, "")),
+                new AppSwitcherEntry("chrome", "Google Chrome", new[] { new WindowInfo(102, "Liquid Glass Optics", "chrome", 2, 0, 0, 900, 700, false, false, false, 0, ""), new WindowInfo(103, "GitHub Repo", "chrome", 2, 0, 0, 900, 700, false, false, false, 0, "") },
+                    new WindowInfo(102, "Liquid Glass Optics", "chrome", 2, 0, 0, 900, 700, false, false, false, 0, "")),
+                new AppSwitcherEntry("wt", "Terminal", new[] { new WindowInfo(104, "PowerShell 7", "wt", 3, 0, 0, 900, 700, false, false, false, 0, "") },
+                    new WindowInfo(104, "PowerShell 7", "wt", 3, 0, 0, 900, 700, false, false, false, 0, "")),
+                new AppSwitcherEntry("explorer", "Explorer", new[] { new WindowInfo(105, "Pictures\\ProjectCrystal", "explorer", 4, 0, 0, 900, 700, false, false, false, 0, "") },
+                    new WindowInfo(105, "Pictures\\ProjectCrystal", "explorer", 4, 0, 0, 900, 700, false, false, false, 0, ""))
+            };
+            swSurf.RenderFrame(null, cfgMgr.Current, new Point(960, 540), new PointF(260, 93),
+                AppSwitcherWindow.BuildSwitcherShapes(520, 186, sampleApps.Length), 0.9f, true, d2d =>
+                {
+                    AppSwitcherWindow.RenderSwitcherContent(
+                        d2d, gpu.DWriteFactory, null, 520, 186, true, cfgMgr.Current,
+                        sampleApps, 1, 0f, swRects);
+                });
+            SaveBgraPng(swSurf.CaptureOffscreenBgra(), 520, 186, Path.Combine(outDir, "surface_appswitcher.png"));
+        }
+
+        using (var loupeSurf = new LiquidGlassSurface(gpu, 0, 232, 214))
+        {
+            var sampleColor = ProjectCrystal.Core.Colors.ColorMath.FromRgb(76, 194, 255);
+            var loupeShapes = new[] { new GlassShapeItem { X = 8, Y = 8, Width = 216, Height = 198, CornerRadius = 20, SquirclePower = 3.2f, HoverGlow = 0.24f } };
+            loupeSurf.RenderFrame(null, cfgMgr.Current, new Point(400, 400), new PointF(116, 107), loupeShapes, 0.9f, true, d2d =>
+            {
+                ColorPickerOverlayWindow.RenderLoupeCard(
+                    d2d, gpu.DWriteFactory, 8f, 8f, 216f, 198f, true, cfgMgr.Current,
+                    sampleColor, ProjectCrystal.Core.Colors.ColorCopyFormat.Hex,
+                    (dx, dy) => new Color4(
+                        Math.Clamp(0.28f + dx * 0.06f, 0f, 1f),
+                        Math.Clamp(0.75f + dy * 0.05f, 0f, 1f),
+                        Math.Clamp(0.95f - Math.Abs(dx) * 0.04f, 0f, 1f), 1f));
+            });
+            SaveBgraPng(loupeSurf.CaptureOffscreenBgra(), 232, 214, Path.Combine(outDir, "surface_colorloupe.png"));
+        }
     }
 
     private static byte[] BuildSampleAppWindowBgra(int w, int h)
@@ -2616,7 +2824,7 @@ public sealed class ShellCoordinator : IDisposable
         _statusTimer.Dispose();
         _weatherTimer.Dispose();
 
-        for (int i = 1; i <= 9; i++)
+        for (int i = 1; i <= 13; i++)
             Win32Interop.UnregisterHotKey(_hotkeyWin.Handle, i);
         _hotkeyWin.Dispose();
 
@@ -2634,6 +2842,7 @@ public sealed class ShellCoordinator : IDisposable
         _trayIcon.Dispose();
         GlassWindowBase.PausePassiveBackdropUpdates = false;
         _clipboardSvc.Dispose();
+        _keepAwakeSvc.Dispose();
         _lifecycleMonitor.Dispose();
         _genieOverlay?.Close();
         _genieOverlay?.Dispose();
@@ -2653,6 +2862,8 @@ public sealed class ShellCoordinator : IDisposable
         _snipOverlay?.Close(); _snipOverlay?.Dispose();
         _snapBar?.Close(); _snapBar?.Dispose();
         _stackPopover?.Close(); _stackPopover?.Dispose();
+        _appSwitcher?.Close(); _appSwitcher?.Dispose();
+        _colorPicker?.Close(); _colorPicker?.Dispose();
         _widgetsHost?.Dispose();
 
         _backdrop.Dispose();

@@ -16,16 +16,23 @@
 - **Screen Capture & Region Snip Studio (`Ctrl + Alt + S`)**: Freezes a crisp screen overlay so you can drag to select any region, saving lossless PNGs to `Pictures\ProjectCrystal` and copying the image to your clipboard with a clickable HUD notification pill.
 - **Magnetic Drag-to-Snap Bar**: Drag any external window toward the top center of a monitor (while `EnableSnapBarOnDrag` is enabled) to reveal a 6-mode Liquid Glass snap bar (`Left ½`, `Right ½`, `Top ½`, `Bottom ½`, `Center Focus`, `Maximize`).
 - **Grid Dock Stack Popovers & Unified HUD Banners**: Click Dock folder stacks (like Downloads) for a 3-column Liquid Glass file grid; toggle volume, brightness, dark/light theme, Do Not Disturb, DeskMinder focus sprints, or incoming Windows alerts to see floating Liquid Glass HUD pills and optional live notification banners.
-- **Spotlight Quick Commands, DeskMinder & Quick Notes**: Type `clip`, `shot`, `timer 5m/15m/25m`, `dnd`, `power`, `lock`, `dark`, `light`, or `g <query>` inside Launcher (`Alt + Space`); track background focus countdowns right in the Menu Bar; and jot/paste thoughts in the **Quick Notes** desktop widget.
-- **Interactive Power Vibes**: Click the top-right Power icon on the Menu Bar, the **Pull the Plug / Power Vibes...** pill in Control Center, or Crystal Menu to sleep, restart, safely exit Crystal, or shut down Windows after restoring the taskbar cleanly.
+- **Spotlight Quick Commands, Unit/Color Tools, DeskMinder & Quick Notes**: Type `clip`, `shot`, `pick`, `awake`, `pin`, `split`, `switch`, `wall`, `timer 5m/15m/25m`, `dnd`, `power`, `lock`, `dark`, `light`, `uuid`, `now`, unit conversions (`100 km to mi`, `32 c to f`), hex color previews (`#4CC2FF`), or `g <query>` inside Launcher (`Alt + Space`); track background focus countdowns right in the Menu Bar; and jot/paste thoughts in the **Quick Notes** desktop widget.
+- **Liquid Glass App Switcher (`Ctrl + Alt + Tab`)**: Switch cleanly between running apps with window counts, live titles, Genie minimize (`M`), and close (`W`).
+- **Color Eyedropper & Pixel Loupe (`Ctrl + Alt + P`)**: Inspect magnified screen pixels (`11x11` loupe), cycle `HEX`/`RGB`/`HSL` (`Space`), copy colors on click, or pick accents right inside **Glass Lab → Appearance**.
+- **Wallpaper Studio, Always-on-Top Pin (`Ctrl + Alt + T`), Keep Awake (`Ctrl + Alt + A`) & Split Top 2**: Change wallpapers & auto-match accent color in Glass Lab, keep any window pinned above others or cycle opacity via the Menu Bar's active app menu, keep Windows awake cleanly, or arrange the top 2 open windows side-by-side.
+- **Interactive Power Vibes**: Click the top-right Power icon on the Menu Bar, the **Power Vibes...** pill in Control Center, or Crystal Menu to sleep, restart, safely exit Crystal, or shut down Windows after restoring the taskbar cleanly.
 
 ## Keyboard Shortcuts
 | Shortcut | Action |
 |---|---|
 | `Alt + Space` | Toggle Application Launcher & Quick Commands |
+| `Ctrl + Alt + Tab` | Toggle Liquid Glass App Switcher |
+| `Ctrl + Alt + P` | Open Color Eyedropper & Pixel Loupe |
 | `Ctrl + Alt + Up` | Toggle Exposé Window Overview |
 | `Ctrl + Alt + V` | Toggle Clipboard History Vault |
 | `Ctrl + Alt + S` | Open Screen Capture & Region Snip Studio |
+| `Ctrl + Alt + T` | Pin / Unpin Active Window Always-on-Top |
+| `Ctrl + Alt + A` | Toggle Keep Awake / Caffeine Mode |
 | `Ctrl + Alt + C` | Toggle Control Center |
 | `Ctrl + Alt + N` | Toggle Notification Center & DeskMinder |
 | `Ctrl + Alt + Left` | Snap active window to Left Half |

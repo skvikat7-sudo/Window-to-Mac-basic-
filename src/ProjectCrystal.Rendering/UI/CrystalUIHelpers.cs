@@ -1544,6 +1544,61 @@ public static class CrystalUIHelpers
         }
     }
 
+    public static void DrawEyedropperIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
+    {
+        float r = size * 0.42f;
+        using var b = d2d.CreateSolidColorBrush(color);
+        // Pipette shaft diagonal bottom-left to top-right
+        d2d.DrawLine(new Vector2(cx - r * 0.78f, cy + r * 0.78f), new Vector2(cx + r * 0.26f, cy - r * 0.26f), b, 2.2f);
+        d2d.DrawLine(new Vector2(cx - r * 0.88f, cy + r * 0.88f), new Vector2(cx - r * 0.54f, cy + r * 0.54f), b, 1.2f);
+        // Collar cross-bar
+        d2d.DrawLine(new Vector2(cx - r * 0.05f, cy - r * 0.55f), new Vector2(cx + r * 0.55f, cy + r * 0.05f), b, 1.6f);
+        // Squeeze bulb at top-right
+        d2d.FillEllipse(new Ellipse(new Vector2(cx + r * 0.56f, cy - r * 0.56f), r * 0.34f, r * 0.34f), b);
+    }
+
+    public static void DrawPinIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
+    {
+        float r = size * 0.42f;
+        using var b = d2d.CreateSolidColorBrush(color);
+        d2d.DrawLine(new Vector2(cx - r * 0.50f, cy - r * 0.70f), new Vector2(cx + r * 0.50f, cy - r * 0.70f), b, 1.8f);
+        d2d.DrawLine(new Vector2(cx - r * 0.36f, cy - r * 0.70f), new Vector2(cx - r * 0.58f, cy + r * 0.08f), b, 1.4f);
+        d2d.DrawLine(new Vector2(cx + r * 0.36f, cy - r * 0.70f), new Vector2(cx + r * 0.58f, cy + r * 0.08f), b, 1.4f);
+        d2d.DrawLine(new Vector2(cx - r * 0.72f, cy + r * 0.08f), new Vector2(cx + r * 0.72f, cy + r * 0.08f), b, 1.6f);
+        d2d.DrawLine(new Vector2(cx, cy + r * 0.08f), new Vector2(cx, cy + r * 0.86f), b, 1.6f);
+    }
+
+    public static void DrawCoffeeAwakeIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color, bool active = true)
+    {
+        float w = size * 0.62f, h = size * 0.46f;
+        float x = cx - w * 0.56f, y = cy - h * 0.25f;
+        DrawRoundedRect(d2d, x, y, w, h, 2.5f, active ? new Color4(color.R, color.G, color.B, 0.24f) : default, color, 1.35f);
+        using var b = d2d.CreateSolidColorBrush(color);
+        d2d.DrawEllipse(new Ellipse(new Vector2(x + w + size * 0.10f, y + h * 0.46f), size * 0.12f, size * 0.14f), b, 1.25f);
+        // Steam wisps
+        for (int s = -1; s <= 1; s += 2)
+            d2d.DrawLine(new Vector2(cx - size * 0.06f + s * size * 0.14f, y - 1.5f),
+                new Vector2(cx - size * 0.06f + s * size * 0.10f, y - size * 0.28f), b, 1.15f);
+    }
+
+    public static void DrawLayersSwitchIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
+    {
+        float s = size * 0.44f;
+        DrawRoundedRect(d2d, cx - s - 2f, cy - s * 0.75f, s * 1.4f, s * 1.3f, 2.5f, default, new Color4(color.R, color.G, color.B, color.A * 0.55f), 1.2f);
+        DrawRoundedRect(d2d, cx - s * 0.3f, cy - s * 0.45f, s * 1.4f, s * 1.3f, 2.5f, new Color4(color.R, color.G, color.B, 0.22f), color, 1.35f);
+    }
+
+    public static void DrawWallpaperIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
+    {
+        float w = size * 0.86f, h = size * 0.68f;
+        float x = cx - w * 0.5f, y = cy - h * 0.5f;
+        DrawRoundedRect(d2d, x, y, w, h, 2.6f, new Color4(color.R, color.G, color.B, 0.12f), color, 1.3f);
+        using var b = d2d.CreateSolidColorBrush(color);
+        d2d.FillEllipse(new Ellipse(new Vector2(x + w * 0.72f, y + h * 0.30f), size * 0.09f, size * 0.09f), b);
+        d2d.DrawLine(new Vector2(x + 2f, y + h - 2f), new Vector2(x + w * 0.38f, y + h * 0.46f), b, 1.3f);
+        d2d.DrawLine(new Vector2(x + w * 0.38f, y + h * 0.46f), new Vector2(x + w - 2f, y + h - 2f), b, 1.3f);
+    }
+
     public static ID2D1Bitmap? CreateBitmapFromBgra(ID2D1DeviceContext d2d, int width, int height, byte[] bgraPixels)
     {
         if (width <= 0 || height <= 0 || bgraPixels.Length < width * height * 4) return null;

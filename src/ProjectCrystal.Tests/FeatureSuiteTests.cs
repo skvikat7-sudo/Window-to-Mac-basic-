@@ -2,9 +2,14 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Text.Json;
 using ProjectCrystal.Core.Clipboard;
+using ProjectCrystal.Core.Colors;
 using ProjectCrystal.Core.Configuration;
+using ProjectCrystal.Core.Models;
+using ProjectCrystal.Core.Spotlight;
 using ProjectCrystal.Core.WindowManagement;
+using ProjectCrystal.Native.Apps;
 using ProjectCrystal.Native.Capture;
+using ProjectCrystal.Native.System;
 using ProjectCrystal.Native.WindowManagement;
 using ProjectCrystal.Rendering.Core;
 using ProjectCrystal.Rendering.UI;
@@ -290,10 +295,9 @@ public sealed class FeatureSuiteTests
             string dir = CreateTempDir();
             try
             {
-                var cfgMgr = new ConfigManager(Path.Combine(dir, "cfg.json"));
+                var cfgMgr = new ConfigManager(dir);
                 using var bar = new SnapBarOverlayWindow(gpu, cfgMgr, null);
                 bar.Location = new Point(678, 44); // center on 1920x1080
-                // Hover leftmost tile (LeftHalf) and rightmost tile (Maximize)
                 bar.UpdateHoverFromScreenPoint(new Point(678 + 45, 44 + 44));
                 Assert.Equal(SnapTarget.LeftHalf, bar.ActiveHoverTarget);
 
@@ -308,6 +312,133 @@ public sealed class FeatureSuiteTests
                 Directory.Delete(dir, true);
             }
         });
+    }
+
+    [Fact]
+    public void ColorMath_ParsesHexVariantsAndFormatsAllRepresentations()
+    {
+        Assert.True(ColorMath.TryParseHex("#2F80ED", out byte r, out byte g, out byte b));
+        Assert.Equal((47, 128, 237), (r, g, b));
+
+        Assert.True(ColorMath.TryParseHex("f90", out r, out g, out b));
+        Assert.Equal((255, 153, 0), (r, g, b));
+
+        var sample = ColorMath.FromRgb(47, 128, 237);
+        Assert.Equal("#2F80ED", ColorMath.Format(sample, ColorCopyFormat.Hex));
+        Assert.Equal("rgb(47, 128, 237)", ColorMath.Format(sample, ColorCopyFormat.Rgb));
+        Assert.StartsWith("hsl(", ColorMath.Format(sample, ColorCopyFormat.Hsl));
+    }
+
+    [Fact]
+    public void SpotlightEvaluator_HandlesUnitConversionsHexPreviewsTokensAndCommands()
+    {
+        var kmMi = SpotlightEvaluator.Evaluate("100 km to mi");
+        Assert.NotNull(kmMi);
+        Assert.Equal(SpotlightResultKind.UnitConversion, kmMi!.Kind);
+        Assert.Equal("= 62.14 MI", kmMi.DisplayText);
+
+        var temp = SpotlightEvaluator.Evaluate("0 c in f");
+        Assert.Equal("= 32 F", temp?.DisplayText);
+
+        var px = SpotlightEvaluator.Evaluate("32 px to rem");
+        Assert.Equal("= 2 REM", px?.DisplayText);
+
+        var hex = SpotlightEvaluator.Evaluate("#4CC2FF");
+        Assert.NotNull(hex);
+        Assert.Equal(SpotlightResultKind.ColorSwatch, hex!.Kind);
+        Assert.Equal((byte)76, hex.SwatchR);
+        Assert.Equal((byte)194, hex.SwatchG);
+        Assert.Equal((byte)255, hex.SwatchB);
+
+        var uuid = SpotlightEvaluator.Evaluate("uuid");
+        Assert.NotNull(uuid);
+        Assert.True(Guid.TryParse(uuid!.CopyValue, out _));
+
+        var epoch = SpotlightEvaluator.Evaluate("epoch");
+        Assert.NotNull(epoch);
+        Assert.True(long.TryParse(epoch!.CopyValue, out long ts) && ts > 1_700_000_000);
+
+        Assert.Equal("pick", SpotlightEvaluator.Evaluate("pick")?.ActionKey);
+        Assert.Equal("awake", SpotlightEvaluator.Evaluate("caffeine")?.ActionKey);
+        Assert.Equal("pin", SpotlightEvaluator.Evaluate("pin")?.ActionKey);
+        Assert.Equal("split", SpotlightEvaluator.Evaluate("split")?.ActionKey);
+        Assert.Equal("switch", SpotlightEvaluator.Evaluate("switch")?.ActionKey);
+        Assert.Equal("wall", SpotlightEvaluator.Evaluate("wall")?.ActionKey);
+    }
+
+    [Fact]
+    public void KeepAwakeService_And_WallpaperService_GenerateAndManageStateCleanly()
+    {
+        using (var awake = new KeepAwakeService())
+        {
+            Assert.False(awake.IsAwake);
+            Assert.True(awake.Toggle());
+            Assert.True(awake.IsAwake);
+            Assert.StartsWith("Awake ", awake.StatusText);
+            Assert.False(awake.Toggle());
+            Assert.False(awake.IsAwake);
+        }
+
+        string wallDir = CreateTempDir();
+        try
+        {
+            var list = WallpaperService.ListCuratedAndSystemWallpapers(wallDir);
+            Assert.True(list.Count >= 4);
+            var crystalAurora = list.First(w => w.Id == "crystal-aurora");
+            Assert.True(File.Exists(crystalAurora.FilePath));
+        }
+        finally
+        {
+            Directory.Delete(wallDir, true);
+        }
+    }
+
+    [Fact]
+    public void WindowManagerService_PinAndOpacityHelpers_GuardInvalidHandlesCleanly()
+    {
+        var mgr = new WindowManagerService();
+        Assert.False(mgr.IsWindowAlwaysOnTop(0));
+        Assert.Equal(100, mgr.GetWindowOpacityPercent(0));
+    }
+
+    [Fact]
+    public void AppSwitcherAndColorLoupe_RenderCleanGpuSurfacesWithValidHitZones()
+    {
+        using var gpu = new GpuDeviceContext();
+        var cfg = ConfigManager.CreateDefaults();
+
+        using var swSurf = new LiquidGlassSurface(gpu, 0, 520, 186);
+        var cardRects = new List<(int, RectangleF)>();
+        var entries = new[]
+        {
+            new AppSwitcherEntry("code", "VS Code", new[] { new WindowInfo(101, "Main.cs", "code", 1, 0, 0, 900, 700, false, false, true, 0, "") },
+                new WindowInfo(101, "Main.cs", "code", 1, 0, 0, 900, 700, false, false, true, 0, "")),
+            new AppSwitcherEntry("wt", "Terminal", new[] { new WindowInfo(102, "PS", "wt", 2, 0, 0, 900, 700, false, false, false, 0, "") },
+                new WindowInfo(102, "PS", "wt", 2, 0, 0, 900, 700, false, false, false, 0, ""))
+        };
+        swSurf.RenderFrame(null, cfg, new Point(260, 90), new PointF(260, 90),
+            AppSwitcherWindow.BuildSwitcherShapes(520, 186, entries.Length), 0.9f, true, d2d =>
+            {
+                AppSwitcherWindow.RenderSwitcherContent(d2d, gpu.DWriteFactory, null, 520, 186, true, cfg, entries, 0, 0f, cardRects);
+                CrystalUIHelpers.DrawEyedropperIcon(d2d, 30, 30, 15f, Color.White.ToVortice());
+                CrystalUIHelpers.DrawPinIcon(d2d, 56, 30, 15f, Color.White.ToVortice());
+                CrystalUIHelpers.DrawCoffeeAwakeIcon(d2d, 82, 30, 15f, Color.White.ToVortice(), true);
+                CrystalUIHelpers.DrawWallpaperIcon(d2d, 108, 30, 15f, Color.White.ToVortice());
+            });
+        Assert.Equal(2, cardRects.Count);
+        Assert.Contains(swSurf.CaptureOffscreenBgra(), b => b > 10);
+
+        using var loupeSurf = new LiquidGlassSurface(gpu, 0, 232, 214);
+        var sample = ColorMath.FromRgb(47, 128, 237);
+        loupeSurf.RenderFrame(null, cfg, new Point(116, 107), new PointF(116, 107),
+            new[] { new GlassShapeItem { X = 8, Y = 8, Width = 216, Height = 198, CornerRadius = 20, SquirclePower = 3.2f } },
+            0.9f, true, d2d =>
+            {
+                ColorPickerOverlayWindow.RenderLoupeCard(
+                    d2d, gpu.DWriteFactory, 8f, 8f, 216f, 198f, true, cfg, sample, ColorCopyFormat.Hex,
+                    (dx, dy) => new Vortice.Mathematics.Color4(0.2f + dx * 0.04f, 0.5f + dy * 0.04f, 0.9f, 1f));
+            });
+        Assert.Contains(loupeSurf.CaptureOffscreenBgra(), b => b > 10);
     }
 }
 

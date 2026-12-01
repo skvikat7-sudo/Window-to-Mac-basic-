@@ -22,6 +22,11 @@ public sealed class ControlCenterWindow : GlassWindowBase
     private readonly WindowManagerService _windowMgr;
     private readonly Action _onOpenSettings;
     private readonly Action _onOpenExpose;
+    private readonly Action? _onToggleKeepAwake;
+    private readonly Func<bool>? _isAwakeProvider;
+    private readonly Action? _onPickColor;
+    private readonly Action? _onArrangeSplit;
+    private readonly Action? _onPinActiveWindow;
 
     private NetworkStatusInfo _net = new(false, false, false, false, "Checking...", "Ethernet", "-", 0, 0);
     private BluetoothStatusInfo _bt = new(false, false, "Unavailable", 0);
@@ -66,7 +71,12 @@ public sealed class ControlCenterWindow : GlassWindowBase
         MediaSessionService mediaSvc,
         WindowManagerService windowMgr,
         Action onOpenSettings,
-        Action onOpenExpose)
+        Action onOpenExpose,
+        Action? onToggleKeepAwake = null,
+        Func<bool>? isAwakeProvider = null,
+        Action? onPickColor = null,
+        Action? onArrangeSplit = null,
+        Action? onPinActiveWindow = null)
         : base(gpu, configMgr, backdrop, noActivate: false, topMost: true)
     {
         _audio = audio;
@@ -76,6 +86,11 @@ public sealed class ControlCenterWindow : GlassWindowBase
         _windowMgr = windowMgr;
         _onOpenSettings = onOpenSettings;
         _onOpenExpose = onOpenExpose;
+        _onToggleKeepAwake = onToggleKeepAwake;
+        _isAwakeProvider = isAwakeProvider;
+        _onPickColor = onPickColor;
+        _onArrangeSplit = onArrangeSplit;
+        _onPinActiveWindow = onPinActiveWindow;
 
         SetBounds(0, 0, 368, ClosedHeight);
 
@@ -204,16 +219,29 @@ public sealed class ControlCenterWindow : GlassWindowBase
         int snapY = mediaY + 96;
         DrawSnapCard(d2d, pal, 18, snapY, 332, 82);
 
-        // Dramatic Power / Shutdown Pill
-        var pwrRect = new RectangleF(18, snapY + 90, 332, 38);
+        // Bottom Utility Row: Left Keep Awake (Caffeine) Pill + Right Power Vibes Pill
+        bool awakeOn = _isAwakeProvider?.Invoke() ?? false;
+        var awakeR = new RectangleF(18, snapY + 90, 128, 38);
+        bool awakeHov = _hoverId == "keepAwake";
+        CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, awakeR.X, awakeR.Y, awakeR.Width, awakeR.Height, 13f,
+            awakeOn ? new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.36f) : (awakeHov ? pal.ControlHover : pal.ControlSurface),
+            awakeOn ? new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.14f) : pal.ControlSurface);
+        CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, awakeR.X, awakeR.Y, awakeR.Width, awakeR.Height, 13f,
+            awakeOn ? pal.Accent : pal.HairlineStroke, new Color4(1f, 1f, 1f, 0.08f), awakeOn ? 1.0f : 0.7f);
+        CrystalUIHelpers.DrawCoffeeAwakeIcon(d2d, awakeR.X + 20f, awakeR.Y + 19f, 14f, awakeOn ? pal.Accent : pal.PrimaryText, awakeOn);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, awakeOn ? "Awake ON" : "Stay Awake", awakeR.X + 34f, awakeR.Y, awakeR.Width - 40f, awakeR.Height, 11.2f,
+            awakeOn ? pal.PrimaryText : pal.SecondaryText, awakeOn ? FontWeight.Bold : FontWeight.SemiBold, TextAlignment.Leading, ParagraphAlignment.Center, false);
+        _controls.Add(("keepAwake", awakeR, _ => { _onToggleKeepAwake?.Invoke(); MarkDirty(); }));
+
+        var pwrRect = new RectangleF(154, snapY + 90, 196, 38);
         bool pwrHov = _hoverId == "powerVibe";
         CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, pwrRect.X, pwrRect.Y, pwrRect.Width, pwrRect.Height, 13f,
             pwrHov ? new Color4(0.95f, 0.30f, 0.42f, 0.46f) : new Color4(0.88f, 0.24f, 0.36f, 0.22f),
             new Color4(0.65f, 0.14f, 0.26f, 0.20f));
         CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, pwrRect.X, pwrRect.Y, pwrRect.Width, pwrRect.Height, 13f,
             new Color4(1f, 0.56f, 0.64f, pwrHov ? 0.68f : 0.36f), new Color4(1f, 1f, 1f, 0.08f), 0.9f);
-        CrystalUIHelpers.DrawPowerIcon(d2d, pwrRect.X + 22f, pwrRect.Y + 19f, 15f, new Color4(1f, 0.48f, 0.56f, 1f));
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Pull the Plug / Power Vibes...", pwrRect.X + 40f, pwrRect.Y, pwrRect.Width - 52f, pwrRect.Height, 12f,
+        CrystalUIHelpers.DrawPowerIcon(d2d, pwrRect.X + 20f, pwrRect.Y + 19f, 14.5f, new Color4(1f, 0.48f, 0.56f, 1f));
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Power Vibes...", pwrRect.X + 36f, pwrRect.Y, pwrRect.Width - 44f, pwrRect.Height, 11.8f,
             pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Leading, ParagraphAlignment.Center, false);
         _controls.Add(("powerVibe", pwrRect, _ => { HideAnimated(-10f); PowerMenuRequested?.Invoke(); }));
 
@@ -451,15 +479,25 @@ public sealed class ControlCenterWindow : GlassWindowBase
         CrystalUIHelpers.DrawHairlineCard(d2d, x, y, w, h, 15, pal);
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "WINDOW LAYOUT", x + 14, y + 7, 130, 14, 9.5f, pal.SubtleText, FontWeight.Bold);
 
-        // Quick Capture & Clipboard Micro Pills in Header
-        var clipPill = new RectangleF(x + w - 122f, y + 5f, 52f, 19f);
+        // Quick Pick / Pin / Clipboard / Capture Micro Pills in Header
+        var pickPill = new RectangleF(x + w - 208f, y + 5f, 44f, 19f);
+        CrystalUIHelpers.DrawRoundedRect(d2d, pickPill.X, pickPill.Y, pickPill.Width, pickPill.Height, 8f, _hoverId == "ccPick" ? pal.ControlHover : pal.ControlSurface, pal.HairlineStroke, 0.7f);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Pick", pickPill.X, pickPill.Y, pickPill.Width, pickPill.Height, 9.2f, pal.Accent, FontWeight.SemiBold, TextAlignment.Center, ParagraphAlignment.Center, false);
+        _controls.Add(("ccPick", pickPill, _ => { Hide(); _onPickColor?.Invoke(); }));
+
+        var pinPill = new RectangleF(x + w - 160f, y + 5f, 40f, 19f);
+        CrystalUIHelpers.DrawRoundedRect(d2d, pinPill.X, pinPill.Y, pinPill.Width, pinPill.Height, 8f, _hoverId == "ccPin" ? pal.ControlHover : pal.ControlSurface, pal.HairlineStroke, 0.7f);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Pin", pinPill.X, pinPill.Y, pinPill.Width, pinPill.Height, 9.2f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Center, ParagraphAlignment.Center, false);
+        _controls.Add(("ccPin", pinPill, _ => _onPinActiveWindow?.Invoke()));
+
+        var clipPill = new RectangleF(x + w - 116f, y + 5f, 50f, 19f);
         CrystalUIHelpers.DrawRoundedRect(d2d, clipPill.X, clipPill.Y, clipPill.Width, clipPill.Height, 8f, _hoverId == "ccClip" ? pal.ControlHover : pal.ControlSurface, pal.HairlineStroke, 0.7f);
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Clip", clipPill.X, clipPill.Y, clipPill.Width, clipPill.Height, 9.5f, pal.Accent, FontWeight.SemiBold, TextAlignment.Center, ParagraphAlignment.Center, false);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Clip", clipPill.X, clipPill.Y, clipPill.Width, clipPill.Height, 9.2f, pal.Accent, FontWeight.SemiBold, TextAlignment.Center, ParagraphAlignment.Center, false);
         _controls.Add(("ccClip", clipPill, _ => { HideAnimated(-8f); ClipboardRequested?.Invoke(); }));
 
-        var snipPill = new RectangleF(x + w - 64f, y + 5f, 52f, 19f);
+        var snipPill = new RectangleF(x + w - 62f, y + 5f, 50f, 19f);
         CrystalUIHelpers.DrawRoundedRect(d2d, snipPill.X, snipPill.Y, snipPill.Width, snipPill.Height, 8f, _hoverId == "ccSnip" ? pal.ControlHover : pal.ControlSurface, pal.HairlineStroke, 0.7f);
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Snip", snipPill.X, snipPill.Y, snipPill.Width, snipPill.Height, 9.5f, pal.Accent, FontWeight.SemiBold, TextAlignment.Center, ParagraphAlignment.Center, false);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Snip", snipPill.X, snipPill.Y, snipPill.Width, snipPill.Height, 9.2f, pal.Accent, FontWeight.SemiBold, TextAlignment.Center, ParagraphAlignment.Center, false);
         _controls.Add(("ccSnip", snipPill, _ => { Hide(); ScreenshotRequested?.Invoke(); }));
 
         var items = new (string Label, int Glyph, Action Act)[]
@@ -468,7 +506,7 @@ public sealed class ControlCenterWindow : GlassWindowBase
             ("Right", 1, () => { if (SnapRequested != null) SnapRequested(SnapTarget.RightHalf); else _windowMgr.SnapWindow(0, SnapTarget.RightHalf, 12, 12); }),
             ("Top", 4, () => { if (SnapRequested != null) SnapRequested(SnapTarget.TopHalf); else _windowMgr.SnapWindow(0, SnapTarget.TopHalf, 12, 12); }),
             ("Bottom", 5, () => { if (SnapRequested != null) SnapRequested(SnapTarget.BottomHalf); else _windowMgr.SnapWindow(0, SnapTarget.BottomHalf, 12, 12); }),
-            ("Center", 3, () => { if (SnapRequested != null) SnapRequested(SnapTarget.CenterFocus); else _windowMgr.SnapWindow(0, SnapTarget.CenterFocus, 12, 12); }),
+            ("Split 2", 3, () => { if (_onArrangeSplit != null) _onArrangeSplit(); else _windowMgr.ArrangeTopTwoSideBySide(12, 12); }),
             ("Full", 2, () => { if (SnapRequested != null) SnapRequested(SnapTarget.Maximize); else _windowMgr.SnapWindow(0, SnapTarget.Maximize, 12, 12); })
         };
 

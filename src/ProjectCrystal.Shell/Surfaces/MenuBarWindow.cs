@@ -33,6 +33,10 @@ public sealed class MenuBarWindow : GlassWindowBase
     private readonly Action? _onOpenClipboard;
     private readonly Action? _onCaptureScreen;
     private readonly Func<string?>? _focusTimerTextProvider;
+    private readonly Action? _onPickColor;
+    private readonly Action? _onToggleKeepAwake;
+    private readonly Func<bool>? _isKeepAwakeProvider;
+    private readonly Action? _onOpenAppSwitcher;
 
     private string _activeAppName = "Desktop";
     private WindowInfo? _activeWindow;
@@ -78,7 +82,11 @@ public sealed class MenuBarWindow : GlassWindowBase
         Action? onOpenPowerMenu = null,
         Action? onOpenClipboard = null,
         Action? onCaptureScreen = null,
-        Func<string?>? focusTimerTextProvider = null)
+        Func<string?>? focusTimerTextProvider = null,
+        Action? onPickColor = null,
+        Action? onToggleKeepAwake = null,
+        Func<bool>? isKeepAwakeProvider = null,
+        Action? onOpenAppSwitcher = null)
         : base(gpu, configMgr, backdrop, noActivate: true, topMost: true)
     {
         _monitorBounds = monitorBounds;
@@ -99,6 +107,10 @@ public sealed class MenuBarWindow : GlassWindowBase
         _onOpenClipboard = onOpenClipboard;
         _onCaptureScreen = onCaptureScreen;
         _focusTimerTextProvider = focusTimerTextProvider;
+        _onPickColor = onPickColor;
+        _onToggleKeepAwake = onToggleKeepAwake;
+        _isKeepAwakeProvider = isKeepAwakeProvider;
+        _onOpenAppSwitcher = onOpenAppSwitcher;
 
         bool autoHide = Config.MenuBar.AutoHide;
         _wantVisible = !autoHide;
@@ -375,6 +387,8 @@ public sealed class MenuBarWindow : GlassWindowBase
 
         lx = DrawMenuTextButton(d2d, pal, "apps", "Apps", lx, barTop, barH, _onOpenLauncher);
         lx = DrawMenuTextButton(d2d, pal, "windows", "Exposé", lx, barTop, barH, _onOpenExpose);
+        if (_onOpenAppSwitcher != null)
+            lx = DrawMenuTextButton(d2d, pal, "switch", "Switch", lx, barTop, barH, _onOpenAppSwitcher);
         lx = DrawMenuTextButton(d2d, pal, "lab", "Glass Lab", lx, barTop, barH, _onOpenSettings);
 
         // Right Cluster
@@ -432,6 +446,15 @@ public sealed class MenuBarWindow : GlassWindowBase
         _hitZones.Add(("cc", ccRect, _onToggleControlCenter));
         rx -= 4f;
 
+        if (_onPickColor != null)
+        {
+            rx -= 26f;
+            var pickRect = new RectangleF(rx, barTop + 3f, 26f, barH - 6f);
+            CrystalUIHelpers.DrawEyedropperIcon(d2d, pickRect.X + 13f, barTop + barH * 0.5f, 13.5f, pal.PrimaryText);
+            _hitZones.Add(("pick", pickRect, _onPickColor));
+            rx -= 3f;
+        }
+
         if (_onCaptureScreen != null)
         {
             rx -= 26f;
@@ -448,6 +471,20 @@ public sealed class MenuBarWindow : GlassWindowBase
             CrystalUIHelpers.DrawClipboardIcon(d2d, clipRect.X + 13f, barTop + barH * 0.5f, 13.5f, pal.PrimaryText);
             _hitZones.Add(("clip", clipRect, _onOpenClipboard));
             rx -= 3f;
+        }
+
+        if ((_isKeepAwakeProvider?.Invoke() ?? false) && _onToggleKeepAwake != null)
+        {
+            float aw = 68f;
+            rx -= aw;
+            var awakeR = new RectangleF(rx, barTop + 4f, aw, barH - 8f);
+            var amber = new Color4(1f, 0.72f, 0.24f, 1f);
+            CrystalUIHelpers.DrawRoundedRect(d2d, awakeR.X, awakeR.Y, awakeR.Width, awakeR.Height, (barH - 8f) * 0.5f,
+                new Color4(1f, 0.65f, 0.16f, 0.22f), new Color4(1f, 0.75f, 0.30f, 0.55f), 0.7f);
+            CrystalUIHelpers.DrawCoffeeAwakeIcon(d2d, awakeR.X + 13f, barTop + barH * 0.5f, 11f, amber, true);
+            CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Awake", awakeR.X + 20f, awakeR.Y, awakeR.Width - 24f, awakeR.Height, 9.8f, amber, FontWeight.Bold, TextAlignment.Center, ParagraphAlignment.Center, false);
+            _hitZones.Add(("awake", awakeR, _onToggleKeepAwake));
+            rx -= 4f;
         }
 
         string? focusTxt = _focusTimerTextProvider?.Invoke();

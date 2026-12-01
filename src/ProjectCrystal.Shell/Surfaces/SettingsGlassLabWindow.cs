@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
+using ProjectCrystal.Core.Colors;
 using ProjectCrystal.Core.Configuration;
 using ProjectCrystal.Core.Diagnostics;
+using ProjectCrystal.Native.Apps;
 using ProjectCrystal.Native.Capture;
 using ProjectCrystal.Native.System;
 using ProjectCrystal.Native.WindowManagement;
@@ -28,6 +30,8 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
     private readonly Action _onSafeExit;
     private readonly Action _onOpenLauncher;
     private readonly Action _onOpenExpose;
+    private readonly Action<Action<ColorSample>>? _onPickScreenColor;
+    private readonly Action<string>? _onWallpaperChanged;
 
     private string _activeTab = "Glass Lab";
     private SpringFloat _activeTabY = new(82f);
@@ -44,6 +48,7 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
 
     private readonly List<(string Id, RectangleF Rect, Action<MouseEventArgs> OnAction)> _controls = new();
     private readonly List<(string Id, RectangleF TrackRect, float Min, float Max, Func<float> Getter, Action<float> Setter)> _sliders = new();
+    private IReadOnlyList<WallpaperPresetItem>? _wallpaperCache;
     private string _draggingSliderId = "";
     private bool _draggingWindow;
     private Point _dragStartMouse;
@@ -65,7 +70,9 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
         Action onSyncTaskbarPins,
         Action onSafeExit,
         Action onOpenLauncher,
-        Action onOpenExpose)
+        Action onOpenExpose,
+        Action<Action<ColorSample>>? onPickScreenColor = null,
+        Action<string>? onWallpaperChanged = null)
         : base(gpu, configMgr, backdrop, noActivate: false, topMost: true, useShellOwner: false)
     {
         _hardware = hardware;
@@ -79,6 +86,8 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
         _onSafeExit = onSafeExit;
         _onOpenLauncher = onOpenLauncher;
         _onOpenExpose = onOpenExpose;
+        _onPickScreenColor = onPickScreenColor;
+        _onWallpaperChanged = onWallpaperChanged;
 
         SetBounds(160, 70, 1052, 708);
         KeyPreview = true;
@@ -568,6 +577,78 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
             _controls.Add(($"acc:{copy}", r, _ => ConfigMgr.Update(c => { c.Appearance.FollowWindowsAccent = false; c.Appearance.AccentColorHex = copy; })));
             ax += 42f;
         }
+
+        if (_onPickScreenColor != null)
+        {
+            var pickBtn = new RectangleF(cx + cw - 178f, y + 20f, 164f, 34f);
+            CrystalUIHelpers.DrawHairlineCard(d2d, pickBtn.X, pickBtn.Y, pickBtn.Width, pickBtn.Height, 10f, pal, true);
+            CrystalUIHelpers.DrawEyedropperIcon(d2d, pickBtn.X + 20f, pickBtn.Y + 17f, 14f, pal.Accent);
+            CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Pick From Screen", pickBtn.X + 34f, pickBtn.Y, pickBtn.Width - 40f, pickBtn.Height, 11f, pal.PrimaryText, FontWeight.SemiBold);
+            _controls.Add(("pickScreenAccent", pickBtn, _ =>
+            {
+                HideAnimated(-8f);
+                _onPickScreenColor(sample =>
+                {
+                    ConfigMgr.Update(c => { c.Appearance.FollowWindowsAccent = false; c.Appearance.AccentColorHex = sample.Hex; }, true);
+                    _statusToast = $"Picked screen accent color {sample.Hex}";
+                });
+            }));
+        }
+
+        // Wallpaper Studio Gallery (Aurora + System Wallpapers)
+        float wy = y + 80f;
+        _wallpaperCache ??= WallpaperService.ListCuratedAndSystemWallpapers();
+        CrystalUIHelpers.DrawHairlineCard(d2d, cx, wy, cw, 206f, 14f, pal);
+        CrystalUIHelpers.DrawWallpaperIcon(d2d, cx + 22f, wy + 20f, 15f, pal.Accent);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "WALLPAPER STUDIO (CLICK TO APPLY & HARMONIZE)", cx + 38f, wy + 12f, cw - 240f, 16f, 9.5f, pal.Accent, FontWeight.Bold);
+
+        var matchBtn = new RectangleF(cx + cw - 190f, wy + 8f, 176f, 24f);
+        CrystalUIHelpers.DrawRoundedRect(d2d, matchBtn.X, matchBtn.Y, matchBtn.Width, matchBtn.Height, 8f, pal.AccentSoft, pal.Accent, 0.7f);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Match Accent to Current", matchBtn.X, matchBtn.Y, matchBtn.Width, matchBtn.Height, 9.8f, pal.Accent, FontWeight.Bold, TextAlignment.Center, ParagraphAlignment.Center, false);
+        _controls.Add(("matchWallAccent", matchBtn, _ =>
+        {
+            string? curPath = WallpaperService.GetCurrentWallpaperPath();
+            string? hex = curPath != null ? WallpaperService.ApplyWallpaperAndGetAccentHex(curPath) : null;
+            if (!string.IsNullOrEmpty(hex))
+            {
+                ConfigMgr.Update(c => { c.Appearance.FollowWindowsAccent = false; c.Appearance.AccentColorHex = hex; }, true);
+                _statusToast = $"Matched Crystal accent to current wallpaper ({hex})";
+                MarkDirty();
+            }
+        }));
+
+        int showCount = Math.Min(8, _wallpaperCache.Count);
+        int cols = 4;
+        float gap = 10f;
+        float tileW = (cw - 28f - gap * (cols - 1)) / cols;
+        float tileH = 72f;
+        for (int i = 0; i < showCount; i++)
+        {
+            var wp = _wallpaperCache[i];
+            int rIdx = i / cols;
+            int cIdx = i % cols;
+            float tx = cx + 14f + cIdx * (tileW + gap);
+            float ty = wy + 40f + rIdx * (tileH + 10f);
+            var wr = new RectangleF(tx, ty, tileW, tileH);
+
+            var cA = CrystalUIHelpers.ParseColor4(wp.PrimaryHex);
+            var cB = CrystalUIHelpers.ParseColor4(wp.SecondaryHex);
+            CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, wr.X, wr.Y, wr.Width, wr.Height, 11f, cA, cB, vertical: false);
+            CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, wr.X, wr.Y, wr.Width, wr.Height, 11f, new Color4(1f, 1f, 1f, 0.35f), new Color4(1f, 1f, 1f, 0.08f), 0.9f);
+            CrystalUIHelpers.DrawRoundedRect(d2d, wr.X + 6f, wr.Bottom - 22f, wr.Width - 12f, 17f, 6f, new Color4(0f, 0f, 0f, 0.48f));
+            CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, wp.Title, wr.X + 10f, wr.Bottom - 22f, wr.Width - 20f, 17f, 9.5f, new Color4(1f, 1f, 1f, 0.96f), FontWeight.SemiBold, TextAlignment.Center, ParagraphAlignment.Center, false);
+
+            var wpCopy = wp;
+            _controls.Add(($"wp:{wpCopy.Id}", wr, _ =>
+            {
+                string? hex = WallpaperService.ApplyWallpaperAndGetAccentHex(wpCopy.FilePath);
+                if (!string.IsNullOrEmpty(hex) && Config.Appearance.DynamicWallpaperTinting)
+                    ConfigMgr.Update(c => { c.Appearance.FollowWindowsAccent = false; c.Appearance.AccentColorHex = hex; }, true);
+                _onWallpaperChanged?.Invoke(wpCopy.Title);
+                _statusToast = $"Applied wallpaper '{wpCopy.Title}'";
+                MarkDirty();
+            }));
+        }
     }
 
     private void DrawDockTab(ID2D1DeviceContext d2d, UiPalette pal, float cx, float cw)
@@ -712,7 +793,7 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
         y += 122f;
 
         y = AddInfoBox(d2d, pal, cx, y, cw, "Global Shortcut Bindings",
-            $"Launcher: {Config.WindowManagement.LauncherShortcut}  |  Exposé: {Config.WindowManagement.ExposeShortcut}  |  Clipboard: {Config.WindowManagement.ClipboardShortcut}  |  Capture: {Config.WindowManagement.ScreenshotShortcut}\nControl Center: {Config.WindowManagement.ControlCenterShortcut}  |  Notifications: {Config.WindowManagement.NotificationCenterShortcut}  |  Snap: Ctrl+Alt+Left/Right/M");
+            $"Launcher: {Config.WindowManagement.LauncherShortcut}  |  App Switcher: {Config.WindowManagement.AppSwitcherShortcut}  |  Exposé: {Config.WindowManagement.ExposeShortcut}  |  Clipboard: {Config.WindowManagement.ClipboardShortcut}\nCapture: {Config.WindowManagement.ScreenshotShortcut}  |  Eyedropper: {Config.WindowManagement.ColorPickerShortcut}  |  Pin Top: {Config.WindowManagement.PinWindowShortcut}  |  Awake: {Config.WindowManagement.KeepAwakeShortcut}");
 
         y += 10f;
         var rowBtns = new (string Label, int GlyphMode, Action Act)[]
@@ -756,6 +837,10 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
         HotCornerAction.PowerVibes => "Power Vibes",
         HotCornerAction.ToggleTheme => "Dark / Light",
         HotCornerAction.GlassLab => "Glass Studio",
+        HotCornerAction.AppSwitcher => "App Switcher",
+        HotCornerAction.ColorPicker => "Color Picker",
+        HotCornerAction.ToggleKeepAwake => "Keep Awake",
+        HotCornerAction.PinActiveWindow => "Pin Window",
         _ => action.ToString()
     };
 

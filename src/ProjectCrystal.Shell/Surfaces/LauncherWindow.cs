@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using ProjectCrystal.Core.Configuration;
 using ProjectCrystal.Core.Models;
+using ProjectCrystal.Core.Spotlight;
 using ProjectCrystal.Native.Apps;
 using ProjectCrystal.Native.Capture;
 using ProjectCrystal.Native.System;
@@ -31,6 +32,12 @@ public sealed class LauncherWindow : GlassWindowBase
     public event Action<int>? StartFocusTimerRequested;
     public event Action<bool>? ThemeChangedRequested;
     public event Action? DndToggledRequested;
+    public event Action? ColorPickerRequested;
+    public event Action? KeepAwakeRequested;
+    public event Action? PinWindowRequested;
+    public event Action? ArrangeSplitRequested;
+    public event Action? AppSwitcherRequested;
+    public event Action? OpenWallpapersRequested;
 
     private readonly InstalledAppsService _appsService;
     private readonly IconTextureRegistry _icons;
@@ -52,6 +59,7 @@ public sealed class LauncherWindow : GlassWindowBase
     private IReadOnlyList<AppEntry> _allApps = Array.Empty<AppEntry>();
     private List<AppEntry> _filtered = new();
     private IReadOnlyList<WindowInfo> _openWindows = Array.Empty<WindowInfo>();
+    private SpotlightEvaluation? _evalResult;
     private string? _calcResult;
     private string _copiedToast = "";
 
@@ -117,7 +125,8 @@ public sealed class LauncherWindow : GlassWindowBase
 
     private void ApplyFilter()
     {
-        _calcResult = TryEvaluateQuickCommand(_query);
+        _evalResult = SpotlightEvaluator.Evaluate(_query);
+        _calcResult = _evalResult?.DisplayText;
         IEnumerable<AppEntry> q = _allApps;
 
         if (_selectedCategory == "Recent")
@@ -139,91 +148,65 @@ public sealed class LauncherWindow : GlassWindowBase
         _selectedIdx = Math.Clamp(_selectedIdx, 0, Math.Max(0, _filtered.Count - 1));
     }
 
-    public static string? TryEvaluateQuickCommand(string raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw)) return null;
-        string trimmed = raw.Trim();
-        if (trimmed.StartsWith("=") && trimmed.Length > 1)
-        {
-            try
-            {
-                var dt = new DataTable();
-                var res = dt.Compute(trimmed[1..], "");
-                return $"= {res}";
-            }
-            catch { return null; }
-        }
-
-        string lower = trimmed.ToLowerInvariant();
-        if (lower.StartsWith("g ") || lower.StartsWith("web ") || lower.StartsWith("search "))
-        {
-            string q = trimmed[(trimmed.IndexOf(' ') + 1)..].Trim();
-            if (!string.IsNullOrEmpty(q))
-                return $"Web Search: \"{q}\"";
-        }
-        if (lower.StartsWith("timer"))
-        {
-            int mins = lower.Contains("25") ? 25 : (lower.Contains("5") && !lower.Contains("15") ? 5 : 15);
-            return $"Start DeskMinder {mins}-Minute Focus Sprint";
-        }
-
-        return lower switch
-        {
-            "dark" => "Switch Windows to Dark Appearance",
-            "light" => "Switch Windows to Light Appearance",
-            "expose" or "windows" => "Open Exposé Stage Overview",
-            "glass" or "lab" or "settings" => "Open Project Crystal Glass Studio",
-            "clip" or "clipboard" or "paste" => "Open Clipboard History Vault (Ctrl+Alt+V)",
-            "shot" or "snip" or "screenshot" => "Capture Region Screenshot (Ctrl+Alt+S)",
-            "dnd" or "silent" or "mute" => "Toggle Do Not Disturb Mode",
-            "power" or "shutdown" or "restart" or "sleep" => "Open Interactive Power Vibes Menu",
-            "lock" => "Lock Windows Workstation",
-            "bin" or "trash" or "recycle" => "Open Recycle Bin",
-            _ => null
-        };
-    }
+    public static string? TryEvaluateQuickCommand(string raw) =>
+        SpotlightEvaluator.Evaluate(raw)?.DisplayText;
 
     private void ExecuteSelected()
     {
         string trimmed = _query.Trim();
-        string cmd = trimmed.ToLowerInvariant();
-        if (cmd == "dark") { DisplayBrightnessService.SetWindowsDarkMode(true); ThemeChangedRequested?.Invoke(true); HideAnimated(-12f); return; }
-        if (cmd == "light") { DisplayBrightnessService.SetWindowsDarkMode(false); ThemeChangedRequested?.Invoke(false); HideAnimated(-12f); return; }
-        if (cmd is "expose" or "windows") { HideAnimated(-12f); _onOpenExpose(); return; }
-        if (cmd is "glass" or "lab" or "settings") { HideAnimated(-12f); _onOpenSettings(); return; }
-        if (cmd is "clip" or "clipboard" or "paste") { HideAnimated(-12f); ClipboardRequested?.Invoke(); return; }
-        if (cmd is "shot" or "snip" or "screenshot") { Hide(); ScreenshotRequested?.Invoke(); return; }
-        if (cmd is "dnd" or "silent" or "mute") { DndToggledRequested?.Invoke(); HideAnimated(-12f); return; }
-        if (cmd is "power" or "shutdown" or "restart" or "sleep") { HideAnimated(-12f); PowerMenuRequested?.Invoke(); return; }
-        if (cmd == "lock") { Hide(); ProjectCrystal.Native.Interop.Win32Interop.LockWorkStation(); return; }
-        if (cmd is "bin" or "trash" or "recycle") { HideAnimated(-12f); try { Process.Start(new ProcessStartInfo("explorer.exe", "shell:RecycleBinFolder") { UseShellExecute = true }); } catch { } return; }
-        if (cmd.StartsWith("timer"))
+        var eval = SpotlightEvaluator.Evaluate(trimmed);
+        if (eval != null)
         {
-            int mins = cmd.Contains("25") ? 25 : (cmd.Contains("5") && !cmd.Contains("15") ? 5 : 15);
-            StartFocusTimerRequested?.Invoke(mins);
-            HideAnimated(-12f);
-            return;
-        }
-        if (cmd.StartsWith("g ") || cmd.StartsWith("web ") || cmd.StartsWith("search "))
-        {
-            string q = trimmed[(trimmed.IndexOf(' ') + 1)..].Trim();
-            if (!string.IsNullOrEmpty(q))
+            switch (eval.ActionKey)
             {
-                OpenWebSearch(q);
+                case "dark": DisplayBrightnessService.SetWindowsDarkMode(true); ThemeChangedRequested?.Invoke(true); HideAnimated(-12f); return;
+                case "light": DisplayBrightnessService.SetWindowsDarkMode(false); ThemeChangedRequested?.Invoke(false); HideAnimated(-12f); return;
+                case "expose": HideAnimated(-12f); _onOpenExpose(); return;
+                case "glass": HideAnimated(-12f); _onOpenSettings(); return;
+                case "wall": HideAnimated(-12f); if (OpenWallpapersRequested != null) OpenWallpapersRequested(); else _onOpenSettings(); return;
+                case "clip": HideAnimated(-12f); ClipboardRequested?.Invoke(); return;
+                case "shot": Hide(); ScreenshotRequested?.Invoke(); return;
+                case "pick": Hide(); ColorPickerRequested?.Invoke(); return;
+                case "awake": KeepAwakeRequested?.Invoke(); HideAnimated(-12f); return;
+                case "pin": PinWindowRequested?.Invoke(); HideAnimated(-12f); return;
+                case "split": ArrangeSplitRequested?.Invoke(); HideAnimated(-12f); return;
+                case "switch": HideAnimated(-12f); AppSwitcherRequested?.Invoke(); return;
+                case "dnd": DndToggledRequested?.Invoke(); HideAnimated(-12f); return;
+                case "power": HideAnimated(-12f); PowerMenuRequested?.Invoke(); return;
+                case "lock": Hide(); ProjectCrystal.Native.Interop.Win32Interop.LockWorkStation(); return;
+                case "bin":
+                    HideAnimated(-12f);
+                    try { Process.Start(new ProcessStartInfo("explorer.exe", "shell:RecycleBinFolder") { UseShellExecute = true }); } catch { }
+                    return;
+                case "web":
+                    if (!string.IsNullOrEmpty(eval.CopyValue))
+                    {
+                        OpenWebSearch(eval.CopyValue);
+                        HideAnimated(-12f);
+                        return;
+                    }
+                    break;
+            }
+
+            if (eval.ActionKey != null && eval.ActionKey.StartsWith("timer:", StringComparison.Ordinal) &&
+                int.TryParse(eval.ActionKey["timer:".Length..], out int mins))
+            {
+                StartFocusTimerRequested?.Invoke(mins);
                 HideAnimated(-12f);
                 return;
             }
-        }
-        if (!string.IsNullOrEmpty(_calcResult) && _query.TrimStart().StartsWith("="))
-        {
-            try
+
+            if (!string.IsNullOrEmpty(eval.CopyValue))
             {
-                Clipboard.SetText(_calcResult.TrimStart('=', ' '));
-                _copiedToast = "Copied result to clipboard";
-                MarkDirty();
+                try
+                {
+                    Clipboard.SetText(eval.CopyValue);
+                    _copiedToast = $"Copied '{eval.CopyValue}' to clipboard";
+                    MarkDirty();
+                }
+                catch { }
+                return;
             }
-            catch { }
-            return;
         }
 
         if (_filtered.Count == 0 && !string.IsNullOrWhiteSpace(trimmed))
@@ -432,7 +415,8 @@ public sealed class LauncherWindow : GlassWindowBase
             onOpenExpose: () => { HideAnimated(-12f); _onOpenExpose(); },
             onOpenSettings: () => { HideAnimated(-12f); _onOpenSettings(); },
             onToggleTheme: () => { DisplayBrightnessService.SetWindowsDarkMode(!IsDarkModeActive()); MarkDirty(); },
-            onIconLoaded: () => { if (!IsDisposed && IsHandleCreated) BeginInvoke(MarkDirty); });
+            onIconLoaded: () => { if (!IsDisposed && IsHandleCreated) BeginInvoke(MarkDirty); },
+            evalResult: _evalResult);
     }
 
     public static void RenderLauncherContent(
@@ -463,7 +447,8 @@ public sealed class LauncherWindow : GlassWindowBase
         Action? onOpenExpose = null,
         Action? onOpenSettings = null,
         Action? onToggleTheme = null,
-        Action? onIconLoaded = null)
+        Action? onIconLoaded = null,
+        SpotlightEvaluation? evalResult = null)
     {
         catRects.Clear();
         itemRects.Clear();
@@ -523,13 +508,19 @@ public sealed class LauncherWindow : GlassWindowBase
         if (!string.IsNullOrEmpty(effectiveBanner))
         {
             float heroH = 44f;
+            var heroAccent = (evalResult?.SwatchR != null && evalResult.SwatchG != null && evalResult.SwatchB != null)
+                ? new Color4(evalResult.SwatchR.Value / 255f, evalResult.SwatchG.Value / 255f, evalResult.SwatchB.Value / 255f, 1f)
+                : pal.Accent;
             CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, 18f, bodyTopY, width - 36f, heroH, 13f,
-                new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.26f),
-                new Color4(pal.Accent.R * 0.4f, pal.Accent.G * 0.4f, pal.Accent.B * 0.7f, 0.12f), vertical: false);
+                new Color4(heroAccent.R, heroAccent.G, heroAccent.B, 0.28f),
+                new Color4(heroAccent.R * 0.4f, heroAccent.G * 0.4f, heroAccent.B * 0.7f, 0.12f), vertical: false);
             CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, 18f, bodyTopY, width - 36f, heroH, 13f,
-                new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.65f), new Color4(1f, 1f, 1f, 0.14f), 1.0f);
-            CrystalUIHelpers.DrawCrystalEmblem(d2d, 40f, bodyTopY + heroH * 0.5f, 18f, pal.Accent);
-            CrystalUIHelpers.DrawTextCrisp(d2d, dw, effectiveBanner, 62f, bodyTopY + 3f, width - 220f, 24f, 16f, pal.PrimaryText, FontWeight.Bold);
+                new Color4(heroAccent.R, heroAccent.G, heroAccent.B, 0.70f), new Color4(1f, 1f, 1f, 0.14f), 1.0f);
+            if (evalResult?.SwatchR != null)
+                CrystalUIHelpers.DrawRoundedRect(d2d, 28f, bodyTopY + 11f, 22f, 22f, 11f, heroAccent, new Color4(1f, 1f, 1f, 0.7f), 1.2f);
+            else
+                CrystalUIHelpers.DrawCrystalEmblem(d2d, 40f, bodyTopY + heroH * 0.5f, 18f, heroAccent);
+            CrystalUIHelpers.DrawTextCrisp(d2d, dw, effectiveBanner, 62f, bodyTopY + 3f, width - 220f, 24f, 15.5f, pal.PrimaryText, FontWeight.Bold);
             string sub = string.IsNullOrEmpty(copiedToast) ? "Instant Command  •  Press Enter to run" : copiedToast;
             CrystalUIHelpers.DrawTextCrisp(d2d, dw, sub, 62f, bodyTopY + 23f, width - 220f, 16f, 10f, pal.SecondaryText);
             CrystalUIHelpers.DrawLuxuryKeycap(d2d, dw, "Enter  Run", width - 120f, bodyTopY + 11f, 22f, pal, true);
