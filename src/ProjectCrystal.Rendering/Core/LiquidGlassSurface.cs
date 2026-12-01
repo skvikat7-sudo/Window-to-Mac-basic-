@@ -216,9 +216,12 @@ public sealed class LiquidGlassSurface : IDisposable
 
                 activeSrv ??= _gpu.GetFallbackSrv();
 
+                bool hasLiveDesktopTex = activeSrv != _gpu.GetFallbackSrv()
+                    && config.Glass.CaptureBackend == CaptureBackendMode.LiveDesktopWgc;
+
                 try
                 {
-                    UploadConstants(config, windowScreenOrigin, desktopW, desktopH, mouseLocalPos, shapes, timeSeconds, isDarkAppearance);
+                    UploadConstants(config, windowScreenOrigin, desktopW, desktopH, mouseLocalPos, shapes, timeSeconds, isDarkAppearance, hasLiveDesktopTex);
 
                     var ctx = _gpu.D3DContext;
                     ctx.ClearRenderTargetView(rtv, new Color4(0f, 0f, 0f, 0f));
@@ -310,7 +313,8 @@ public sealed class LiquidGlassSurface : IDisposable
         PointF mouseLocalPos,
         IReadOnlyList<GlassShapeItem> shapes,
         float timeSeconds,
-        bool isDarkAppearance)
+        bool isDarkAppearance,
+        bool hasLiveDesktopTex)
     {
         var g = config.Glass;
         // Scale quality parameters gently for Eco mode
@@ -340,7 +344,8 @@ public sealed class LiquidGlassSurface : IDisposable
 
             GlobalTintColor = GpuDeviceContext.ParseHexColor(g.GlassTintHex, 1f),
             ShapeCount = Math.Min(shapes.Count, 16),
-            HighVisibilityEdges = config.Accessibility.HighVisibilityEdges ? 1f : 0f
+            HighVisibilityEdges = config.Accessibility.HighVisibilityEdges ? 1f : 0f,
+            HasLiveDesktopTexture = hasLiveDesktopTex ? 1f : 0f
         };
 
         for (int i = 0; i < cb.ShapeCount; i++)

@@ -44,9 +44,12 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
     private volatile bool _hasValidNonBlackFrame;
     private bool _loggedBlankFrameSkip;
     private DateTime _lastAcceptedFrameUtc = DateTime.MinValue;
+    private DateTime _lastFrameCopiedUtc = DateTime.MinValue;
     private DateTime _lastBlankCheckUtc = DateTime.MinValue;
     private DateTime _resumedFromPauseUtc = DateTime.MinValue;
+    private Windows.Graphics.SizeInt32 _itemSize;
     private volatile bool _pausedForHeavyTransition;
+    private volatile bool _missedFrameWhilePaused;
     private int _minIntervalMs = 16;
 
     public object SyncRoot { get; } = new();
@@ -58,7 +61,14 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
             if (_pausedForHeavyTransition == value) return;
             _pausedForHeavyTransition = value;
             if (!value)
+            {
                 _resumedFromPauseUtc = DateTime.UtcNow;
+                if (_missedFrameWhilePaused)
+                {
+                    _missedFrameWhilePaused = false;
+                    RequestRefreshIfStale(0);
+                }
+            }
         }
     }
     public bool HasFreshPostPauseFrame => _hasValidNonBlackFrame && _lastAcceptedFrameUtc > _resumedFromPauseUtc;
@@ -125,14 +135,15 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
             var item = MarshalInspectable<GraphicsCaptureItem>.FromAbi(itemPtr);
             Marshal.Release(itemPtr);
 
-            _width = item.Size.Width;
-            _height = item.Size.Height;
+            _itemSize = item.Size;
+            _width = _itemSize.Width;
+            _height = _itemSize.Height;
 
             _framePool = Direct3D11CaptureFramePool.CreateFreeThreaded(
                 _winrtDevice,
                 DirectXPixelFormat.B8G8R8A8UIntNormalized,
                 2,
-                item.Size);
+                _itemSize);
             _framePool.FrameArrived += OnFrameArrived;
 
             _session = _framePool.CreateCaptureSession(item);
@@ -161,6 +172,24 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
         }
     }
 
+    public void RequestRefreshIfStale(int maxAgeMs = 120)
+    {
+        if (_disposed || !IsLiveCaptureActive || _framePool == null || _winrtDevice == null || _itemSize.Width <= 0)
+            return;
+
+        if (maxAgeMs > 0 && (DateTime.UtcNow - _lastFrameCopiedUtc).TotalMilliseconds < maxAgeMs)
+            return;
+
+        try
+        {
+            _framePool.Recreate(_winrtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, _itemSize);
+        }
+        catch (Exception ex)
+        {
+            CrystalLogger.Debug("Capture", $"FramePool recreate skipped: {ex.Message}");
+        }
+    }
+
     public void Stop()
     {
         IsLiveCaptureActive = false;
@@ -178,13 +207,33 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
     private void OnFrameArrived(Direct3D11CaptureFramePool sender, object args)
     {
         if (_disposed) return;
-        using var frame = sender.TryGetNextFrame();
-        if (frame == null || PausedForHeavyTransition) return;
+
+        // Drain queued frames so rapid window transitions never leave us copying an older transition frame
+        Direct3D11CaptureFrame? latest = null;
+        try
+        {
+            while (sender.TryGetNextFrame() is { } next)
+            {
+                latest?.Dispose();
+                latest = next;
+            }
+        }
+        catch
+        {
+            latest?.Dispose();
+            return;
+        }
+
+        if (latest == null) return;
+        using var frame = latest;
+
+        if (PausedForHeavyTransition)
+        {
+            _missedFrameWhilePaused = true;
+            return;
+        }
 
         var now = DateTime.UtcNow;
-        if ((now - _lastAcceptedFrameUtc).TotalMilliseconds < _minIntervalMs)
-            return;
-        _lastAcceptedFrameUtc = now;
 
         try
         {
@@ -200,7 +249,7 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
             {
                 if (!_hasValidNonBlackFrame)
                 {
-                    if (IsFrameBlankBlack(srcTex, (int)srcDesc.Width, (int)srcDesc.Height))
+                    if (IsFrameBlankBlack(srcTex, (int)srcDesc.Width, (int)srcDesc.Height, checkAlphaOnlyZero: false))
                     {
                         if (!_loggedBlankFrameSkip)
                         {
@@ -210,6 +259,12 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
                         return;
                     }
                     _loggedBlankFrameSkip = false;
+                }
+                else if ((now - _lastBlankCheckUtc).TotalMilliseconds >= 120)
+                {
+                    _lastBlankCheckUtc = now;
+                    if (IsFrameBlankBlack(srcTex, (int)srcDesc.Width, (int)srcDesc.Height, checkAlphaOnlyZero: true))
+                        return;
                 }
 
                 lock (SyncRoot)
@@ -241,11 +296,20 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
                     _context.CopyResource(_sharedTex!, srcTex);
                     _sharedSrv ??= _device.CreateShaderResourceView(_sharedTex!);
                     _hasValidNonBlackFrame = true;
+                    _lastFrameCopiedUtc = now;
                     Interlocked.Increment(ref _frameSequence);
                 }
             }
 
-            FrameUpdated?.Invoke();
+            if ((now - _lastAcceptedFrameUtc).TotalMilliseconds >= _minIntervalMs)
+            {
+                _lastAcceptedFrameUtc = now;
+                FrameUpdated?.Invoke();
+            }
+            else
+            {
+                _lastAcceptedFrameUtc = now;
+            }
         }
         catch (Exception ex)
         {
@@ -253,7 +317,7 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
         }
     }
 
-    private unsafe bool IsFrameBlankBlack(ID3D11Texture2D srcTex, int w, int h)
+    private unsafe bool IsFrameBlankBlack(ID3D11Texture2D srcTex, int w, int h, bool checkAlphaOnlyZero = false)
     {
         if (w < 16 || h < 16) return true;
         _probeStagingTex ??= _device.CreateTexture2D(new Texture2DDescription
@@ -297,8 +361,16 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
                 byte b = p[i * 4];
                 byte g = p[i * 4 + 1];
                 byte r = p[i * 4 + 2];
-                if (b > 0 || g > 0 || r > 0)
+                byte a = p[i * 4 + 3];
+                if (checkAlphaOnlyZero)
+                {
+                    if (b > 0 || g > 0 || r > 0 || a > 0)
+                        return false;
+                }
+                else if (b > 0 || g > 0 || r > 0)
+                {
                     return false;
+                }
             }
             return true;
         }

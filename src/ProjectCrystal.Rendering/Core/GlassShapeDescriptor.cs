@@ -52,7 +52,8 @@ public unsafe struct GlassConstantsGpu
 
     public int ShapeCount;
     public float HighVisibilityEdges;
-    public Vector2 Padding;
+    public float HasLiveDesktopTexture;
+    public float Padding;
 
     public fixed float ShapesRaw[16 * 12]; // 16 * 3 float4 = 192 floats
 }

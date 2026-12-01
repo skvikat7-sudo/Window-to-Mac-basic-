@@ -57,6 +57,7 @@ public abstract class GlassWindowBase : Form
     protected AnimatedPanelMotion PanelMotion { get; } = new();
     protected GpuDeviceContext Gpu => _gpu;
     protected ConfigManager ConfigMgr => _configMgr;
+    protected IDesktopBackdropSource? Backdrop => _backdrop;
     protected CrystalConfig Config => _configMgr.Current;
     protected PointF MouseLocal => _mouseLocal;
     protected bool IsMouseInside => _isMouseInside;
@@ -145,6 +146,7 @@ public abstract class GlassWindowBase : Form
         if (!IsHandleCreated)
             _ = Handle;
 
+        _backdrop?.RequestRefreshIfStale(120);
         PanelMotion.SetPreset(MotionPreset);
 
         if (ShouldReduceMotion())

@@ -235,14 +235,16 @@ public sealed class MenuBarWindow : GlassWindowBase
             _lastActiveMouseUtc = DateTime.UtcNow;
             if (!Visible)
             {
-                _revealSlide.Value = -(Config.MenuBar.Height + 14f);
+                if (!IsHandleCreated) _ = Handle;
+                Backdrop?.RequestRefreshIfStale(120);
+                _revealSlide.Value = -(Config.MenuBar.Height + 10f);
                 _revealSlide.Target = 0f;
+                MarkDirty();
+                TickAndRenderIfNeeded(commitDComp: true);
                 Show();
                 Win32Interop.SetWindowPos(Handle, Win32Interop.HWND_TOPMOST, Left, Top, Width, Height,
                     Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_SHOWWINDOW);
                 BringToFront();
-                MarkDirty();
-                TickAndRenderIfNeeded();
             }
         }
         else if (insideBar || popupLocked)

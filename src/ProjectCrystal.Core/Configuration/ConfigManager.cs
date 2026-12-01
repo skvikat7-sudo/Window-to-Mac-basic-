@@ -227,17 +227,17 @@ public sealed class ConfigManager
         switch (preset)
         {
             case GlassMaterialPreset.CrystalClear:
-                g.Transparency = 0.94f;
-                g.RefractionIntensity = 1.35f;
-                g.DistortionStrength = 1.15f;
-                g.Magnification = 1.05f;
-                g.BlurRadius = 0.55f;
-                g.ChromaticAberration = 0.75f;
+                g.Transparency = 0.96f;
+                g.RefractionIntensity = 1.55f;
+                g.DistortionStrength = 1.30f;
+                g.Magnification = 1.06f;
+                g.BlurRadius = 1.65f;
+                g.ChromaticAberration = 0.95f;
                 g.GlassTintHex = "#EEF6FF";
-                g.TintOpacity = 0.03f;
-                g.ReflectionIntensity = 1.35f;
-                g.EdgeLighting = 1.30f;
-                g.Depth = 0.95f;
+                g.TintOpacity = 0.05f;
+                g.ReflectionIntensity = 1.45f;
+                g.EdgeLighting = 1.40f;
+                g.Depth = 1.00f;
                 break;
 
             case GlassMaterialPreset.LiquidMercury:

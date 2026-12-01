@@ -440,6 +440,45 @@ public sealed class FeatureSuiteTests
             });
         Assert.Contains(loupeSurf.CaptureOffscreenBgra(), b => b > 10);
     }
+
+    [Fact]
+    public void DarkAppWithBrightWallpaper_DoesNotLeakWallpaperFallback()
+    {
+        using var gpu = new GpuDeviceContext();
+        var cfg = ConfigManager.CreateDefaults();
+        cfg.Appearance.Theme = ThemeAppearance.Dark;
+        cfg.Glass.CaptureBackend = CaptureBackendMode.LiveDesktopWgc;
+        cfg.Glass.Transparency = 0.96f;
+        cfg.Glass.TintOpacity = 0.05f;
+
+        // Bright orange wallpaper fallback must NEVER bleed through a dark open app (#050507)
+        byte[] wp = new byte[400 * 140 * 4];
+        for (int i = 0; i < wp.Length; i += 4)
+        {
+            wp[i] = 20; wp[i + 1] = 120; wp[i + 2] = 250; wp[i + 3] = 255;
+        }
+        gpu.UpdateFallbackBackdrop(wp, 400, 140);
+
+        byte[] darkApp = new byte[400 * 140 * 4];
+        for (int i = 0; i < darkApp.Length; i += 4)
+        {
+            darkApp[i] = 7; darkApp[i + 1] = 5; darkApp[i + 2] = 5; darkApp[i + 3] = 255;
+        }
+        using var wgc = new WgcDesktopCaptureService(gpu.D3DDevice, gpu.D3DContext, 0, gpu.DeviceLock);
+        wgc.UploadStaticBgraBackdrop(darkApp, 400, 140);
+
+        using var surface = new LiquidGlassSurface(gpu, 0, 400, 140);
+        var shape = new[] { new GlassShapeItem { X = 20, Y = 20, Width = 360, Height = 100, CornerRadius = 24, SquirclePower = 3.2f } };
+        surface.RenderFrame(wgc, cfg, new Point(0, 0), new PointF(200, 70), shape, 0f, true, null);
+        byte[] px = surface.CaptureOffscreenBgra();
+
+        int centerIdx = (70 * 400 + 200) * 4;
+        int b = px[centerIdx];
+        int g = px[centerIdx + 1];
+        int r = px[centerIdx + 2];
+        Assert.True(r <= b && r < 45, $"Expected dark app crystal with zero warm wallpaper bleed, got B={b}, G={g}, R={r}");
+        Assert.True(r + g + b > 45, $"Expected luminous liquid-crystal presence over dark app, got sum={r + g + b}");
+    }
 }
 
 file static class ColorExt

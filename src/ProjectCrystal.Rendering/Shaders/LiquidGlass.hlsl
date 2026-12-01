@@ -42,7 +42,8 @@ cbuffer GlassConstants : register(b0)
     float4 GlobalTintColor;
     int ShapeCount;
     float HighVisibilityEdges;
-    float2 Padding;
+    float HasLiveDesktopTexture;
+    float Padding;
 
     GlassShapeGPU Shapes[16];
 };
@@ -105,28 +106,38 @@ float crystalHeight(float d, float bevelWidth)
 float3 sampleDesktopFiltered(float2 uv, float blurPx, float2 texelSize)
 {
     uv = clamp(uv, texelSize * 0.5, 1.0 - texelSize * 0.5);
-    if (blurPx <= 0.65)
+    if (blurPx <= 0.45)
     {
         return DesktopTexture.SampleLevel(LinearClamp, uv, 0).rgb;
     }
 
-    static const float2 offsets[4] = {
-        float2(-0.7071, -0.7071),
-        float2( 0.7071, -0.7071),
-        float2(-0.7071,  0.7071),
-        float2( 0.7071,  0.7071)
+    // Smooth 9-tap Vogel golden-angle optical crystal diffusion (eliminates square cross echoes)
+    static const float2 vogelDirs[8] = {
+        float2( 1.0000,  0.0000),
+        float2(-0.7374,  0.6755),
+        float2( 0.0875, -0.9962),
+        float2( 0.6088,  0.7934),
+        float2(-0.9848, -0.1736),
+        float2( 0.8526, -0.5225),
+        float2(-0.2756,  0.9613),
+        float2(-0.4540, -0.8910)
     };
+    static const float vogelRadii[8] = { 0.38, 0.52, 0.63, 0.72, 0.80, 0.87, 0.94, 1.00 };
 
-    float3 sum = DesktopTexture.SampleLevel(LinearClamp, uv, 0).rgb * 1.4;
+    float3 sum = DesktopTexture.SampleLevel(LinearClamp, uv, 0).rgb * 1.65;
+    float weightSum = 1.65;
     float2 radiusUV = texelSize * blurPx;
 
     [unroll]
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < 8; i++)
     {
-        float2 sampleUV = clamp(uv + offsets[i] * radiusUV, texelSize * 0.5, 1.0 - texelSize * 0.5);
-        sum += DesktopTexture.SampleLevel(LinearClamp, sampleUV, 0).rgb * 0.65;
+        float r = vogelRadii[i];
+        float w = 1.10 - 0.52 * r;
+        float2 sampleUV = clamp(uv + vogelDirs[i] * (r * radiusUV), texelSize * 0.5, 1.0 - texelSize * 0.5);
+        sum += DesktopTexture.SampleLevel(LinearClamp, sampleUV, 0).rgb * w;
+        weightSum += w;
     }
-    return sum * 0.25;
+    return sum / weightSum;
 }
 
 float4 PS(VSOut input) : SV_TARGET
@@ -236,87 +247,80 @@ float4 PS(VSOut input) : SV_TARGET
     float effectiveMag = lerp(1.0, Magnification, 0.35 + 0.65 * edgeTaper);
     float2 magnifiedUV = centerDesktopUV + (baseUV - centerDesktopUV) / max(0.60, effectiveMag);
 
-    float refractPx = min(30.0, 19.0 * RefractionIntensity * (0.55 + 0.45 * Depth)) * thinBarScale;
+    float refractPx = min(34.0, 22.0 * RefractionIntensity * (0.55 + 0.45 * Depth)) * thinBarScale;
     float2 refractedUV = magnifiedUV + (-nXY * refractPx) * texel;
 
     // 3. Spectral Dispersion strictly on curved meniscus gradient (keeps text crisp!)
     float curvatureMag = length(nXY);
-    float dispersionPx = ChromaticAberration * (1.25 * curvatureMag + 0.05);
+    float dispersionPx = ChromaticAberration * (1.35 * curvatureMag + 0.05);
     float2 dispDir = (curvatureMag > 0.002) ? normalize(nXY) : float2(0.0, 0.0);
     float2 dispUV = dispDir * dispersionPx * texel;
 
-    // Preserve optical sharpness near crystal edges; gentle micro-diffusion only if BlurRadius > 0.65
-    float interiorBlur = BlurRadius * lerp(0.15, 1.0, edgeTaper);
+    // Preserve optical sharpness near crystal edges; silky 9-tap Vogel diffusion inside crystal body
+    float interiorBlur = BlurRadius * lerp(0.18, 1.0, edgeTaper);
     float3 refractedG = sampleDesktopFiltered(refractedUV, interiorBlur, texel);
-    float3 refractedR = sampleDesktopFiltered(refractedUV - dispUV, interiorBlur > 1.8 ? interiorBlur : 0.0, texel);
-    float3 refractedB = sampleDesktopFiltered(refractedUV + dispUV, interiorBlur > 1.8 ? interiorBlur : 0.0, texel);
+    float3 refractedR = sampleDesktopFiltered(refractedUV - dispUV, interiorBlur > 1.4 ? interiorBlur : 0.0, texel);
+    float3 refractedB = sampleDesktopFiltered(refractedUV + dispUV, interiorBlur > 1.4 ? interiorBlur : 0.0, texel);
     float3 refractedColor = float3(refractedR.r, refractedG.g, refractedB.b);
 
-    // Protect against pure-black MPO / DRM / capture-excluded black patches by softly blending ambient wallpaper frost
-    float rawPeak = max(refractedColor.r, max(refractedColor.g, refractedColor.b));
-    if (rawPeak < 0.025)
-    {
-        float3 wpSample = WallpaperFallback.SampleLevel(LinearClamp, clamp(refractedUV, texel, 1.0 - texel), 0).rgb;
-        float blackMask = smoothstep(0.025, 0.002, rawPeak);
-        refractedColor = lerp(refractedColor, wpSample * 0.42 + float3(0.05, 0.07, 0.11), blackMask * 0.55);
-    }
-
-    // Subtle crystal vibrancy lift (optical glass boosts color clarity rather than washing to grey)
+    // Rich crystal vibrancy & clarity boost (never washes out underlying app colors to flat grey!)
     float luma = dot(refractedColor, float3(0.299, 0.587, 0.114));
-    refractedColor = lerp(float3(luma, luma, luma), refractedColor, 1.12);
+    refractedColor = lerp(float3(luma, luma, luma), refractedColor, 1.20);
 
     // 4. Crisp Internal Rim Caustic Bounce (tightened to outer rim so center stays crystal clear!)
     float rimMask = 1.0 - saturate(-minD / max(bevelWidth * 0.85, 1.0));
-    float2 bounceUV = refractedUV + (bevelSlope * 11.0 * texel);
+    float2 bounceUV = refractedUV + (bevelSlope * 12.0 * texel);
     float3 bounceSample = DesktopTexture.SampleLevel(LinearClamp, clamp(bounceUV, texel, 1.0 - texel), 0).rgb;
-    refractedColor = lerp(refractedColor, bounceSample * 1.18 + 0.035, rimMask * rimMask * 0.28 * ReflectionIntensity);
+    refractedColor = lerp(refractedColor, bounceSample * 1.22 + 0.03, rimMask * rimMask * 0.30 * ReflectionIntensity);
 
-    // 5. Ultra-Transparent Adaptive Crystal Body + Ambient Sky Reflection (prevents flat black slab over dark windows!)
+    // 5. True Liquid Crystal Transmission Body (NO fake wallpaper bleed over dark apps; deep transparent obsidian crystal!)
     float bgLuma = dot(refractedColor, float3(0.299, 0.587, 0.114));
-    float darkFactor = saturate(1.0 - bgLuma * 4.5);
+    float darkFactor = saturate(1.0 - bgLuma * 4.2);
+    float deepBlackMask = saturate(1.0 - bgLuma * 12.0);
     float3 activeTint = (length(shape.Tint.rgb) > 0.002) ? shape.Tint.rgb : GlobalTintColor.rgb;
-    float3 adaptiveBase = lerp(float3(0.97, 0.99, 1.0), float3(0.24, 0.31, 0.42), IsDarkAppearance * 0.65);
-    float3 glassTint = lerp(adaptiveBase, activeTint, 0.54);
+    float3 adaptiveBase = lerp(float3(0.97, 0.99, 1.0), float3(0.07, 0.10, 0.15), IsDarkAppearance * 0.88);
+    float3 tintedAdaptive = activeTint * lerp(1.0, 0.28, IsDarkAppearance * darkFactor);
+    float3 glassTint = lerp(adaptiveBase, tintedAdaptive, 0.42);
 
-    float darkLift = darkFactor * (0.065 + 0.055 * ReflectionIntensity);
-    float minCrystalPresence = lerp(0.025, 0.20, darkFactor) * (1.0 - Transparency * 0.15);
-    float bodyTintMix = clamp(max(TintOpacity + (1.0 - Transparency) * 0.45, minCrystalPresence), 0.0, 0.54);
+    float bodyTintMix = clamp(TintOpacity * 0.42 + (1.0 - Transparency) * 0.38, 0.012, 0.36);
     float3 crystalBody = lerp(refractedColor, glassTint, bodyTintMix);
 
-    // Full-height studio reflection glaze (stronger near top-left Studio light, subtly luminous across bottom too)
-    float skySlope = saturate(0.75 - rel.y * 0.42);
-    float3 studioGlaze = lerp(float3(0.76, 0.87, 1.0), float3(0.96, 0.98, 1.0), 0.55) * (skySlope * skySlope * darkLift);
-    crystalBody += studioGlaze;
+    // Focused curved-meniscus studio sheen & deep-black floor guard (keeps interior glassy & ultra-transparent)
+    float darkAmbient = darkFactor * (0.042 + 0.042 * ReflectionIntensity);
+    float skySlope = saturate(0.50 - rel.y * 0.85);
+    float bottomBounce = smoothstep(0.05, 0.95, rel.y) * 0.82;
+    float3 studioGlaze = lerp(float3(0.68, 0.84, 1.0), float3(0.95, 0.98, 1.0), 0.55)
+        * ((skySlope * skySlope * 0.65 + bottomBounce * bottomBounce * 0.95) * darkAmbient);
+    float edgeCurveWeight = 0.50 + 0.68 * abs(rel.y);
+    float3 zeroFloorGlow = deepBlackMask * lerp(float3(0.055, 0.072, 0.104), tintedAdaptive * 0.18, 0.24) * edgeCurveWeight;
+    crystalBody += studioGlaze + zeroFloorGlow;
 
-    // 6. Glossy Liquid Specular Coat & Razor-Sharp Fresnel Rim (NO diffuse gray spotlight!)
+    // 6. Glossy Liquid Specular Coat & Razor-Sharp Dual Cut-Crystal Catchlights
     float NdotV = saturate(dot(N, V));
-    float fresnel = pow(1.0 - NdotV, 3.2);
+    float fresnel = pow(1.0 - NdotV, 3.0);
 
-    // Studio key light from top-left + subtle diagonal glossy reflection sweep across curved meniscus
     float3 keyLight = normalize(float3(-0.48, -0.82, 0.48));
     float3 fillLight = normalize(float3(0.55, 0.78, 0.38));
-    float keySpec = pow(saturate(dot(N, normalize(keyLight + V))), 60.0);
-    float fillSpec = pow(saturate(dot(N, normalize(fillLight + V))), 32.0);
+    float keySpec = pow(saturate(dot(N, normalize(keyLight + V))), 96.0);
+    float fillSpec = pow(saturate(dot(N, normalize(fillLight + V))), 44.0);
 
-    // Subtle glossy surface sheen band along top curved bevel + dynamic subtle studio wave shimmer
-    float glossSweep = smoothstep(0.65, -0.85, rel.y) * smoothstep(bevelWidth * 1.45, 0.0, -minD) * 0.28;
+    float glossSweep = smoothstep(0.45, -0.85, rel.y) * smoothstep(bevelWidth * 0.85, 0.0, -minD) * 0.20;
     float shimmerWave = 0.5 + 0.5 * sin(TimeSeconds * 0.72 + (px.x * 0.008) - (px.y * 0.012));
-    float causticShimmer = pow(shimmerWave, 5.0) * smoothstep(bevelWidth * 1.1, 0.0, -minD) * 0.14;
+    float causticShimmer = pow(shimmerWave, 5.0) * smoothstep(bevelWidth * 0.9, 0.0, -minD) * 0.14;
 
-    // Cursor-reactive tight rim glint (only affects curved bevel normals, zero milky middle blob!)
     float2 mouseDelta = px - MousePos;
     float mouseProximity = exp(-length(mouseDelta) * 0.016);
     float3 mouseDir = normalize(float3(-mouseDelta.x * 0.02, -mouseDelta.y * 0.02, 1.0));
     float mouseRimSpec = pow(saturate(dot(N, normalize(mouseDir + V))), 32.0) * mouseProximity * curvatureMag * (0.45 + 0.55 * shape.Params.z);
 
-    // Dual razor-thin cut-crystal catchlights (outer edge + inner secondary prismatic bounce)
-    float outerLip = smoothstep(1.5, 0.0, -minD) * (0.72 + 0.32 * HighVisibilityEdges);
-    float innerRim = smoothstep(2.6, 4.2, -minD) * smoothstep(6.2, 4.2, -minD) * 0.22;
-    float topLip = saturate(-N.y * 0.78 + 0.38) * outerLip;
+    float outerLip = smoothstep(1.35, 0.0, -minD) * (0.68 + 0.28 * HighVisibilityEdges);
+    float innerRim = smoothstep(2.0, 3.2, -minD) * smoothstep(5.0, 3.2, -minD) * 0.20;
+    float topLip = saturate(-N.y * 0.82 + 0.34) * outerLip;
+    float bottomLip = saturate(N.y * 0.72 + 0.26) * outerLip * 0.40;
 
     float3 specularHighlights =
-        float3(1.0, 1.0, 1.0) * ((keySpec * 0.80 + fillSpec * 0.28 + mouseRimSpec * 0.68 + glossSweep + causticShimmer) * ReflectionIntensity) +
-        float3(0.95, 0.98, 1.0) * ((fresnel * 0.50 * ReflectionIntensity) + (outerLip * 0.36 + topLip * 0.52 + innerRim) * EdgeLighting);
+        float3(1.0, 1.0, 1.0) * ((keySpec * 0.72 + fillSpec * 0.26 + mouseRimSpec * 0.72 + glossSweep + causticShimmer) * ReflectionIntensity) +
+        float3(0.95, 0.98, 1.0) * ((fresnel * 0.44 * ReflectionIntensity) + (outerLip * 0.34 + topLip * 0.42 + bottomLip + innerRim) * EdgeLighting);
 
     float hoverLift = shape.Params.z * 0.055;
     float3 finalRgb = crystalBody + specularHighlights + float3(hoverLift, hoverLift * 1.04, hoverLift * 1.08);

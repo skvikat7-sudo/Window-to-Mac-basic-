@@ -69,17 +69,17 @@ public sealed class GlassMaterialConfig
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public CaptureBackendMode CaptureBackend { get; set; } = CaptureBackendMode.LiveDesktopWgc;
 
-    public float Transparency { get; set; } = 0.94f;          // Crystal clear interior
-    public float RefractionIntensity { get; set; } = 1.35f;   // Crisp optical rim bending
-    public float DistortionStrength { get; set; } = 1.15f;
-    public float Magnification { get; set; } = 1.05f;
-    public float BlurRadius { get; set; } = 0.55f;            // Near-zero blur for pure crystal clarity
-    public float ChromaticAberration { get; set; } = 0.75f;
+    public float Transparency { get; set; } = 0.96f;          // Crystal clear interior
+    public float RefractionIntensity { get; set; } = 1.55f;   // Crisp optical rim bending
+    public float DistortionStrength { get; set; } = 1.30f;
+    public float Magnification { get; set; } = 1.06f;
+    public float BlurRadius { get; set; } = 1.65f;            // Silky optical crystal diffusion
+    public float ChromaticAberration { get; set; } = 0.95f;
     public string GlassTintHex { get; set; } = "#EEF6FF";
-    public float TintOpacity { get; set; } = 0.03f;           // Minimal haze
-    public float ReflectionIntensity { get; set; } = 1.35f;   // Glossy specular highlights
-    public float EdgeLighting { get; set; } = 1.30f;          // Fine liquid edge glint
-    public float Depth { get; set; } = 0.95f;
+    public float TintOpacity { get; set; } = 0.05f;           // Minimal haze for genuine clarity
+    public float ReflectionIntensity { get; set; } = 1.45f;   // Glossy specular highlights
+    public float EdgeLighting { get; set; } = 1.40f;          // Crisp liquid crystal edge glint
+    public float Depth { get; set; } = 1.00f;
     public float AnimationSpeed { get; set; } = 1.0f;
 }
 

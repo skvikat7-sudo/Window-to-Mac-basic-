@@ -499,20 +499,27 @@ public sealed class DockWindow : GlassWindowBase
         RevealNow();
     }
 
+    protected override double PassiveBackdropMinIntervalMs =>
+        IsMouseInside ? 16.0 : 28.0;
+
     private void RevealNow()
     {
         if (!Visible)
         {
+            if (!IsHandleCreated)
+                _ = Handle;
+            Backdrop?.RequestRefreshIfStale(120);
             RebuildItems(_windowMgr.GetOpenWindows());
-            _autoHideSlide.Value = 110f;
+            _autoHideSlide.Value = 64f;
             _autoHideSlide.Target = 0f;
+            ComputeLayoutAndSlots();
+            MarkDirty();
+            TickAndRenderIfNeeded(commitDComp: true);
             Show();
             Win32Interop.SetWindowPos(Handle, Win32Interop.HWND_TOPMOST, Left, Top, Width, Height,
                 Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_SHOWWINDOW);
             BringToFront();
-            ComputeLayoutAndSlots();
             MarkDirty();
-            TickAndRenderIfNeeded();
         }
         else
         {
