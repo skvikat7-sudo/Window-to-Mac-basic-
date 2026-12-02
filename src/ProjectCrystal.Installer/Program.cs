@@ -66,6 +66,7 @@ internal static class Program
     {
         try
         {
+            installDir = ValidateInstallDirectory(installDir);
             StopRunningCrystal(installDir);
             Directory.CreateDirectory(installDir);
 
@@ -193,6 +194,7 @@ internal static class Program
     {
         try
         {
+            installDir = ValidateInstallDirectory(installDir);
             StopRunningCrystal(installDir);
 
             using (var runKey = Registry.CurrentUser.OpenSubKey(StartupRegPath, writable: true))
@@ -211,25 +213,19 @@ internal static class Program
                     try { File.Delete(file); } catch { }
                 }
 
-                // Schedule deferred cleanup if running from Uninstall.exe inside installDir
+                // Never construct a shell command from an installation path.
+                // Leave the running uninstaller for manual removal if necessary.
                 string selfExe = Environment.ProcessPath ?? "";
-                if (selfExe.StartsWith(installDir, StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(Path.GetDirectoryName(selfExe), installDir, StringComparison.OrdinalIgnoreCase))
                 {
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = "cmd.exe",
-                        Arguments = $"/c ping 127.0.0.1 -n 2 > nul & rmdir /s /q \"{installDir}\"",
-                        CreateNoWindow = true,
-                        UseShellExecute = false
-                    });
-                }
-                else
-                {
-                    try { Directory.Delete(installDir, recursive: true); } catch { }
+                    string leftover = Path.Combine(installDir, "Uninstall.exe");
+                    if (File.Exists(leftover)) File.Delete(leftover);
+                    if (!Directory.EnumerateFileSystemEntries(installDir).Any())
+                        Directory.Delete(installDir);
                 }
             }
 
-            summary = "Project Crystal uninstalled and Windows desktop state restored cleanly.";
+            summary = "Uninstall completed. Verify Windows desktop recovery; the running uninstaller may remain for manual removal."
             return true;
         }
         catch (Exception ex)
@@ -237,6 +233,36 @@ internal static class Program
             summary = $"Uninstall error: {ex.Message}";
             return false;
         }
+    }
+
+    // Limit destructive operations to the dedicated per-user application directory.
+    private static string ValidateInstallDirectory(string directory)
+    {
+        string expected = Path.TrimEndingDirectorySeparator(Path.GetFullPath(DefaultInstallDir));
+        string actual = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+        if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Only the dedicated Project Crystal installation directory is supported.");
+        for (DirectoryInfo? dir = new DirectoryInfo(actual); dir != null; dir = dir.Parent)
+        {
+            if (dir.Exists && (dir.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidOperationException("Installation through a reparse point is not supported.");
+        }
+        if (Directory.Exists(actual))
+        {
+            var pending = new Stack<string>();
+            pending.Push(actual);
+            while (pending.Count > 0)
+            {
+                foreach (string entry in Directory.EnumerateFileSystemEntries(pending.Pop()))
+                {
+                    var attributes = File.GetAttributes(entry);
+                    if ((attributes & FileAttributes.ReparsePoint) != 0)
+                        throw new InvalidOperationException("Installation contains a reparse point.");
+                    if ((attributes & FileAttributes.Directory) != 0) pending.Push(entry);
+                }
+            }
+        }
+        return actual;
     }
 
     private static void StopRunningCrystal(string installDir)
@@ -254,7 +280,10 @@ internal static class Program
         bool killedAny = false;
         foreach (var proc in Process.GetProcessesByName("ProjectCrystal"))
         {
-            try { proc.Kill(); proc.WaitForExit(2500); killedAny = true; } catch { }
+            try {
+                if (!string.Equals(proc.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase)) continue;
+                proc.Kill(); proc.WaitForExit(2500); killedAny = true;
+            } catch { } finally { proc.Dispose(); }
         }
         if (killedAny)
             Thread.Sleep(350);

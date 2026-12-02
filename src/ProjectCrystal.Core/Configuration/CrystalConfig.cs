@@ -67,7 +67,7 @@ public sealed class GlassMaterialConfig
     public GlassMaterialPreset Preset { get; set; } = GlassMaterialPreset.CrystalClear;
 
     [JsonConverter(typeof(JsonStringEnumConverter))]
-    public CaptureBackendMode CaptureBackend { get; set; } = CaptureBackendMode.LiveDesktopWgc;
+    public CaptureBackendMode CaptureBackend { get; set; } = CaptureBackendMode.WallpaperComposited;
 
     public float Transparency { get; set; } = 0.96f;          // Crystal clear interior
     public float RefractionIntensity { get; set; } = 1.55f;   // Crisp optical rim bending
@@ -242,10 +242,10 @@ public sealed class PerformanceConfig
 public sealed class ShellModeConfig
 {
     [JsonConverter(typeof(JsonStringEnumConverter))]
-    public ShellOperatingMode Mode { get; set; } = ShellOperatingMode.AdvancedShellIntegration;
+    public ShellOperatingMode Mode { get; set; } = ShellOperatingMode.SafeDesktop;
     [JsonConverter(typeof(JsonStringEnumConverter))]
-    public WindowsTaskbarMode TaskbarMode { get; set; } = WindowsTaskbarMode.AutoHideAndReplace;
-    public bool AutoHideWindowsTaskbar { get; set; } = true;
+    public WindowsTaskbarMode TaskbarMode { get; set; } = WindowsTaskbarMode.KeepVisible;
+    public bool AutoHideWindowsTaskbar { get; set; } = false;
     public bool StartWithWindows { get; set; } = false;
 }
 

@@ -52,15 +52,10 @@ echo [2/2] Launching Project Crystal Setup...
 if exist "%~dp0dist\ProjectCrystalSetup.exe" (
     start "" "%~dp0dist\ProjectCrystalSetup.exe"
 ) else (
-    echo Prebuilt installer not found. Building from source via package.ps1...
-    powershell -ExecutionPolicy Bypass -File "%~dp0package.ps1"
-    if exist "%~dp0dist\ProjectCrystalSetup.exe" (
-        start "" "%~dp0dist\ProjectCrystalSetup.exe"
-    ) else (
-        echo Build failed. Please ensure .NET 8 SDK is installed.
-        pause
-        exit /b 1
-    )
+    echo Prebuilt installer not found. Obtain a trusted release installer.
+    echo Developers may build separately using package.ps1.
+    pause
+    exit /b 1
 )
 
 exit /b 0

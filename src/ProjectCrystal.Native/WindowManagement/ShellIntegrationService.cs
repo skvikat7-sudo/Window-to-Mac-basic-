@@ -140,7 +140,8 @@ public sealed class ShellIntegrationService
             var backup = _recoveryGuard.ReadTaskbarBackup();
             if (backup is { Saved: true })
             {
-                SetWindowsTaskbarAutoHide(backup.WasAutoHide);
+                if (!SetWindowsTaskbarAutoHide(backup.WasAutoHide))
+                    throw new InvalidOperationException("Taskbar auto-hide restoration could not be verified.");
                 if (backup.HasSavedWorkArea && backup.WorkRight > backup.WorkLeft && backup.WorkBottom > backup.WorkTop)
                 {
                     var r = new Win32Interop.RECT
@@ -150,8 +151,12 @@ public sealed class ShellIntegrationService
                         Right = backup.WorkRight,
                         Bottom = backup.WorkBottom
                     };
-                    Win32Interop.SystemParametersInfo(Win32Interop.SPI_SETWORKAREA, 0, ref r, Win32Interop.SPIF_SENDCHANGE);
+                    if (!Win32Interop.SystemParametersInfo(Win32Interop.SPI_SETWORKAREA, 0, ref r, Win32Interop.SPIF_SENDCHANGE))
+                        throw new InvalidOperationException("Desktop work area restoration failed.");
                 }
+                nint tray = Win32Interop.FindWindow("Shell_TrayWnd", null);
+                if (tray == 0 || !Win32Interop.IsWindowVisible(tray))
+                    throw new InvalidOperationException("Taskbar visibility could not be verified.");
                 _recoveryGuard.ClearTaskbarBackup();
                 CrystalLogger.Info("Shell", $"Restored original Windows Taskbar visibility, auto-hide ({backup.WasAutoHide}), and desktop work area.");
             }
@@ -179,8 +184,9 @@ public sealed class ShellIntegrationService
                     ? (nint)(Win32Interop.ABS_AUTOHIDE | Win32Interop.ABS_ALWAYSONTOP)
                     : (nint)Win32Interop.ABS_ALWAYSONTOP
             };
+            if (taskbar == 0) return false;
             Win32Interop.SHAppBarMessage(Win32Interop.ABM_SETSTATE, ref abd);
-            return true;
+            return IsWindowsTaskbarAutoHide() == autoHide;
         }
         catch (Exception ex)
         {

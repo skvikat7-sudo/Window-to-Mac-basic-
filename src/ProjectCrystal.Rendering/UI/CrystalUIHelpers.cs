@@ -1463,37 +1463,35 @@ public static class CrystalUIHelpers
 
     public static void DrawDesktopHomeIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
     {
-        float w = size * 0.48f;
-        float h = size * 0.34f;
-        FillRoundedRectLinearGradient(d2d, cx - w, cy - h - size * 0.06f, w * 2f, h * 2f, 2.6f,
-            new Color4(color.R, color.G, color.B, 0.38f), new Color4(color.R, color.G, color.B, 0.14f));
-        var brush = GetCache(d2d).GetSolid(d2d, color);
-        d2d.DrawRoundedRectangle(new RoundedRectangle(new RawRectF(cx - w, cy - h - size * 0.06f, cx + w, cy + h - size * 0.06f), 2.6f, 2.6f), brush, 1.35f);
-        // Inner glowing dock pill + stand
-        d2d.FillRoundedRectangle(new RoundedRectangle(new RawRectF(cx - w * 0.56f, cy + h - size * 0.19f, cx + w * 0.56f, cy + h - size * 0.12f), 1f, 1f), brush);
-        d2d.DrawLine(new Vector2(cx, cy + h - size * 0.05f), new Vector2(cx, cy + h + size * 0.10f), brush, 1.5f);
-        d2d.DrawLine(new Vector2(cx - w * 0.42f, cy + h + size * 0.11f), new Vector2(cx + w * 0.42f, cy + h + size * 0.11f), brush, 1.5f);
+        float u = size / 24f;
+        float stroke = Math.Max(1f, 1.8f * u);
+        var cache = GetCache(d2d);
+        var brush = cache.GetSolid(d2d, color);
+        var cap = cache.GetRoundCap(d2d.Factory);
+        d2d.DrawRoundedRectangle(new RoundedRectangle(new RawRectF(cx - 9*u, cy - 8*u, cx + 9*u, cy + 4*u), 2*u, 2*u), brush, stroke);
+        d2d.DrawLine(new Vector2(cx, cy + 4*u), new Vector2(cx, cy + 8*u), brush, stroke, cap);
+        d2d.DrawLine(new Vector2(cx - 4*u, cy + 8*u), new Vector2(cx + 4*u, cy + 8*u), brush, stroke, cap);
     }
 
     public static void DrawPowerIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
     {
-        float r = size * 0.36f;
+        float u = size / 24f;
+        float r = 8*u;
+        float stroke = Math.Max(1f, 1.8f*u);
         var cache = GetCache(d2d);
         var brush = cache.GetSolid(d2d, color);
         var cap = cache.GetRoundCap(d2d.Factory);
-        const int segs = 18;
-        float startRad = -55f * (MathF.PI / 180f);
-        float endRad = 235f * (MathF.PI / 180f);
-        for (int i = 0; i < segs; i++)
+        const int segments = 32;
+        float start = -48f * MathF.PI / 180f;
+        float sweep = 276f * MathF.PI / 180f;
+        for (int i = 0; i < segments; i++)
         {
-            float a0 = startRad + (endRad - startRad) * (i / (float)segs);
-            float a1 = startRad + (endRad - startRad) * ((i + 1) / (float)segs);
-            d2d.DrawLine(
-                new Vector2(cx + MathF.Cos(a0) * r, cy + MathF.Sin(a0) * r),
-                new Vector2(cx + MathF.Cos(a1) * r, cy + MathF.Sin(a1) * r),
-                brush, 1.65f, cap);
+            float a0 = start + sweep * i / segments;
+            float a1 = start + sweep * (i + 1) / segments;
+            d2d.DrawLine(new Vector2(cx + MathF.Cos(a0)*r, cy + MathF.Sin(a0)*r),
+                new Vector2(cx + MathF.Cos(a1)*r, cy + MathF.Sin(a1)*r), brush, stroke, cap);
         }
-        d2d.DrawLine(new Vector2(cx, cy - r * 1.15f), new Vector2(cx, cy + r * 0.12f), brush, 1.75f, cap);
+        d2d.DrawLine(new Vector2(cx, cy - 10*u), new Vector2(cx, cy - 1*u), brush, stroke, cap);
     }
 
     public static void DrawSunIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
