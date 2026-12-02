@@ -1082,214 +1082,68 @@ public static class CrystalUIHelpers
         d2d.DrawBitmap(bmp, dst, 1f, Vortice.Direct2D1.InterpolationMode.HighQualityCubic, src, null);
     }
 
-    public static void DrawLuxuryDesktopIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "desktop", x, y, size, DrawLuxuryDesktopIconCore);
+    // Royal Edition: original porcelain and satin-gold vector artwork.
+    public static Color4 RoyalGold => new(0.54f, 0.37f, 0.13f, 1f);
+    public static Color4 RoyalPearl => new(0.98f, 0.97f, 0.95f, 1f);
 
-    private static void DrawLuxuryDesktopIconCore(ID2D1DeviceContext d2d, float x, float y, float size)
+    private static void DrawRoyalPlate(ID2D1DeviceContext d2d, float x, float y, float s)
     {
-        DrawLuxurySquirclePlate(
-            d2d, x, y, size,
-            new Color4(0.08f, 0.42f, 0.54f, 0.98f),
-            new Color4(0.05f, 0.22f, 0.38f, 0.98f),
-            new Color4(0.04f, 0.10f, 0.22f, 0.99f),
-            new Color4(0.24f, 0.88f, 0.86f, 0.28f));
-
-        float cx = x + size * 0.5f;
-        float mw = size * 0.72f;
-        float mh = size * 0.50f;
-        float mx = cx - mw * 0.5f;
-        float my = y + size * 0.18f;
-
-        // Ambient shadow behind Studio Display + aluminum stand
-        DrawRoundedRect(d2d, cx - mw * 0.12f, my + mh - 1f, mw * 0.24f, size * 0.14f, 1.5f, new Color4(0f, 0f, 0f, 0.35f));
-        FillRoundedRectLinearGradient(d2d, cx - mw * 0.08f, my + mh - 1f, mw * 0.16f, size * 0.12f, 1.2f,
-            new Color4(0.75f, 0.82f, 0.90f, 0.95f), new Color4(0.45f, 0.52f, 0.62f, 0.95f));
-        FillRoundedRectLinearGradient(d2d, cx - mw * 0.25f, my + mh + size * 0.105f, mw * 0.50f, Math.Max(2.2f, size * 0.042f), 1.5f,
-            new Color4(0.92f, 0.96f, 1f, 0.96f), new Color4(0.55f, 0.62f, 0.72f, 0.95f));
-
-        // Display chassis bezel
-        DrawRoundedRect(d2d, mx, my + 1.5f, mw, mh, size * 0.07f, new Color4(0f, 0f, 0f, 0.42f));
-        FillRoundedRectLinearGradient(d2d, mx, my, mw, mh, size * 0.065f,
-            new Color4(0.86f, 0.91f, 0.98f, 0.98f), new Color4(0.48f, 0.56f, 0.68f, 0.98f));
-
-        // Inside Retina display wallpaper
-        float pad = Math.Max(1.8f, size * 0.036f);
-        float sx = mx + pad, sy = my + pad, sw = mw - pad * 2f, sh = mh - pad * 2f;
-        FillRoundedRectMultiGradient(d2d, sx, sy, sw, sh, size * 0.036f,
-            new[]
-            {
-                new GradientStop(0f, new Color4(0.08f, 0.16f, 0.38f, 1f)),
-                new GradientStop(0.55f, new Color4(0.28f, 0.22f, 0.58f, 1f)),
-                new GradientStop(1f, new Color4(0.14f, 0.72f, 0.78f, 1f))
-            },
-            new Vector2(sx, sy), new Vector2(sx + sw, sy + sh));
-
-        // Luminous horizon orb + aurora sweep inside mini display
-        FillEllipseRadialGradient(d2d, sx + sw * 0.32f, sy + sh * 0.56f, sw * 0.24f, sh * 0.28f,
-            new Color4(1.0f, 0.72f, 0.38f, 0.85f), new Color4(1.0f, 0.42f, 0.65f, 0f));
-        // Miniature top Menu Bar
-        DrawRoundedRect(d2d, sx + sw * 0.06f, sy + sh * 0.07f, sw * 0.88f, Math.Max(1.8f, sh * 0.10f), 1.2f, new Color4(1f, 1f, 1f, 0.38f));
-        // Miniature Desktop Widget plaque on top-right
-        DrawRoundedRect(d2d, sx + sw * 0.64f, sy + sh * 0.24f, sw * 0.28f, sh * 0.36f, 2f, new Color4(1f, 1f, 1f, 0.24f), new Color4(1f, 1f, 1f, 0.55f), 0.7f);
-        // Miniature floating glowing Dock capsule at bottom
-        DrawRoundedRect(d2d, cx - sw * 0.34f, sy + sh * 0.74f, sw * 0.68f, Math.Max(2.8f, sh * 0.18f), 2f, new Color4(1f, 1f, 1f, 0.52f), new Color4(1f, 1f, 1f, 0.75f), 0.6f);
+        float r = s * 0.24f;
+        DrawRoundedRect(d2d, x, y + s * 0.035f, s, s, r, new Color4(0.30f, 0.22f, 0.11f, 0.14f));
+        FillRoundedRectLinearGradient(d2d, x, y, s, s, r,
+            new Color4(1f, 1f, 1f, 0.99f), new Color4(0.90f, 0.87f, 0.81f, 0.97f));
+        DrawRoundedRectBevelBorder(d2d, x, y, s, s, r,
+            new Color4(1f, 1f, 1f, 1f), new Color4(0.72f, 0.55f, 0.27f, 0.85f), Math.Max(1f, s * 0.018f));
     }
+
+    public static void DrawLuxuryDesktopIcon(ID2D1DeviceContext d2d, float x, float y, float size)
+        => DrawCachedLuxuryIcon(d2d, "royal-desktop-v1", x, y, size, (ctx, px, py, s) =>
+        {
+            DrawRoyalPlate(ctx, px, py, s);
+            DrawDesktopHomeIcon(ctx, px+s*0.5f, py+s*0.5f, s*0.68f, RoyalGold);
+        });
 
     public static void DrawLuxuryExposeIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "expose", x, y, size, DrawLuxuryExposeIconCore);
-
-    private static void DrawLuxuryExposeIconCore(ID2D1DeviceContext d2d, float x, float y, float size)
-    {
-        DrawLuxurySquirclePlate(
-            d2d, x, y, size,
-            new Color4(0.18f, 0.36f, 0.88f, 0.98f),
-            new Color4(0.12f, 0.20f, 0.56f, 0.98f),
-            new Color4(0.08f, 0.10f, 0.30f, 0.99f),
-            new Color4(0.45f, 0.78f, 1.0f, 0.28f));
-
-        // 1. Back-left slate window
-        float w1 = size * 0.36f, h1 = size * 0.30f;
-        float x1 = x + size * 0.14f, y1 = y + size * 0.18f;
-        DrawRoundedRect(d2d, x1, y1 + 1.5f, w1, h1, size * 0.06f, new Color4(0f, 0f, 0f, 0.32f));
-        FillRoundedRectLinearGradient(d2d, x1, y1, w1, h1, size * 0.06f,
-            new Color4(0.54f, 0.82f, 0.98f, 0.78f), new Color4(0.28f, 0.46f, 0.76f, 0.82f));
-        DrawRoundedRectBevelBorder(d2d, x1, y1, w1, h1, size * 0.06f, new Color4(1f, 1f, 1f, 0.65f), new Color4(1f, 1f, 1f, 0.15f), 0.8f);
-
-        // 2. Back-right violet window
-        float w2 = size * 0.36f, h2 = size * 0.30f;
-        float x2 = x + size * 0.50f, y2 = y + size * 0.22f;
-        DrawRoundedRect(d2d, x2, y2 + 1.5f, w2, h2, size * 0.06f, new Color4(0f, 0f, 0f, 0.32f));
-        FillRoundedRectLinearGradient(d2d, x2, y2, w2, h2, size * 0.06f,
-            new Color4(0.76f, 0.62f, 1.00f, 0.82f), new Color4(0.40f, 0.28f, 0.70f, 0.86f));
-        DrawRoundedRectBevelBorder(d2d, x2, y2, w2, h2, size * 0.06f, new Color4(1f, 1f, 1f, 0.68f), new Color4(1f, 1f, 1f, 0.16f), 0.8f);
-
-        // 3. Hero foreground active glass pane with ambient halo & traffic-light chrome
-        float w3 = size * 0.56f, h3 = size * 0.44f;
-        float x3 = x + size * 0.22f, y3 = y + size * 0.40f;
-        FillEllipseRadialGradient(d2d, x3 + w3 * 0.5f, y3 + h3 * 0.5f, w3 * 0.7f, h3 * 0.7f,
-            new Color4(0.30f, 0.86f, 1.0f, 0.34f), new Color4(0.30f, 0.86f, 1.0f, 0f));
-        DrawRoundedRect(d2d, x3, y3 + 2.2f, w3, h3, size * 0.075f, new Color4(0f, 0f, 0f, 0.44f));
-        FillRoundedRectLinearGradient(d2d, x3, y3, w3, h3, size * 0.075f,
-            new Color4(0.96f, 0.99f, 1.00f, 0.95f), new Color4(0.68f, 0.86f, 0.98f, 0.88f));
-        DrawRoundedRectBevelBorder(d2d, x3, y3, w3, h3, size * 0.075f, new Color4(1f, 1f, 1f, 0.95f), new Color4(0.30f, 0.86f, 1f, 0.6f), 1.1f);
-
-        // Micro traffic lights + miniature content skeleton inside Hero Window
-        float dotR = Math.Max(1.1f, size * 0.024f);
-        float dy = y3 + size * 0.068f;
-        var luxCache = GetCache(d2d);
-        d2d.FillEllipse(new Ellipse(new Vector2(x3 + size * 0.07f, dy), dotR, dotR), luxCache.GetSolid(d2d, new Color4(1f, 0.37f, 0.34f, 0.95f)));
-        d2d.FillEllipse(new Ellipse(new Vector2(x3 + size * 0.13f, dy), dotR, dotR), luxCache.GetSolid(d2d, new Color4(1f, 0.74f, 0.18f, 0.95f)));
-        d2d.FillEllipse(new Ellipse(new Vector2(x3 + size * 0.19f, dy), dotR, dotR), luxCache.GetSolid(d2d, new Color4(0.18f, 0.82f, 0.44f, 0.95f)));
-
-        DrawRoundedRect(d2d, x3 + size * 0.07f, y3 + h3 * 0.34f, w3 * 0.36f, h3 * 0.48f, 2f, new Color4(0.16f, 0.42f, 0.84f, 0.28f));
-        DrawRoundedRect(d2d, x3 + w3 * 0.50f, y3 + h3 * 0.34f, w3 * 0.38f, h3 * 0.18f, 1.5f, new Color4(0.12f, 0.24f, 0.48f, 0.32f));
-        DrawRoundedRect(d2d, x3 + w3 * 0.50f, y3 + h3 * 0.60f, w3 * 0.28f, h3 * 0.18f, 1.5f, new Color4(0.12f, 0.24f, 0.48f, 0.24f));
-    }
+        => DrawCachedLuxuryIcon(d2d, "royal-expose-v1", x, y, size, (ctx, px, py, s) =>
+        {
+            DrawRoyalPlate(ctx, px, py, s);
+            float w=s*0.43f, h=s*0.32f, r=s*0.065f, stroke=s*0.043f;
+            DrawRoundedRect(ctx, px+s*0.19f, py+s*0.23f, w,h,r, RoyalPearl,RoyalGold,stroke);
+            FillRoundedRectLinearGradient(ctx, px+s*0.35f,py+s*0.40f,w,h,r,
+                new Color4(0.97f,0.87f,0.64f,1f),new Color4(0.73f,0.51f,0.21f,1f));
+            DrawRoundedRect(ctx,px+s*0.35f,py+s*0.40f,w,h,r,new Color4(0f,0f,0f,0f),RoyalGold,stroke);
+        });
 
     public static void DrawLuxuryGlassLabIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "glasslab", x, y, size, DrawLuxuryGlassLabIconCore);
-
-    private static void DrawLuxuryGlassLabIconCore(ID2D1DeviceContext d2d, float x, float y, float size)
-    {
-        DrawLuxurySquirclePlate(
-            d2d, x, y, size,
-            new Color4(0.10f, 0.18f, 0.38f, 0.99f),
-            new Color4(0.08f, 0.12f, 0.28f, 0.99f),
-            new Color4(0.05f, 0.06f, 0.14f, 0.99f),
-            new Color4(0.32f, 0.86f, 1.0f, 0.36f));
-
-        float cx = x + size * 0.50f;
-        float cy = y + size * 0.52f;
-        float r = size * 0.34f;
-
-        // Chromatic caustic halo behind prism (rose/violet on left, mint/cyan on right)
-        FillEllipseRadialGradient(d2d, cx - r * 0.35f, cy, r * 0.9f, r * 0.9f,
-            new Color4(0.76f, 0.32f, 1.0f, 0.36f), new Color4(0.76f, 0.32f, 1.0f, 0f));
-        FillEllipseRadialGradient(d2d, cx + r * 0.35f, cy + r * 0.1f, r * 0.9f, r * 0.9f,
-            new Color4(0.22f, 0.96f, 0.88f, 0.38f), new Color4(0.22f, 0.96f, 0.88f, 0f));
-
-        // 3D Multi-Faceted Crystal Gem Geometry
-        var apex = new Vector2(cx, cy - r * 1.04f);
-        var topL = new Vector2(cx - r * 0.86f, cy - r * 0.22f);
-        var topR = new Vector2(cx + r * 0.86f, cy - r * 0.22f);
-        var midL = new Vector2(cx - r * 0.42f, cy - r * 0.14f);
-        var midR = new Vector2(cx + r * 0.42f, cy - r * 0.14f);
-        var botL = new Vector2(cx - r * 0.56f, cy + r * 0.88f);
-        var botR = new Vector2(cx + r * 0.56f, cy + r * 0.88f);
-        var keel = new Vector2(cx, cy + r * 0.96f);
-
-        // Facet 1: Top-Left lit crown
-        FillPolygonGradient(d2d, new[] { apex, topL, midL },
-            new Color4(0.96f, 0.99f, 1.0f, 0.96f), new Color4(0.45f, 0.86f, 1.0f, 0.92f),
-            apex, topL, new Color4(1f, 1f, 1f, 0.72f), 0.7f);
-        // Facet 2: Center luminous table
-        FillPolygonGradient(d2d, new[] { apex, midL, midR },
-            new Color4(1f, 1f, 1f, 0.98f), new Color4(0.62f, 0.94f, 1.0f, 0.94f),
-            apex, midR, new Color4(1f, 1f, 1f, 0.85f), 0.7f);
-        // Facet 3: Top-Right teal-cyan crown
-        FillPolygonGradient(d2d, new[] { apex, topR, midR },
-            new Color4(0.45f, 0.95f, 0.94f, 0.95f), new Color4(0.18f, 0.58f, 0.96f, 0.92f),
-            apex, topR, new Color4(1f, 1f, 1f, 0.72f), 0.7f);
-        // Facet 4: Lower-Left amethyst-cobalt pavilion
-        FillPolygonGradient(d2d, new[] { topL, botL, keel, midL },
-            new Color4(0.42f, 0.64f, 1.0f, 0.90f), new Color4(0.32f, 0.22f, 0.72f, 0.94f),
-            topL, botL, new Color4(1f, 1f, 1f, 0.50f), 0.7f);
-        // Facet 5: Lower-Center refracted core
-        FillPolygonGradient(d2d, new[] { midL, keel, midR },
-            new Color4(0.68f, 0.96f, 1.0f, 0.92f), new Color4(0.18f, 0.52f, 0.92f, 0.94f),
-            midL, keel, new Color4(1f, 1f, 1f, 0.75f), 0.75f);
-        // Facet 6: Lower-Right deep sapphire pavilion
-        FillPolygonGradient(d2d, new[] { midR, keel, botR, topR },
-            new Color4(0.28f, 0.86f, 0.96f, 0.90f), new Color4(0.12f, 0.34f, 0.78f, 0.95f),
-            topR, botR, new Color4(1f, 1f, 1f, 0.55f), 0.7f);
-
-        // Star glint at top-right prism vertex
-        FillEllipseRadialGradient(d2d, apex.X, apex.Y + r * 0.08f, r * 0.28f, r * 0.28f,
-            new Color4(1f, 1f, 1f, 0.95f), new Color4(1f, 1f, 1f, 0f));
-    }
+        => DrawCachedLuxuryIcon(d2d, "royal-lab-v1", x, y, size, (ctx, px, py, s) =>
+        {
+            DrawRoyalPlate(ctx, px, py, s);
+            var brush=GetCache(ctx).GetSolid(ctx,RoyalGold);
+            var cap=GetCache(ctx).GetRoundCap(ctx.Factory);
+            for(int i=0;i<3;i++)
+            {
+                float yy=py+s*(0.28f+i*0.22f), xx=px+s*(i==1?0.64f:0.38f);
+                ctx.DrawLine(new Vector2(px+s*0.23f,yy),new Vector2(px+s*0.77f,yy),brush,s*0.04f,cap);
+                ctx.FillEllipse(new Ellipse(new Vector2(xx,yy),s*0.075f,s*0.075f),brush);
+                ctx.FillEllipse(new Ellipse(new Vector2(xx,yy),s*0.033f,s*0.033f),GetCache(ctx).GetSolid(ctx,RoyalPearl));
+            }
+        });
 
     public static void DrawLuxuryFolderStackIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "folderstack", x, y, size, DrawLuxuryFolderStackIconCore);
-
-    private static void DrawLuxuryFolderStackIconCore(ID2D1DeviceContext d2d, float x, float y, float size)
-    {
-        DrawLuxurySquirclePlate(
-            d2d, x, y, size,
-            new Color4(0.18f, 0.52f, 0.96f, 0.98f),
-            new Color4(0.11f, 0.34f, 0.78f, 0.98f),
-            new Color4(0.08f, 0.18f, 0.48f, 0.99f),
-            new Color4(0.55f, 0.88f, 1f, 0.25f));
-
-        float fx = x + size * 0.16f;
-        float fy = y + size * 0.24f;
-        float fw = size * 0.68f;
-        float fh = size * 0.54f;
-
-        // Back folder plate with sculpted tab
-        FillRoundedRectLinearGradient(d2d, fx, fy, fw * 0.42f, fh * 0.26f, size * 0.05f,
-            new Color4(0.45f, 0.82f, 1f, 0.95f), new Color4(0.22f, 0.58f, 0.94f, 0.95f));
-        FillRoundedRectLinearGradient(d2d, fx, fy + fh * 0.12f, fw, fh * 0.84f, size * 0.07f,
-            new Color4(0.42f, 0.78f, 1f, 0.92f), new Color4(0.18f, 0.46f, 0.86f, 0.96f));
-
-        // Peeking frosted document sheets fanned at top edge
-        DrawRoundedRect(d2d, fx + fw * 0.10f, fy + fh * 0.06f, fw * 0.80f, fh * 0.34f, size * 0.04f,
-            new Color4(1f, 1f, 1f, 0.85f), new Color4(1f, 1f, 1f, 0.95f), 0.7f);
-        DrawRoundedRect(d2d, fx + fw * 0.16f, fy + fh * 0.12f, fw * 0.72f, fh * 0.34f, size * 0.04f,
-            new Color4(0.92f, 0.97f, 1f, 0.96f));
-
-        // Glossy glass front folder pocket with drop shadow and bevel highlight
-        float pY = fy + fh * 0.24f;
-        float pH = fh * 0.74f;
-        DrawRoundedRect(d2d, fx, pY + 2f, fw, pH, size * 0.075f, new Color4(0f, 0f, 0f, 0.30f));
-        FillRoundedRectLinearGradient(d2d, fx, pY, fw, pH, size * 0.075f,
-            new Color4(0.62f, 0.92f, 1f, 0.94f), new Color4(0.22f, 0.58f, 0.96f, 0.96f));
-        DrawRoundedRectBevelBorder(d2d, fx, pY, fw, pH, size * 0.075f,
-            new Color4(1f, 1f, 1f, 0.90f), new Color4(1f, 1f, 1f, 0.22f), 0.95f);
-
-        // Engraved subtle lines on front pocket
-        DrawRoundedRect(d2d, fx + fw * 0.28f, pY + pH * 0.45f, fw * 0.44f, Math.Max(1.6f, size * 0.036f), 1.5f,
-            new Color4(1f, 1f, 1f, 0.42f));
-    }
+        => DrawCachedLuxuryIcon(d2d, "royal-stack-v1", x, y, size, (ctx, px, py, s) =>
+        {
+            DrawRoyalPlate(ctx,px,py,s);
+            var brush=GetCache(ctx).GetSolid(ctx,RoyalGold);
+            var cap=GetCache(ctx).GetRoundCap(ctx.Factory);
+            float cx=px+s*0.5f, cy=py+s*0.45f, t=s*0.048f;
+            ctx.DrawLine(new Vector2(cx,cy-s*0.20f),new Vector2(cx,cy+s*0.13f),brush,t,cap);
+            ctx.DrawLine(new Vector2(cx-s*0.12f,cy+s*0.01f),new Vector2(cx,cy+s*0.13f),brush,t,cap);
+            ctx.DrawLine(new Vector2(cx+s*0.12f,cy+s*0.01f),new Vector2(cx,cy+s*0.13f),brush,t,cap);
+            float l=px+s*0.22f, r=px+s*0.78f, bottom=py+s*0.76f;
+            ctx.DrawLine(new Vector2(l,py+s*0.59f),new Vector2(l,bottom),brush,t,cap);
+            ctx.DrawLine(new Vector2(l,bottom),new Vector2(r,bottom),brush,t,cap);
+            ctx.DrawLine(new Vector2(r,bottom),new Vector2(r,py+s*0.59f),brush,t,cap);
+        });
 
     // ---- Upgraded Precision Direct2D Vector Iconography ----
 
