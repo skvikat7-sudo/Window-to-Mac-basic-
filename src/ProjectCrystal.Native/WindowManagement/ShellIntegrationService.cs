@@ -17,6 +17,8 @@ public sealed class ShellIntegrationService
     private nint _registeredAppBarHwnd;
     private int _workAreaFixCount;
     private bool _loggedTaskbarRehideOnce;
+    private long _lastRehideTickMs;
+    private int _rehideStreak;
     [ThreadStatic]
     private static StringBuilder? t_trayClassSb;
 
@@ -113,6 +115,7 @@ public sealed class ShellIntegrationService
                 var r = new Win32Interop.RECT { Left = backup.WorkLeft, Top = backup.WorkTop, Right = backup.WorkRight, Bottom = backup.WorkBottom };
                 Win32Interop.SystemParametersInfo(Win32Interop.SPI_SETWORKAREA, 0, ref r, Win32Interop.SPIF_SENDCHANGE);
             }
+            RestoreStuckMaximizedWindowsToWorkArea();
             nint tray = Win32Interop.FindWindow("Shell_TrayWnd", null);
             if (tray != 0) Win32Interop.SetForegroundWindow(tray);
         }
@@ -130,7 +133,7 @@ public sealed class ShellIntegrationService
         }
     }
 
-    public void RestoreTaskbarIfBackedUp()
+    public bool RestoreTaskbarIfBackedUp(bool forceIfNoBackup = false)
     {
         try
         {
@@ -138,33 +141,108 @@ public sealed class ShellIntegrationService
             SetAllTaskbarWindowsVisible(true);
 
             var backup = _recoveryGuard.ReadTaskbarBackup();
-            if (backup is { Saved: true })
+            if (backup is not { Saved: true } && !forceIfNoBackup)
+                return true;
+
+            string? failureReason = null;
+            bool targetAutoHide = backup?.WasAutoHide ?? false;
+            if (!SetWindowsTaskbarAutoHide(targetAutoHide))
+                failureReason = "Taskbar auto-hide restoration could not be verified.";
+
+            if (backup is { HasSavedWorkArea: true } && backup.WorkRight > backup.WorkLeft && backup.WorkBottom > backup.WorkTop)
             {
-                if (!SetWindowsTaskbarAutoHide(backup.WasAutoHide))
-                    throw new InvalidOperationException("Taskbar auto-hide restoration could not be verified.");
-                if (backup.HasSavedWorkArea && backup.WorkRight > backup.WorkLeft && backup.WorkBottom > backup.WorkTop)
+                var r = new Win32Interop.RECT
+                {
+                    Left = backup.WorkLeft,
+                    Top = backup.WorkTop,
+                    Right = backup.WorkRight,
+                    Bottom = backup.WorkBottom
+                };
+                if (!Win32Interop.SystemParametersInfo(Win32Interop.SPI_SETWORKAREA, 0, ref r, Win32Interop.SPIF_SENDCHANGE))
+                    failureReason ??= "Desktop work area restoration failed.";
+            }
+            else if (forceIfNoBackup)
+            {
+                nint trayForRect = Win32Interop.FindWindow("Shell_TrayWnd", null);
+                var primaryBounds = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
+                Rectangle? inferredWorkArea = null;
+                if (trayForRect != 0 && Win32Interop.GetWindowRect(trayForRect, out var trayRect))
+                {
+                    var computed = ComputeWorkAreaExcludingTaskbar(
+                        primaryBounds,
+                        Rectangle.FromLTRB(trayRect.Left, trayRect.Top, trayRect.Right, trayRect.Bottom));
+                    if (computed != primaryBounds)
+                        inferredWorkArea = computed;
+                }
+
+                if (inferredWorkArea is { } restoredWa)
                 {
                     var r = new Win32Interop.RECT
                     {
-                        Left = backup.WorkLeft,
-                        Top = backup.WorkTop,
-                        Right = backup.WorkRight,
-                        Bottom = backup.WorkBottom
+                        Left = restoredWa.Left,
+                        Top = restoredWa.Top,
+                        Right = restoredWa.Right,
+                        Bottom = restoredWa.Bottom
                     };
-                    if (!Win32Interop.SystemParametersInfo(Win32Interop.SPI_SETWORKAREA, 0, ref r, Win32Interop.SPIF_SENDCHANGE))
-                        throw new InvalidOperationException("Desktop work area restoration failed.");
+                    Win32Interop.SystemParametersInfo(Win32Interop.SPI_SETWORKAREA, 0, ref r, Win32Interop.SPIF_SENDCHANGE);
                 }
-                nint tray = Win32Interop.FindWindow("Shell_TrayWnd", null);
-                if (tray == 0 || !Win32Interop.IsWindowVisible(tray))
-                    throw new InvalidOperationException("Taskbar visibility could not be verified.");
-                _recoveryGuard.ClearTaskbarBackup();
-                CrystalLogger.Info("Shell", $"Restored original Windows Taskbar visibility, auto-hide ({backup.WasAutoHide}), and desktop work area.");
             }
+
+            RestoreStuckMaximizedWindowsToWorkArea();
+
+            nint tray = Win32Interop.FindWindow("Shell_TrayWnd", null);
+            if (tray != 0 && !Win32Interop.IsWindowVisible(tray))
+                Win32Interop.ShowWindow(tray, Win32Interop.SW_SHOW);
+
+            if (tray == 0 || !Win32Interop.IsWindowVisible(tray))
+                failureReason ??= "Taskbar visibility could not be verified.";
+
+            if (failureReason != null)
+            {
+                CrystalLogger.Warn("Shell", $"RestoreTaskbarIfBackedUp incomplete: {failureReason}");
+                return false;
+            }
+
+            _recoveryGuard.ClearTaskbarBackup();
+            CrystalLogger.Info("Shell", $"Restored original Windows Taskbar visibility, auto-hide ({targetAutoHide}), and desktop work area.");
+            return true;
         }
         catch (Exception ex)
         {
             CrystalLogger.Warn("Shell", $"RestoreTaskbarIfBackedUp failed: {ex.Message}");
+            return false;
         }
+    }
+
+    public static Rectangle ComputeWorkAreaExcludingTaskbar(Rectangle monitorBounds, Rectangle taskbarBounds)
+    {
+        if (monitorBounds.Width <= 0 || monitorBounds.Height <= 0
+            || taskbarBounds.Width <= 0 || taskbarBounds.Height <= 0)
+            return monitorBounds;
+
+        var overlap = Rectangle.Intersect(monitorBounds, taskbarBounds);
+        if (overlap.IsEmpty)
+            return monitorBounds;
+
+        // Horizontal taskbar docked at top or bottom
+        if (overlap.Width >= monitorBounds.Width * 0.75f && overlap.Height < monitorBounds.Height * 0.25f)
+        {
+            if (overlap.Bottom >= monitorBounds.Bottom - 4)
+                return Rectangle.FromLTRB(monitorBounds.Left, monitorBounds.Top, monitorBounds.Right, Math.Max(monitorBounds.Top + 200, overlap.Top));
+            if (overlap.Top <= monitorBounds.Top + 4)
+                return Rectangle.FromLTRB(monitorBounds.Left, Math.Min(monitorBounds.Bottom - 200, overlap.Bottom), monitorBounds.Right, monitorBounds.Bottom);
+        }
+
+        // Vertical taskbar docked at left or right
+        if (overlap.Height >= monitorBounds.Height * 0.75f && overlap.Width < monitorBounds.Width * 0.25f)
+        {
+            if (overlap.Right >= monitorBounds.Right - 4)
+                return Rectangle.FromLTRB(monitorBounds.Left, monitorBounds.Top, Math.Max(monitorBounds.Left + 320, overlap.Left), monitorBounds.Bottom);
+            if (overlap.Left <= monitorBounds.Left + 4)
+                return Rectangle.FromLTRB(Math.Min(monitorBounds.Right - 320, overlap.Right), monitorBounds.Top, monitorBounds.Right, monitorBounds.Bottom);
+        }
+
+        return monitorBounds;
     }
 
     public bool SetWindowsTaskbarAutoHide(bool autoHide)
@@ -176,6 +254,10 @@ public sealed class ShellIntegrationService
             if (wasHidden)
                 Win32Interop.ShowWindow(taskbar, Win32Interop.SW_SHOWNOACTIVATE);
 
+            if (taskbar == 0) return false;
+            if (IsWindowsTaskbarAutoHide() == autoHide)
+                return true;
+
             var abd = new Win32Interop.APPBARDATA
             {
                 cbSize = Marshal.SizeOf<Win32Interop.APPBARDATA>(),
@@ -184,8 +266,15 @@ public sealed class ShellIntegrationService
                     ? (nint)(Win32Interop.ABS_AUTOHIDE | Win32Interop.ABS_ALWAYSONTOP)
                     : (nint)Win32Interop.ABS_ALWAYSONTOP
             };
-            if (taskbar == 0) return false;
             Win32Interop.SHAppBarMessage(Win32Interop.ABM_SETSTATE, ref abd);
+
+            // Explorer updates ABM_GETSTATE asynchronously; poll briefly before reporting failure.
+            for (int i = 0; i < 12; i++)
+            {
+                if (IsWindowsTaskbarAutoHide() == autoHide)
+                    return true;
+                Thread.Sleep(30);
+            }
             return IsWindowsTaskbarAutoHide() == autoHide;
         }
         catch (Exception ex)
@@ -224,7 +313,14 @@ public sealed class ShellIntegrationService
         nint primary = Win32Interop.FindWindow("Shell_TrayWnd", null);
         if (primary != 0 && Win32Interop.IsWindowVisible(primary))
         {
-            // Taskbar snuck back in (e.g. Explorer restart or window transition). Re-hide cleanly.
+            // Throttle taskbar re-hiding so Windows 11 Explorer notifications/focus transitions cannot trigger a DWM/CPU fight loop
+            long nowMs = Environment.TickCount64;
+            long minCooldownMs = _rehideStreak >= 5 ? 10000 : 1500;
+            if (nowMs - _lastRehideTickMs < minCooldownMs)
+                return;
+
+            _lastRehideTickMs = nowMs;
+            _rehideStreak++;
             SetAllTaskbarWindowsVisible(false);
             _workAreaFixCount = 0;
             if (!_loggedTaskbarRehideOnce)
@@ -236,6 +332,10 @@ public sealed class ShellIntegrationService
             {
                 CrystalLogger.Debug("Shell", "Taskbar reappeared; re-hidden.");
             }
+        }
+        else if (primary != 0)
+        {
+            _rehideStreak = 0;
         }
 
         // Allow up to 5 work-area correction passes each time the counter resets.
@@ -281,6 +381,15 @@ public sealed class ShellIntegrationService
         }
     }
 
+    private static (int PadX, int PadY) GetExtendedFramePadding(nint hwnd, Win32Interop.RECT rect)
+    {
+        if (Win32Interop.DwmGetWindowAttribute(hwnd, Win32Interop.DWMWA_EXTENDED_FRAME_BOUNDS, out Win32Interop.RECT ext, Marshal.SizeOf<Win32Interop.RECT>()) == 0)
+        {
+            return (Math.Clamp((rect.Width - ext.Width) / 2, 0, 12), Math.Clamp((rect.Height - ext.Height) / 2, 0, 12));
+        }
+        return (0, 0);
+    }
+
     private static void ExpandStuckMaximizedWindowsOnce()
     {
         try
@@ -301,13 +410,7 @@ public sealed class ShellIntegrationService
                 var scr = Screen.FromHandle(hwnd);
                 if (rect.Bottom <= scr.Bounds.Bottom - 20 && rect.Bottom >= scr.Bounds.Bottom - 84 && rect.Top <= scr.Bounds.Top + 10)
                 {
-                    int padX = 0;
-                    int padY = 0;
-                    if (Win32Interop.DwmGetWindowAttribute(hwnd, Win32Interop.DWMWA_EXTENDED_FRAME_BOUNDS, out Win32Interop.RECT ext, Marshal.SizeOf<Win32Interop.RECT>()) == 0)
-                    {
-                        padX = Math.Clamp((rect.Width - ext.Width) / 2, 0, 12);
-                        padY = Math.Clamp((rect.Height - ext.Height) / 2, 0, 12);
-                    }
+                    var (padX, padY) = GetExtendedFramePadding(hwnd, rect);
                     Win32Interop.SetWindowPos(
                         hwnd,
                         0,
@@ -315,6 +418,45 @@ public sealed class ShellIntegrationService
                         scr.Bounds.Top - padY,
                         scr.Bounds.Width + padX * 2,
                         scr.Bounds.Height + padY * 2,
+                        Win32Interop.SWP_NOZORDER | Win32Interop.SWP_NOACTIVATE);
+                }
+                return true;
+            }, 0);
+        }
+        catch { }
+    }
+
+    private static void RestoreStuckMaximizedWindowsToWorkArea()
+    {
+        try
+        {
+            int ownPid = Environment.ProcessId;
+            Win32Interop.EnumWindows((hwnd, _) =>
+            {
+                if (!Win32Interop.IsWindowVisible(hwnd) || !Win32Interop.IsZoomed(hwnd))
+                    return true;
+
+                Win32Interop.GetWindowThreadProcessId(hwnd, out uint pid);
+                if (pid == ownPid) return true;
+
+                int exStyle = Win32Interop.GetWindowLong(hwnd, Win32Interop.GWL_EXSTYLE);
+                if ((exStyle & Win32Interop.WS_EX_TOOLWINDOW) != 0) return true;
+
+                if (!Win32Interop.GetWindowRect(hwnd, out var rect)) return true;
+                var scr = Screen.FromHandle(hwnd);
+                var wa = scr.WorkingArea;
+                if (wa.Width < 320 || wa.Height < 200 || wa == scr.Bounds) return true;
+
+                if (rect.Bottom > wa.Bottom + 8 || rect.Top < wa.Top - 8)
+                {
+                    var (padX, padY) = GetExtendedFramePadding(hwnd, rect);
+                    Win32Interop.SetWindowPos(
+                        hwnd,
+                        0,
+                        wa.Left - padX,
+                        wa.Top - padY,
+                        wa.Width + padX * 2,
+                        wa.Height + padY * 2,
                         Win32Interop.SWP_NOZORDER | Win32Interop.SWP_NOACTIVATE);
                 }
                 return true;

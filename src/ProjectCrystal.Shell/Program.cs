@@ -61,10 +61,28 @@ internal static class Program
         // CLI Restore Mode (emergency recovery command to restore taskbar/config)
         if (args.Length >= 1 && string.Equals(args[0], "--restore-desktop", StringComparison.OrdinalIgnoreCase))
         {
+            foreach (var running in System.Diagnostics.Process.GetProcessesByName("ProjectCrystal"))
+            {
+                using (running)
+                {
+                    if (running.Id == Environment.ProcessId) continue;
+                    try
+                    {
+                        if (!running.HasExited)
+                        {
+                            running.Kill(entireProcessTree: true);
+                            running.WaitForExit(3000);
+                        }
+                    }
+                    catch { }
+                }
+            }
+
             var rg = new RecoveryGuard();
             var shell = new Native.WindowManagement.ShellIntegrationService(rg);
-            shell.RestoreTaskbarIfBackedUp();
-            if (rg.ReadTaskbarBackup() != null) return 1;
+            bool hadBackup = rg.ReadTaskbarBackup() != null;
+            bool ok = shell.RestoreTaskbarIfBackedUp(forceIfNoBackup: true);
+            if (!ok || (hadBackup && rg.ReadTaskbarBackup() != null)) return 1;
             rg.EndSessionCleanly();
             return 0;
         }

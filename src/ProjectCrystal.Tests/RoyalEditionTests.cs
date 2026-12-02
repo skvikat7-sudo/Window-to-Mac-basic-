@@ -254,4 +254,34 @@ public class RoyalEditionTests
         Assert.True(form.ApplyRoyalThemeChecked);
         Assert.False(form.ApplyRoyalWallpaperChecked);
     }
+
+    [Fact]
+    public void ShellIntegration_ComputeWorkAreaExcludingTaskbar_HandlesAllMonitorEdgesSafely()
+    {
+        var mon = new Rectangle(0, 0, 1920, 1080);
+
+        Assert.Equal(new Rectangle(0, 0, 1920, 1020),
+            ProjectCrystal.Native.WindowManagement.ShellIntegrationService.ComputeWorkAreaExcludingTaskbar(
+                mon, new Rectangle(0, 1020, 1920, 60)));
+
+        Assert.Equal(new Rectangle(0, 48, 1920, 1032),
+            ProjectCrystal.Native.WindowManagement.ShellIntegrationService.ComputeWorkAreaExcludingTaskbar(
+                mon, new Rectangle(0, 0, 1920, 48)));
+
+        Assert.Equal(new Rectangle(64, 0, 1856, 1080),
+            ProjectCrystal.Native.WindowManagement.ShellIntegrationService.ComputeWorkAreaExcludingTaskbar(
+                mon, new Rectangle(0, 0, 64, 1080)));
+
+        Assert.Equal(mon,
+            ProjectCrystal.Native.WindowManagement.ShellIntegrationService.ComputeWorkAreaExcludingTaskbar(
+                mon, Rectangle.Empty));
+    }
+
+    [Fact]
+    public void TaskbarPinsService_IsSpacerShortcut_FiltersTaskSeparatorShortcutsOnly()
+    {
+        Assert.True(ProjectCrystal.Native.Apps.WindowsTaskbarPinsService.IsSpacerShortcut("\u00A0", @"C:\Users\demo\TaskSeparator11\Shortcuts\_.exe"));
+        Assert.True(ProjectCrystal.Native.Apps.WindowsTaskbarPinsService.IsSpacerShortcut("  ", @"C:\demo\__.exe"));
+        Assert.False(ProjectCrystal.Native.Apps.WindowsTaskbarPinsService.IsSpacerShortcut("Microsoft Edge", @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"));
+    }
 }

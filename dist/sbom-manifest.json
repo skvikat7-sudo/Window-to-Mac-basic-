@@ -1,15 +1,15 @@
 ﻿{
     "product":  "Project Crystal Royal Edition",
-    "timestampUtc":  "2026-12-02T09:19:32.3833575Z",
+    "timestampUtc":  "2026-12-02T10:02:42.0108752Z",
     "artifacts":  [
                       {
                           "path":  "dist/ProjectCrystalSetup.exe",
-                          "sha256":  "BD444565D38D9D11CB3891381A4A716A2C9E30AF7E55B582D69BF99FB67AE0CA",
+                          "sha256":  "A331CE35628FB413526E0CE8A61BEC2E678C8507C3D13519DDDF960EE33ADB76",
                           "bytes":  34613714
                       },
                       {
                           "path":  "dist/payload/ProjectCrystal.exe",
-                          "sha256":  "63B1BF10AE88639228030B2DD04AE19A3FC4DC13D4CE9665B59E4E98D5A1DE79",
+                          "sha256":  "99B6814DDDA2313AC179C36B3170375C822E03D50DF982086D7CDC889384DD0E",
                           "bytes":  152064
                       }
                   ],
