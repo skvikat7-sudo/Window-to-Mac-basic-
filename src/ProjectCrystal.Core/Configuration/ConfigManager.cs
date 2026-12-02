@@ -39,6 +39,8 @@ public sealed class ConfigManager
             if (!File.Exists(candidate)) continue;
             try
             {
+                if (new FileInfo(candidate).Length > 1024 * 1024)
+                    throw new InvalidDataException("Configuration exceeds the 1 MiB limit.");
                 string json = File.ReadAllText(candidate);
                 var cfg = JsonSerializer.Deserialize<CrystalConfig>(json, JsonOptions);
                 if (cfg != null)
@@ -72,9 +74,7 @@ public sealed class ConfigManager
             cfg.SchemaVersion = 2;
             cfg.MenuBar.AutoHide = true;
             cfg.Dock.AutoHide = true;
-            cfg.ShellMode.Mode = ShellOperatingMode.AdvancedShellIntegration;
-            cfg.ShellMode.AutoHideWindowsTaskbar = true;
-            cfg.ShellMode.TaskbarMode = WindowsTaskbarMode.AutoHideAndReplace;
+            // Preserve existing shell settings; migration must not grant new permissions.
             ApplyMaterialPreset(cfg.Glass, GlassMaterialPreset.CrystalClear);
 
             // Mark v1 hardcoded default pinned list for live repair by WindowsTaskbarPinsService
@@ -204,6 +204,8 @@ public sealed class ConfigManager
     {
         try
         {
+            if (new FileInfo(sourcePath).Length > 1024 * 1024)
+                return false;
             string json = File.ReadAllText(sourcePath);
             var loaded = JsonSerializer.Deserialize<CrystalConfig>(json, JsonOptions);
             if (loaded is null) return false;
