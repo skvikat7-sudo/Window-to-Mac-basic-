@@ -183,16 +183,19 @@ public sealed class ExposeOverlayWindow : GlassWindowBase
     protected override void DrawForeground2D(ID2D1DeviceContext d2d)
     {
         _headerButtons.Clear();
-        var pal = CrystalUIHelpers.GetPalette(IsDarkModeActive(), Config.Appearance.AccentColorHex);
+        var pal = GetSurfacePalette();
+        bool royal = IsRoyalModeActive();
 
         // Top Stage Control Island
         float barW = 720f;
         float barX = (Width - barW) * 0.5f;
-        CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, barX, 22, barW, 54, 22, new Color4(1f, 1f, 1f, 0.45f), new Color4(1f, 1f, 1f, 0.12f), 1.0f);
+        CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, barX, 22, barW, 54, 22,
+            new Color4(1f, 1f, 1f, royal ? 0.90f : 0.45f),
+            royal ? new Color4(CrystalUIHelpers.RoyalTokens.RoyalGold.R, CrystalUIHelpers.RoyalTokens.RoyalGold.G, CrystalUIHelpers.RoyalTokens.RoyalGold.B, 0.50f) : new Color4(1f, 1f, 1f, 0.12f), 1.0f);
 
         CrystalUIHelpers.DrawLuxuryExposeIcon(d2d, barX + 14f, 33f, 32f);
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Exposé Stage", barX + 54f, 24f, 124f, 28f, 14f, pal.PrimaryText, FontWeight.Bold);
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, $"{_windows.Count} Open Windows", barX + 54f, 45f, 140f, 20f, 10f, pal.Accent, FontWeight.SemiBold);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, $"{_windows.Count} Open Windows", barX + 54f, 45f, 140f, 20f, 10f, royal ? CrystalUIHelpers.RoyalTokens.AntiqueGold : pal.Accent, FontWeight.SemiBold);
 
         var prevSpace = new RectangleF(barX + 196, 33, 94, 32);
         var nextSpace = new RectangleF(barX + 296, 33, 94, 32);

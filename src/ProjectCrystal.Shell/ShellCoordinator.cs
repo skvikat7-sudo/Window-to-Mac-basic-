@@ -121,6 +121,7 @@ public sealed class ShellCoordinator : IDisposable
 
     private readonly HotkeyMessageWindow _hotkeyWin = new();
     private readonly NotifyIcon _trayIcon;
+    private Icon? _customTrayIcon;
     private readonly System.Windows.Forms.Timer _renderTimer;
     private readonly System.Windows.Forms.Timer _edgeSensorTimer;
     private readonly System.Windows.Forms.Timer _statusTimer;
@@ -262,7 +263,8 @@ public sealed class ShellCoordinator : IDisposable
             await _backdrop.StartAsync();
 
         await _mediaSvc.InitializeAsync();
-        await _notifSvc.InitializeAsync();
+        if (_configMgr.Current.Notifications.Enabled)
+            await _notifSvc.InitializeAsync();
 
         await PollSystemStatusAsync();
         if (_widgetsHost != null)
@@ -341,7 +343,10 @@ public sealed class ShellCoordinator : IDisposable
             _hud?.ShowSystemOsd("DESKMINDER", "Focus Sprint Complete!", $"{mins} minute focus block finished", 1f, HudGlyph.FocusTimer, 3400);
         };
 
-        _clipboardSvc.CaptureCurrentClipboardIfText();
+        bool clipEnabled = _configMgr.Current.WindowManagement.EnableClipboardHistory;
+        _clipboardSvc.SetListeningEnabled(clipEnabled);
+        if (clipEnabled)
+            _clipboardSvc.CaptureCurrentClipboardIfText();
         _clipboardWin = new ClipboardHistoryWindow(
             _gpu, _configMgr, _backdrop, _clipboardSvc, _windowMgr,
             preview => _hud?.ShowSystemOsd("CLIPBOARD VAULT", "Copied Snippet", preview, null, HudGlyph.Clipboard, 1500));
@@ -394,8 +399,8 @@ public sealed class ShellCoordinator : IDisposable
         };
         _launcher.ThemeChangedRequested += dark =>
         {
-            _configMgr.Update(c => c.Appearance.Theme = dark ? ThemeAppearance.Dark : ThemeAppearance.Light, true);
-            _hud?.ShowSystemOsd("APPEARANCE", dark ? "Dark Mode" : "Light Mode", "Updated via Spotlight", null, dark ? HudGlyph.ThemeDark : HudGlyph.ThemeLight, 1550);
+            _configMgr.Update(c => c.Appearance.Theme = dark ? ThemeAppearance.Dark : ThemeAppearance.Royal, true);
+            _hud?.ShowSystemOsd("APPEARANCE", dark ? "Dark Mode" : "Royal Mode", "Updated via Spotlight", null, dark ? HudGlyph.ThemeDark : HudGlyph.ThemeLight, 1550);
         };
         _launcher.DndToggledRequested += () =>
         {
@@ -576,7 +581,9 @@ public sealed class ShellCoordinator : IDisposable
                     ShowDockStackPopup,
                     OpenExpose,
                     () => OpenGlassLab(),
-                    ToggleShowDesktop);
+                    ToggleShowDesktop,
+                    OpenLauncher,
+                    ShowShutdownVibe);
                 dock.GenieLaunchRequested += (item, iconRect) => LaunchAppWithGenie(item.Target, item.Arguments, item.Name, iconRect);
                 dock.GenieMinimizeRequested += (hwnd, iconRect) => MinimizeWindowWithGenie(hwnd, iconRect);
                 dock.GenieRestoreRequested += (hwnd, iconRect) => RestoreWindowWithGenie(hwnd, iconRect);
@@ -721,6 +728,10 @@ public sealed class ShellCoordinator : IDisposable
 
     private void OnConfigChanged(CrystalConfig cfg)
     {
+        _clipboardSvc.SetListeningEnabled(cfg.WindowManagement.EnableClipboardHistory);
+        if (cfg.Notifications.Enabled && !_notifSvc.IsSupportedAndAllowed)
+            _ = _notifSvc.InitializeAsync();
+
         int targetFps = Math.Clamp(cfg.Performance.TargetFps, 24, 90);
         _activeRenderIntervalMs = targetFps >= 55 ? 8 : Math.Max(12, 1000 / targetFps);
         if (!(_genieOverlay?.HasActiveAnimations ?? false))
@@ -927,7 +938,7 @@ public sealed class ShellCoordinator : IDisposable
                     ShowVolumeHud(vol, muted);
                 }
 
-                if (needNotif)
+                if (needNotif && _configMgr.Current.Notifications.Enabled)
                 {
                     if (_notifSvc.IsSupportedAndAllowed)
                         await _notifSvc.RefreshAsync();
@@ -1135,10 +1146,11 @@ public sealed class ShellCoordinator : IDisposable
         _configMgr.SaveImmediate();
         _recoveryGuard.EndSessionCleanly();
 
-        string args = action == CrystalPowerAction.Restart ? "/r /t 0" : "/s /t 0";
+        string args = action == CrystalPowerAction.Restart ? "/r /t 2" : "/s /t 2";
+        string shutdownExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "shutdown.exe");
         try
         {
-            Process.Start(new ProcessStartInfo("shutdown.exe", args)
+            Process.Start(new ProcessStartInfo(shutdownExe, args)
             {
                 CreateNoWindow = true,
                 UseShellExecute = false
@@ -1333,8 +1345,8 @@ public sealed class ShellCoordinator : IDisposable
             {
                 bool dark = !DisplayBrightnessService.IsWindowsDarkMode();
                 DisplayBrightnessService.SetWindowsDarkMode(dark);
-                _configMgr.Update(c => c.Appearance.Theme = dark ? ThemeAppearance.Dark : ThemeAppearance.Light, true);
-                _hud?.ShowSystemOsd("HOT CORNER", dark ? "Dark Mode" : "Light Mode", "Appearance switched", null, dark ? HudGlyph.ThemeDark : HudGlyph.ThemeLight, 1450);
+                _configMgr.Update(c => c.Appearance.Theme = dark ? ThemeAppearance.Dark : ThemeAppearance.Royal, true);
+                _hud?.ShowSystemOsd("HOT CORNER", dark ? "Dark Mode" : "Royal Mode", "Appearance switched", null, dark ? HudGlyph.ThemeDark : HudGlyph.ThemeLight, 1450);
                 break;
             }
             case HotCornerAction.GlassLab:
@@ -1371,17 +1383,22 @@ public sealed class ShellCoordinator : IDisposable
             new("Color Eyedropper & Loupe", () => StartColorPicker(), ShortcutHint: "Ctrl+Alt+P"),
             new(_keepAwakeSvc.IsAwake ? "Keep Awake: ON (Click to Sleep OK)" : "Keep Awake / Caffeine Mode", ToggleKeepAwakeMode, ShortcutHint: "Ctrl+Alt+A"),
             new("", IsSeparator: true),
-            new("Toggle Dark / Light Mode", () =>
+            new("Apply Royal Edition Theme", () =>
+            {
+                _configMgr.Update(ConfigManager.ApplyRoyalEditionTheme, true);
+                DisplayBrightnessService.SetWindowsDarkMode(false);
+            }),
+            new("Toggle Royal / Dark Mode", () =>
             {
                 bool dark = !DisplayBrightnessService.IsWindowsDarkMode();
                 DisplayBrightnessService.SetWindowsDarkMode(dark);
-                _configMgr.Update(c => c.Appearance.Theme = dark ? ThemeAppearance.Dark : ThemeAppearance.Light, true);
+                _configMgr.Update(c => c.Appearance.Theme = dark ? ThemeAppearance.Dark : ThemeAppearance.Royal, true);
             }),
             new(_shellSvc.IsOriginalTaskbarPeeked ? "Hide Original Windows Taskbar" : "Peek Original Windows Taskbar",
                 () => _shellSvc.TogglePeekOriginalTaskbar(_configMgr.Current.ShellMode)),
             new("Sync Dock Pins from Windows", SyncTaskbarPinsFromWindows),
             new("", IsSeparator: true),
-            new("Pull the Plug / Power Vibes...", ShowShutdownVibe, ShortcutHint: "Power"),
+            new("Sleep, Restart & Power...", ShowShutdownVibe, ShortcutHint: "Power"),
             new("Safe Exit & Restore Windows Desktop", SafeExitApplication)
         }, 306);
     }
@@ -1413,14 +1430,16 @@ public sealed class ShellCoordinator : IDisposable
 
     private void ShowDockItemContextMenu(Point pt, DockItemView item)
     {
-        if (item.IsSpecialDesktop || item.IsSpecialExpose || item.IsSpecialSettings || item.IsSpecialStack)
+        if (item.IsSpecialDesktop || item.IsSpecialExpose || item.IsSpecialSettings || item.IsSpecialStack || item.IsSpecialLauncher || item.IsSpecialPower)
         {
             _contextMenu?.ShowMenu(pt, new List<CrystalMenuEntry>
             {
-                new(item.IsSpecialDesktop ? "Show Desktop Homescreen" : $"Open {item.Name}", () =>
+                new(item.IsSpecialDesktop ? "Show Desktop Homescreen" : (item.IsSpecialPower ? "Open Power & Exit..." : $"Open {item.Name}"), () =>
                 {
                     if (item.IsSpecialDesktop) ToggleShowDesktop();
                     else if (item.IsSpecialExpose) OpenExpose();
+                    else if (item.IsSpecialLauncher) OpenLauncher();
+                    else if (item.IsSpecialPower) ShowShutdownVibe();
                     else if (item.IsSpecialSettings) _settingsLab?.ShowAndFocus("Dock");
                 }),
                 new("Dock Settings...", () => _settingsLab?.ShowAndFocus("Dock"))
@@ -2541,6 +2560,11 @@ public sealed class ShellCoordinator : IDisposable
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open Glass Lab & Settings", null, (_, __) => _settingsLab?.ShowAndFocus("Glass Lab"));
+        menu.Items.Add("Apply Royal Edition Theme", null, (_, __) =>
+        {
+            _configMgr.Update(ConfigManager.ApplyRoyalEditionTheme, true);
+            DisplayBrightnessService.SetWindowsDarkMode(false);
+        });
         menu.Items.Add("Open App Launcher (Alt+Space)", null, (_, __) => OpenLauncher());
         menu.Items.Add("Open App Switcher (Ctrl+Alt+Tab)", null, (_, __) => OpenAppSwitcher());
         menu.Items.Add("Open Exposé (Ctrl+Alt+Up)", null, (_, __) => OpenExpose());
@@ -2552,18 +2576,79 @@ public sealed class ShellCoordinator : IDisposable
         menu.Items.Add("Split Top 2 Windows Side-by-Side", null, (_, __) => ArrangeSideBySide());
         menu.Items.Add("Peek / Hide Original Windows Taskbar", null, (_, __) => _shellSvc.TogglePeekOriginalTaskbar(_configMgr.Current.ShellMode));
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Sleep, Restart & Power...", null, (_, __) => ShowShutdownVibe());
         menu.Items.Add("Safe Exit & Restore Windows Desktop", null, (_, __) => SafeExitApplication());
 
+        _customTrayIcon = CreateRoyalTrayIcon();
         var icon = new NotifyIcon
         {
-            Icon = SystemIcons.Application,
-            Text = "Project Crystal — Liquid Glass Desktop",
+            Icon = _customTrayIcon ?? SystemIcons.Application,
+            Text = "Project Crystal — Royal Edition",
             Visible = true,
             ContextMenuStrip = menu
         };
         icon.DoubleClick += (_, __) => _settingsLab?.ShowAndFocus("Glass Lab");
         return icon;
     }
+
+    private static Icon? CreateRoyalTrayIcon()
+    {
+        try
+        {
+            using var bmp = new Bitmap(32, 32, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                g.Clear(Color.Transparent);
+
+                using var platePath = new System.Drawing.Drawing2D.GraphicsPath();
+                int r = 7;
+                platePath.AddArc(2, 2, r * 2, r * 2, 180, 90);
+                platePath.AddArc(30 - r * 2, 2, r * 2, r * 2, 270, 90);
+                platePath.AddArc(30 - r * 2, 30 - r * 2, r * 2, r * 2, 0, 90);
+                platePath.AddArc(2, 30 - r * 2, r * 2, r * 2, 90, 90);
+                platePath.CloseFigure();
+
+                using var plateGrad = new System.Drawing.Drawing2D.LinearGradientBrush(
+                    new Point(2, 2), new Point(30, 30),
+                    Color.FromArgb(255, 250, 248, 244), Color.FromArgb(255, 232, 223, 208));
+                g.FillPath(plateGrad, platePath);
+                using var rimPen = new Pen(Color.FromArgb(255, 196, 154, 73), 1.6f);
+                g.DrawPath(rimPen, platePath);
+
+                // Left luminous ivory crystal facets + right antique gold facets
+                PointF top = new(16f, 5f);
+                PointF bot = new(16f, 27f);
+                PointF midL = new(7f, 16f);
+                PointF midR = new(25f, 16f);
+                using (var leftPoly = new System.Drawing.Drawing2D.LinearGradientBrush(
+                    top, bot, Color.FromArgb(255, 255, 253, 248), Color.FromArgb(255, 234, 209, 154)))
+                {
+                    g.FillPolygon(leftPoly, new[] { top, midL, bot });
+                }
+                using (var rightPoly = new System.Drawing.Drawing2D.LinearGradientBrush(
+                    top, bot, Color.FromArgb(255, 208, 163, 74), Color.FromArgb(255, 137, 99, 46)))
+                {
+                    g.FillPolygon(rightPoly, new[] { top, midR, bot });
+                }
+                using var goldRim = new Pen(Color.FromArgb(255, 137, 99, 46), 1.1f);
+                g.DrawPolygon(goldRim, new[] { top, midR, bot, midL });
+            }
+
+            nint hIcon = bmp.GetHicon();
+            using var rawIcon = Icon.FromHandle(hIcon);
+            var cloned = (Icon)rawIcon.Clone();
+            DestroyIcon(hIcon);
+            return cloned;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool DestroyIcon(nint hIcon);
 
     public void SafeExitApplication()
     {
@@ -2587,7 +2672,7 @@ public sealed class ShellCoordinator : IDisposable
         Directory.CreateDirectory(outDir);
         using var gpu = new GpuDeviceContext();
         var cfgMgr = new ConfigManager(Path.Combine(outDir, "_cfg"));
-        ConfigManager.ApplyMaterialPreset(cfgMgr.Current.Glass, GlassMaterialPreset.CrystalClear);
+        ConfigManager.ApplyRoyalEditionTheme(cfgMgr.Current);
         var appsSvc = new InstalledAppsService();
         await appsSvc.RefreshInstalledAppsAsync();
         cfgMgr.Current.Dock.PinnedApps = WindowsTaskbarPinsService.ReadRealWindowsTaskbarPins(appsSvc);
@@ -2609,69 +2694,111 @@ public sealed class ShellCoordinator : IDisposable
             {
                 new GlassShapeItem { X = 120, Y = 40, Width = 720, Height = 160, CornerRadius = 36, SquirclePower = 3.2f, HoverGlow = 0.22f, BevelScale = 1.15f }
             };
-            surf.RenderFrame(null, cfgMgr.Current, new Point(480, 410), new PointF(420, 120), shapes, 1.0f + frame * 0.5f, true, d2d =>
+            surf.RenderFrame(null, cfgMgr.Current, new Point(480, 410), new PointF(420, 120), shapes, 1.0f + frame * 0.5f, false, d2d =>
             {
-                var pal = CrystalUIHelpers.GetPalette(true, cfgMgr.Current.Appearance.AccentColorHex);
-                CrystalUIHelpers.DrawTextCrisp(d2d, gpu.DWriteFactory, $"CRYSTAL GLOSSY LIQUID GLASS — FRAME {frame + 1}", 140, 56, 680, 28, 12.5f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Center);
+                var pal = CrystalUIHelpers.GetPalette(cfgMgr.Current, false);
+                CrystalUIHelpers.DrawTextCrisp(d2d, gpu.DWriteFactory, $"CRYSTAL ROYAL OPTICS — FRAME {frame + 1}", 140, 56, 680, 28, 12.5f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Center);
             });
             SaveBgraPng(surf.CaptureOffscreenBgra(), 960, 260, Path.Combine(outDir, $"refraction_proof_frame{frame + 1}.png"));
         }
 
-        // 2. Render Dock (with REAL synced Windows pinned apps + Bespoke Luxury Special Squircle Icons!)
-        gpu.UpdateFallbackBackdrop(bgra, bw, bh);
-        using (var dockSurf = new LiquidGlassSurface(gpu, 0, 960, 126))
+        // Switch backdrop to clean Royal Pearl & Satin-Gold silk waves for authentic Royal Edition UI inspection
+        byte[] royalBgra = BuildRoyalVerificationBackdrop(bw, bh);
+        gpu.UpdateFallbackBackdrop(royalBgra, bw, bh);
+
+        // 2. Render Live Royal Dock (plus simulated foreground Edge/Code slot so gold pill + pearl center pip is verified!)
+        var winMgr = new WindowManagerService();
+        var simOpenWins = new List<WindowInfo>();
+        var firstApp = cfgMgr.Current.Dock.PinnedApps.Skip(1).FirstOrDefault() ?? cfgMgr.Current.Dock.PinnedApps.FirstOrDefault();
+        if (firstApp != null)
         {
-            var apps = cfgMgr.Current.Dock.PinnedApps;
-            float baseSz = 48f;
-            float gap = 14f;
-            float pad = 16f;
-            int specialCount = 4; // Stacks, Desktop, Exposé, Glass Lab
-            float totalW = pad * 2f + apps.Count * baseSz + (apps.Count - 1) * gap + 20f + specialCount * baseSz + (specialCount - 1) * gap + 14f;
-            float startX = (960f - totalW) * 0.5f;
-            var dockShapes = new[] { new GlassShapeItem { X = startX, Y = 30, Width = totalW, Height = 74, CornerRadius = 23, SquirclePower = 3.2f, HoverGlow = 0.24f, BevelScale = 1.0f } };
-            dockSurf.RenderFrame(null, cfgMgr.Current, new Point(480, 940), new PointF(480, 68), dockShapes, 0.5f, true, d2d =>
-            {
-                var pal = CrystalUIHelpers.GetPalette(true, cfgMgr.Current.Appearance.AccentColorHex);
-                float x = startX + pad;
-                for (int i = 0; i < apps.Count; i++)
-                {
-                    float sz = (i == 2) ? 58f : (i == 1 || i == 3 ? 52f : baseSz);
-                    float y = 67f - sz * 0.5f - (sz - baseSz) * 0.5f;
-                    var iconObj = icons.GetIcon(d2d, apps[i].Target);
-                    if (iconObj != null) CrystalUIHelpers.DrawBitmapRect(d2d, iconObj.Bitmap, x, y, sz, sz, 1f, iconObj.HasOpaqueCorners);
-                    else CrystalUIHelpers.DrawRoundedRect(d2d, x, y, sz, sz, 12, pal.AccentSoft);
-                    x += sz + gap;
-                }
-                d2d.DrawLine(new System.Numerics.Vector2(x + 2f, 44f), new System.Numerics.Vector2(x + 2f, 90f), CrystalUIHelpers.GetSolidBrush(d2d, pal.Divider), 1.2f);
-                x += 18f;
-                CrystalUIHelpers.DrawLuxuryFolderStackIcon(d2d, x, 67f - baseSz * 0.5f, baseSz); x += baseSz + gap;
-                CrystalUIHelpers.DrawLuxuryDesktopIcon(d2d, x, 67f - baseSz * 0.5f, baseSz); x += baseSz + gap;
-                CrystalUIHelpers.DrawLuxuryExposeIcon(d2d, x, 67f - baseSz * 0.5f, baseSz); x += baseSz + gap;
-                CrystalUIHelpers.DrawLuxuryGlassLabIcon(d2d, x, 67f - baseSz * 0.5f, baseSz);
-            });
-            SaveBgraPng(dockSurf.CaptureOffscreenBgra(), 960, 126, Path.Combine(outDir, "surface_dock.png"));
+            simOpenWins.Add(new WindowInfo(9001, firstApp.Name, Path.GetFileNameWithoutExtension(firstApp.Target), 1, 0, 0, 1000, 700, false, false, true, 0, firstApp.Target));
         }
 
-        // 3. Render Top Menu Bar
+        using (var dockWin = new DockWindow(
+            gpu, cfgMgr, null, new Rectangle(0, 0, 1120, 130),
+            icons, appsSvc, winMgr,
+            () => false, _ => false, (_, _) => { }, (_, _) => { }, () => { }, () => { }, () => { },
+            onOpenLauncher: () => { }, onOpenPower: () => { }))
+        {
+            dockWin.RebuildItems(simOpenWins);
+            dockWin.PrepareForVerification(1120, 130);
+            var dockShapes = dockWin.GetVerificationShapes();
+            using var dockSurf = new LiquidGlassSurface(gpu, 0, 1120, 130);
+            dockSurf.RenderFrame(null, cfgMgr.Current, new Point(400, 950), new PointF(560, 65), dockShapes, 0.5f, false, d2d =>
+            {
+                dockWin.RenderVerificationContent(d2d);
+            });
+            SaveBgraPng(dockSurf.CaptureOffscreenBgra(), 1120, 130, Path.Combine(outDir, "surface_dock.png"));
+
+            // Multi-DPI layout QA snapshots: 100%, 125%, 150%, 200%
+            foreach (float dpiScale in new[] { 1.0f, 1.25f, 1.50f, 2.00f })
+            {
+                int sw = (int)MathF.Round(1120 * dpiScale);
+                int sh = (int)MathF.Round(130 * dpiScale);
+                var scaledShapes = dockShapes.Select(s => new GlassShapeItem
+                {
+                    X = s.X * dpiScale,
+                    Y = s.Y * dpiScale,
+                    Width = s.Width * dpiScale,
+                    Height = s.Height * dpiScale,
+                    CornerRadius = s.CornerRadius * dpiScale,
+                    SquirclePower = s.SquirclePower,
+                    HoverGlow = s.HoverGlow,
+                    BevelScale = s.BevelScale
+                }).ToArray();
+                using var dpiSurf = new LiquidGlassSurface(gpu, 0, sw, sh);
+                dpiSurf.RenderFrame(null, cfgMgr.Current, new Point(400, 950), new PointF(sw * 0.5f, sh * 0.5f), scaledShapes, 0.5f, false, d2d =>
+                {
+                    var prevTx = d2d.Transform;
+                    d2d.Transform = System.Numerics.Matrix3x2.CreateScale(dpiScale);
+                    dockWin.RenderVerificationContent(d2d);
+                    d2d.Transform = prevTx;
+                });
+                SaveBgraPng(dpiSurf.CaptureOffscreenBgra(), sw, sh, Path.Combine(outDir, $"dock_dpi_{(int)(dpiScale * 100)}.png"));
+            }
+        }
+
+        // 2b. Render Royal Power Panel (Figure 2 Ready & Cancelable Confirming states via real ShutdownVibeWindow!)
+        using (var pwrWin = new ShutdownVibeWindow(gpu, cfgMgr, null, _ => { }))
+        {
+            pwrWin.ResetForVerification();
+            var pwrShapes = pwrWin.GetVerificationShapes();
+            using var pwrSurf = new LiquidGlassSurface(gpu, 0, ShutdownVibeWindow.PanelWindowWidth, ShutdownVibeWindow.PanelWindowHeight);
+            pwrSurf.RenderFrame(null, cfgMgr.Current, new Point(600, 340), new PointF(ShutdownVibeWindow.PanelWindowWidth * 0.5f, ShutdownVibeWindow.PanelWindowHeight * 0.5f), pwrShapes, 0.8f, false, d2d =>
+            {
+                pwrWin.RenderVerificationContent(d2d);
+            });
+            SaveBgraPng(pwrSurf.CaptureOffscreenBgra(), ShutdownVibeWindow.PanelWindowWidth, ShutdownVibeWindow.PanelWindowHeight, Path.Combine(outDir, "surface_power_panel.png"));
+
+            pwrWin.SelectTileForTest(2); // Confirm Shut Down preview
+            pwrSurf.RenderFrame(null, cfgMgr.Current, new Point(600, 340), new PointF(ShutdownVibeWindow.PanelWindowWidth * 0.5f, ShutdownVibeWindow.PanelWindowHeight * 0.5f), pwrShapes, 0.8f, false, d2d =>
+            {
+                pwrWin.RenderVerificationContent(d2d);
+            });
+            SaveBgraPng(pwrSurf.CaptureOffscreenBgra(), ShutdownVibeWindow.PanelWindowWidth, ShutdownVibeWindow.PanelWindowHeight, Path.Combine(outDir, "surface_power_confirm.png"));
+        }
+
+        // 3. Render Top Menu Bar (Royal Edition)
         using (var mbSurf = new LiquidGlassSurface(gpu, 0, 1280, 48))
         {
             var mbShapes = new[] { new GlassShapeItem { X = 10, Y = 4, Width = 1260, Height = 32, CornerRadius = 14, SquirclePower = 3.0f, HoverGlow = 0.14f, BevelScale = 0.68f } };
-            mbSurf.RenderFrame(null, cfgMgr.Current, new Point(320, 4), new PointF(640, 20), mbShapes, 0.5f, true, d2d =>
+            mbSurf.RenderFrame(null, cfgMgr.Current, new Point(320, 4), new PointF(640, 20), mbShapes, 0.5f, false, d2d =>
             {
-                var pal = CrystalUIHelpers.GetPalette(true, cfgMgr.Current.Appearance.AccentColorHex);
-                CrystalUIHelpers.DrawCrystalEmblem(d2d, 30, 20, 16, pal.PrimaryText);
-                CrystalUIHelpers.DrawTextCrisp(d2d, gpu.DWriteFactory, "Google Chrome    Apps    Exposé    Glass Lab", 52, 4, 420, 32, 12.5f, pal.PrimaryText, FontWeight.SemiBold);
+                var pal = CrystalUIHelpers.GetPalette(cfgMgr.Current, false);
+                CrystalUIHelpers.DrawCrystalEmblem(d2d, 30, 20, 16, CrystalUIHelpers.RoyalTokens.AntiqueGold);
+                CrystalUIHelpers.DrawTextCrisp(d2d, gpu.DWriteFactory, "Files    Apps    Exposé    Glass Lab", 52, 4, 420, 32, 12.5f, pal.PrimaryText, FontWeight.SemiBold);
                 CrystalUIHelpers.DrawEthernetIcon(d2d, 976, 20, 14, pal.PrimaryText, true);
                 CrystalUIHelpers.DrawVolumeIcon(d2d, 1010, 20, 13.5f, pal.PrimaryText, 0.7f, false);
                 CrystalUIHelpers.DrawSearchIcon(d2d, 1044, 20, 13.5f, pal.PrimaryText);
                 CrystalUIHelpers.DrawControlCenterIcon(d2d, 1074, 20, 15, pal.PrimaryText);
                 CrystalUIHelpers.DrawBellIcon(d2d, 1102, 20, 14, pal.PrimaryText);
-                CrystalUIHelpers.DrawTextCrisp(d2d, gpu.DWriteFactory, "Wed 25 Nov  12:55 PM", 1120, 4, 146, 32, 12f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Trailing);
+                CrystalUIHelpers.DrawTextCrisp(d2d, gpu.DWriteFactory, "Wed 02 Dec  14:20", 1120, 4, 146, 32, 12f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Trailing);
             });
             SaveBgraPng(mbSurf.CaptureOffscreenBgra(), 1280, 48, Path.Combine(outDir, "surface_menubar.png"));
         }
 
-        // 4. Render Redesigned Clean Control Center (single cohesive glass shell + tactile gradient controls)
+        // 4. Render Redesigned Clean Control Center (Royal Edition)
         using (var ccSurf = new LiquidGlassSurface(gpu, 0, 368, 520))
         {
             var ccShapes = new[]
@@ -2679,31 +2806,31 @@ public sealed class ShellCoordinator : IDisposable
                 new GlassShapeItem { X = 4, Y = 4, Width = 360, Height = 512, CornerRadius = 22, SquirclePower = 3.2f, HoverGlow = 0.08f, BevelScale = 1.0f },
                 new GlassShapeItem { X = 268, Y = 338, Width = 38, Height = 38, CornerRadius = 19, SquirclePower = 2.0f, HoverGlow = 0.38f, BevelScale = 1.15f }
             };
-            ccSurf.RenderFrame(null, cfgMgr.Current, new Point(1500, 48), new PointF(184, 180), ccShapes, 0.8f, true, d2d =>
+            ccSurf.RenderFrame(null, cfgMgr.Current, new Point(1500, 48), new PointF(184, 180), ccShapes, 0.8f, false, d2d =>
             {
-                var pal = CrystalUIHelpers.GetPalette(true, cfgMgr.Current.Appearance.AccentColorHex);
+                var pal = CrystalUIHelpers.GetPalette(cfgMgr.Current, false);
                 CrystalUIHelpers.DrawHairlineCard(d2d, 18, 18, 160, 112, 16, pal);
                 CrystalUIHelpers.DrawHairlineCard(d2d, 190, 18, 160, 112, 16, pal);
                 CrystalUIHelpers.FillEllipseRadialGradient(d2d, 44, 48, 18, 18, new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.35f), default);
-                CrystalUIHelpers.DrawEthernetIcon(d2d, 44, 48, 15, pal.Accent, true);
+                CrystalUIHelpers.DrawEthernetIcon(d2d, 44, 48, 15, CrystalUIHelpers.RoyalTokens.AntiqueGold, true);
                 CrystalUIHelpers.DrawTextCrisp(d2d, gpu.DWriteFactory, "Ethernet", 64, 31, 104, 18, 12f, pal.PrimaryText, FontWeight.SemiBold);
                 CrystalUIHelpers.DrawTextCrisp(d2d, gpu.DWriteFactory, "1000 Mbps", 64, 48, 104, 16, 10.5f, pal.SecondaryText);
                 CrystalUIHelpers.DrawBluetoothIcon(d2d, 44, 98, 14, pal.SubtleText, false);
                 CrystalUIHelpers.DrawTextCrisp(d2d, gpu.DWriteFactory, "Bluetooth", 64, 81, 104, 18, 12f, pal.PrimaryText, FontWeight.SemiBold);
                 CrystalUIHelpers.DrawTextCrisp(d2d, gpu.DWriteFactory, "No Hardware", 64, 98, 104, 16, 10.5f, pal.SecondaryText);
 
-                CrystalUIHelpers.DrawMoonIcon(d2d, 228, 42, 15, pal.Accent);
-                CrystalUIHelpers.DrawTextCrisp(d2d, gpu.DWriteFactory, "Dark", 190, 54, 76, 16, 10.5f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Center);
+                CrystalUIHelpers.DrawMoonIcon(d2d, 228, 42, 15, CrystalUIHelpers.RoyalTokens.AntiqueGold);
+                CrystalUIHelpers.DrawTextCrisp(d2d, gpu.DWriteFactory, "Royal", 190, 54, 76, 16, 10.5f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Center);
                 CrystalUIHelpers.DrawBellIcon(d2d, 312, 42, 14.5f, pal.PrimaryText);
                 CrystalUIHelpers.DrawTextCrisp(d2d, gpu.DWriteFactory, "Alerts", 274, 54, 76, 16, 10.5f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Center);
                 CrystalUIHelpers.DrawExposeGridIcon(d2d, 228, 96, 15, pal.PrimaryText);
                 CrystalUIHelpers.DrawTextCrisp(d2d, gpu.DWriteFactory, "Exposé", 190, 108, 76, 16, 10.5f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Center);
-                CrystalUIHelpers.DrawCrystalEmblem(d2d, 312, 96, 15, pal.Accent);
+                CrystalUIHelpers.DrawCrystalEmblem(d2d, 312, 96, 15, CrystalUIHelpers.RoyalTokens.AntiqueGold);
                 CrystalUIHelpers.DrawTextCrisp(d2d, gpu.DWriteFactory, "Glass Lab", 274, 108, 76, 16, 10.5f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Center);
 
                 CrystalUIHelpers.DrawHairlineCard(d2d, 18, 142, 332, 62, 15, pal);
                 CrystalUIHelpers.DrawTextCrisp(d2d, gpu.DWriteFactory, "Display  •  80%", 32, 150, 200, 16, 11f, pal.SecondaryText, FontWeight.SemiBold);
-                CrystalUIHelpers.DrawSunIcon(d2d, 40, 182, 15, pal.PrimaryText);
+                CrystalUIHelpers.DrawSunIcon(d2d, 40, 182, 15, CrystalUIHelpers.RoyalTokens.AntiqueGold);
                 CrystalUIHelpers.DrawGlassSlider(d2d, 60, 182, 274, 0.80f, pal);
 
                 CrystalUIHelpers.DrawHairlineCard(d2d, 18, 214, 332, 92, 15, pal);
@@ -2716,10 +2843,10 @@ public sealed class ShellCoordinator : IDisposable
                 CrystalUIHelpers.DrawTextCrisp(d2d, gpu.DWriteFactory, "NOW PLAYING", 32, 326, 90, 14, 9.5f, pal.SubtleText, FontWeight.Bold);
                 CrystalUIHelpers.DrawAcousticWaveform(d2d, 116, 333, 0.9f, pal.Accent, true, 7);
                 CrystalUIHelpers.DrawTextCrisp(d2d, gpu.DWriteFactory, "Project Crystal Audio", 32, 344, 184, 20, 13f, pal.PrimaryText, FontWeight.SemiBold);
-                CrystalUIHelpers.DrawTextCrisp(d2d, gpu.DWriteFactory, "Live Desktop Environment", 32, 366, 184, 18, 11f, pal.SecondaryText);
-                CrystalUIHelpers.DrawGlassOrbButton(d2d, 246, 358, 14f, pal.Accent, false);
-                CrystalUIHelpers.DrawGlassOrbButton(d2d, 287, 358, 19f, pal.Accent, true);
-                CrystalUIHelpers.DrawGlassOrbButton(d2d, 328, 358, 14f, pal.Accent, false);
+                CrystalUIHelpers.DrawTextCrisp(d2d, gpu.DWriteFactory, "Royal Pearl Environment", 32, 366, 184, 18, 11f, pal.SecondaryText);
+                CrystalUIHelpers.DrawGlassOrbButton(d2d, 246, 358, 14f, pal.Accent, false, false, true);
+                CrystalUIHelpers.DrawGlassOrbButton(d2d, 287, 358, 19f, pal.Accent, true, false, true);
+                CrystalUIHelpers.DrawGlassOrbButton(d2d, 328, 358, 14f, pal.Accent, false, false, true);
                 CrystalUIHelpers.DrawSkipIcon(d2d, 246, 358, 13, pal.PrimaryText, false);
                 CrystalUIHelpers.DrawPlayIcon(d2d, 287, 358, 15, new Color4(1f, 1f, 1f, 1f));
                 CrystalUIHelpers.DrawSkipIcon(d2d, 328, 358, 13, pal.PrimaryText, true);
@@ -2747,10 +2874,10 @@ public sealed class ShellCoordinator : IDisposable
             var itemList = new List<(AppEntry, RectangleF, RectangleF)>();
             var actList = new List<(RectangleF, Action)>();
             lnSurf.RenderFrame(null, cfgMgr.Current, new Point(540, 140), new PointF(420, 220),
-                LauncherWindow.BuildLauncherShapes(840, 598, true, true), 0.7f, true, d2d =>
+                LauncherWindow.BuildLauncherShapes(840, 598, true, true), 0.7f, false, d2d =>
                 {
                     LauncherWindow.RenderLauncherContent(
-                        d2d, gpu.DWriteFactory, 840, 598, true, cfgMgr.Current, icons,
+                        d2d, gpu.DWriteFactory, 840, 598, false, cfgMgr.Current, icons,
                         allApps, filtered, Array.Empty<WindowInfo>(),
                         "", "All", 0, "= 1,024", "", 0.4f,
                         18f, 176f, 1f, 18f, 44f, true,
@@ -2759,7 +2886,7 @@ public sealed class ShellCoordinator : IDisposable
             SaveBgraPng(lnSurf.CaptureOffscreenBgra(), 840, 598, Path.Combine(outDir, "surface_launcher.png"));
         }
 
-        // 6. Render Aurelia-Style Crystal Studio / Glass Lab (1052x708)
+        // 6. Render Royal Glass Lab Studio (1052x708)
         using (var labSurf = new LiquidGlassSurface(gpu, 0, 1052, 708))
         {
             var rg = new RecoveryGuard(Path.Combine(outDir, "_cfg"));
@@ -2769,7 +2896,7 @@ public sealed class ShellCoordinator : IDisposable
                 new NotificationService(), new WindowManagerService(),
                 () => { }, () => { }, () => { }, () => { }, () => { });
             labSurf.RenderFrame(null, cfgMgr.Current, new Point(400, 160), new PointF(526, 220),
-                SettingsGlassLabWindow.BuildStudioGlassShapes(1052, 708, "Glass Lab", 0.75f), 0.75f, true, d2d =>
+                SettingsGlassLabWindow.BuildStudioGlassShapes(1052, 708, "Glass Lab", 0.75f), 0.75f, false, d2d =>
                 {
                     labWin.DrawStudioPreview(d2d, 0.75f);
                 });
@@ -2786,9 +2913,9 @@ public sealed class ShellCoordinator : IDisposable
                 new GlassShapeItem { X = 602, Y = 14, Width = 280, Height = 184, CornerRadius = 20, SquirclePower = 3.2f, HoverGlow = 0.14f },
                 new GlassShapeItem { X = 896, Y = 14, Width = 270, Height = 124, CornerRadius = 20, SquirclePower = 3.2f, HoverGlow = 0.14f }
             };
-            wgSurf.RenderFrame(null, cfgMgr.Current, new Point(360, 240), new PointF(400, 100), wgShapes, 1.2f, true, d2d =>
+            wgSurf.RenderFrame(null, cfgMgr.Current, new Point(360, 240), new PointF(400, 100), wgShapes, 1.2f, false, d2d =>
             {
-                var pal = CrystalUIHelpers.GetPalette(true, cfgMgr.Current.Appearance.AccentColorHex);
+                var pal = CrystalUIHelpers.GetPalette(cfgMgr.Current, false);
                 void TranslateAndDraw(float ox, float oy, Action draw)
                 {
                     d2d.Transform = System.Numerics.Matrix3x2.CreateTranslation(ox, oy);
@@ -2807,7 +2934,7 @@ public sealed class ShellCoordinator : IDisposable
             SaveBgraPng(wgSurf.CaptureOffscreenBgra(), 1180, 210, Path.Combine(outDir, "surface_widgets.png"));
         }
 
-        // 8. Render DeskMinder + Liquid-Glass Switch Notification Center (384x650)
+        // 8. Render DeskMinder + Notification Center (384x650)
         using (var ntSurf = new LiquidGlassSurface(gpu, 0, 384, 650))
         {
             var ntShapes = new[] { new GlassShapeItem { X = 4, Y = 4, Width = 376, Height = 642, CornerRadius = 22, SquirclePower = 3.2f, HoverGlow = 0.14f, BevelScale = 1.0f } };
@@ -2822,10 +2949,10 @@ public sealed class ShellCoordinator : IDisposable
                 new NotificationItem("n1", 1, "Visual Studio Code", "vscode", "Build Succeeded", "ProjectCrystal solution compiled with zero warnings.", DateTimeOffset.Now)
             };
             var ntZones = new List<(string, RectangleF, Action)>();
-            ntSurf.RenderFrame(null, cfgMgr.Current, new Point(1500, 48), new PointF(192, 240), ntShapes, 0.8f, true, d2d =>
+            ntSurf.RenderFrame(null, cfgMgr.Current, new Point(1500, 48), new PointF(192, 240), ntShapes, 0.8f, false, d2d =>
             {
                 NotificationCenterWindow.RenderNotificationCenterContent(
-                    d2d, gpu.DWriteFactory, 384, 650, true, cfgMgr.Current,
+                    d2d, gpu.DWriteFactory, 384, 650, false, cfgMgr.Current,
                     sampleNotifs, true, "Windows Notification Listener Active",
                     0.52f, 4.2f, 900f, 742f, true,
                     sampleTasks, "", ntZones);
@@ -2833,7 +2960,7 @@ public sealed class ShellCoordinator : IDisposable
             SaveBgraPng(ntSurf.CaptureOffscreenBgra(), 384, 650, Path.Combine(outDir, "surface_notifications.png"));
         }
 
-        // 9. Render Genie Effect Proof Frames (curling window funnel into exact bottom Dock icon)
+        // 9. Render Genie Effect Proof Frames
         var sampleWinRect = new Rectangle(380, 120, 760, 560);
         var sampleIconRect = new Rectangle(920, 995, 56, 56);
         byte[] sampleWinBgra = BuildSampleAppWindowBgra(sampleWinRect.Width, sampleWinRect.Height);
@@ -2856,10 +2983,10 @@ public sealed class ShellCoordinator : IDisposable
                 new ProjectCrystal.Core.Clipboard.ClipboardEntry(Guid.NewGuid(), "https://learn.microsoft.com/en-us/windows/win32/directcomp/", "https://learn.microsoft.com/en-us/windows/win32/directcomp/", DateTime.UtcNow.AddMinutes(-14), false, 59, 1)
             };
             clipSurf.RenderFrame(null, cfgMgr.Current, new Point(900, 420), new PointF(280, 120),
-                ClipboardHistoryWindow.BuildVaultShapes(560, 480, true), 0.85f, true, d2d =>
+                ClipboardHistoryWindow.BuildVaultShapes(560, 480, true), 0.85f, false, d2d =>
                 {
                     ClipboardHistoryWindow.RenderClipboardVaultContent(
-                        d2d, gpu.DWriteFactory, 560, 480, true, cfgMgr.Current,
+                        d2d, gpu.DWriteFactory, 560, 480, false, cfgMgr.Current,
                         clipItems, "", 0, "", clipRows, clipBtns, onClearUnpinned: () => { });
                 });
             SaveBgraPng(clipSurf.CaptureOffscreenBgra(), 560, 480, Path.Combine(outDir, "surface_clipboard.png"));
@@ -2868,11 +2995,11 @@ public sealed class ShellCoordinator : IDisposable
         using (var noteSurf = new LiquidGlassSurface(gpu, 0, 280, 160))
         {
             var noteBtns = new List<(RectangleF, Action)>();
-            cfgMgr.Current.Widgets.QuickNoteText = "Hot Corners active\nCtrl+Alt+V Clipboard Vault\nCtrl+Alt+S Snip Studio";
+            cfgMgr.Current.Widgets.QuickNoteText = "Royal Edition active\nWork • Focus • Achieve\nAlt+Space Launcher";
             var noteShape = new[] { new GlassShapeItem { X = 4, Y = 4, Width = 272, Height = 152, CornerRadius = 20, SquirclePower = 3.2f, HoverGlow = 0.14f } };
-            noteSurf.RenderFrame(null, cfgMgr.Current, new Point(220, 220), new PointF(140, 80), noteShape, 1.0f, true, d2d =>
+            noteSurf.RenderFrame(null, cfgMgr.Current, new Point(220, 220), new PointF(140, 80), noteShape, 1.0f, false, d2d =>
             {
-                var pal = CrystalUIHelpers.GetPalette(true, cfgMgr.Current.Appearance.AccentColorHex);
+                var pal = CrystalUIHelpers.GetPalette(cfgMgr.Current, false);
                 d2d.Transform = System.Numerics.Matrix3x2.CreateTranslation(4, 4);
                 DesktopWidgetWindow.DrawQuickNoteWidget(d2d, gpu.DWriteFactory, pal, cfgMgr.Current, 272, 152, () => { }, () => { }, () => { }, noteBtns);
                 d2d.Transform = System.Numerics.Matrix3x2.Identity;
@@ -2896,10 +3023,10 @@ public sealed class ShellCoordinator : IDisposable
                     new WindowInfo(105, "Pictures\\ProjectCrystal", "explorer", 4, 0, 0, 900, 700, false, false, false, 0, ""))
             };
             swSurf.RenderFrame(null, cfgMgr.Current, new Point(960, 540), new PointF(260, 93),
-                AppSwitcherWindow.BuildSwitcherShapes(520, 186, sampleApps.Length), 0.9f, true, d2d =>
+                AppSwitcherWindow.BuildSwitcherShapes(520, 186, sampleApps.Length), 0.9f, false, d2d =>
                 {
                     AppSwitcherWindow.RenderSwitcherContent(
-                        d2d, gpu.DWriteFactory, null, 520, 186, true, cfgMgr.Current,
+                        d2d, gpu.DWriteFactory, null, 520, 186, false, cfgMgr.Current,
                         sampleApps, 1, 0f, swRects);
                 });
             SaveBgraPng(swSurf.CaptureOffscreenBgra(), 520, 186, Path.Combine(outDir, "surface_appswitcher.png"));
@@ -2907,19 +3034,38 @@ public sealed class ShellCoordinator : IDisposable
 
         using (var loupeSurf = new LiquidGlassSurface(gpu, 0, 232, 214))
         {
-            var sampleColor = ProjectCrystal.Core.Colors.ColorMath.FromRgb(76, 194, 255);
+            var sampleColor = ProjectCrystal.Core.Colors.ColorMath.FromRgb(196, 154, 73);
             var loupeShapes = new[] { new GlassShapeItem { X = 8, Y = 8, Width = 216, Height = 198, CornerRadius = 20, SquirclePower = 3.2f, HoverGlow = 0.24f } };
-            loupeSurf.RenderFrame(null, cfgMgr.Current, new Point(400, 400), new PointF(116, 107), loupeShapes, 0.9f, true, d2d =>
+            loupeSurf.RenderFrame(null, cfgMgr.Current, new Point(400, 400), new PointF(116, 107), loupeShapes, 0.9f, false, d2d =>
             {
                 ColorPickerOverlayWindow.RenderLoupeCard(
-                    d2d, gpu.DWriteFactory, 8f, 8f, 216f, 198f, true, cfgMgr.Current,
+                    d2d, gpu.DWriteFactory, 8f, 8f, 216f, 198f, false, cfgMgr.Current,
                     sampleColor, ProjectCrystal.Core.Colors.ColorCopyFormat.Hex,
                     (dx, dy) => new Color4(
-                        Math.Clamp(0.28f + dx * 0.06f, 0f, 1f),
-                        Math.Clamp(0.75f + dy * 0.05f, 0f, 1f),
-                        Math.Clamp(0.95f - Math.Abs(dx) * 0.04f, 0f, 1f), 1f));
+                        Math.Clamp(0.84f + dx * 0.03f, 0f, 1f),
+                        Math.Clamp(0.72f + dy * 0.03f, 0f, 1f),
+                        Math.Clamp(0.45f - Math.Abs(dx) * 0.04f, 0f, 1f), 1f));
             });
             SaveBgraPng(loupeSurf.CaptureOffscreenBgra(), 232, 214, Path.Combine(outDir, "surface_colorloupe.png"));
+        }
+    }
+
+    private static byte[] BuildRoyalVerificationBackdrop(int w, int h)
+    {
+        string tmpFile = Path.Combine(Path.GetTempPath(), $"crystal_royal_verify_{w}x{h}.png");
+        WallpaperService.SaveRoyalRibbonWallpaperPng(tmpFile, w, h);
+        using var bmp = new Bitmap(tmpFile);
+        var bd = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            byte[] bytes = new byte[w * h * 4];
+            Marshal.Copy(bd.Scan0, bytes, 0, bytes.Length);
+            return bytes;
+        }
+        finally
+        {
+            bmp.UnlockBits(bd);
+            try { File.Delete(tmpFile); } catch { }
         }
     }
 
@@ -3025,6 +3171,7 @@ public sealed class ShellCoordinator : IDisposable
 
         _trayIcon.Visible = false;
         _trayIcon.Dispose();
+        _customTrayIcon?.Dispose();
         GlassWindowBase.PausePassiveBackdropUpdates = false;
         _clipboardSvc.Dispose();
         _keepAwakeSvc.Dispose();

@@ -286,9 +286,15 @@ public abstract class GlassWindowBase : Form
         {
             ThemeAppearance.Dark => true,
             ThemeAppearance.Light => false,
+            ThemeAppearance.Royal => false,
             _ => DisplayBrightnessService.IsWindowsDarkMode()
         };
     }
+
+    public bool IsRoyalModeActive() =>
+        !IsDarkModeActive() && (Config.Appearance.Theme == ThemeAppearance.Royal || Config.Glass.Preset == GlassMaterialPreset.RoyalEdition);
+
+    protected UiPalette GetSurfacePalette() => CrystalUIHelpers.GetPalette(Config, IsDarkModeActive());
 
     public bool ShouldReduceMotion()
     {

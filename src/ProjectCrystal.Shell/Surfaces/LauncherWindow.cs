@@ -454,21 +454,22 @@ public sealed class LauncherWindow : GlassWindowBase
         catRects.Clear();
         itemRects.Clear();
         actionRects.Clear();
-        var pal = CrystalUIHelpers.GetPalette(isDark, cfg.Appearance.AccentColorHex);
+        var pal = CrystalUIHelpers.GetPalette(cfg, isDark);
+        bool royal = CrystalUIHelpers.IsRoyalPalette(pal);
 
         // 1. Hero Optical Search Well with subtle radial focus aura & crystal trim
         float swX = 18f, swY = 16f, swW = width - 36f, swH = 58f;
         CrystalUIHelpers.FillEllipseRadialGradient(d2d, swX + 46f, swY + swH * 0.5f, 54f, 34f,
-            new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.34f),
+            new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, royal ? 0.26f : 0.34f),
             new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0f));
         CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, swX, swY, swW, swH, 18f,
-            new Color4(1f, 1f, 1f, isDark ? 0.10f : 0.44f),
-            new Color4(0.04f, 0.06f, 0.10f, isDark ? 0.38f : 0.14f));
+            royal ? new Color4(0.992f, 0.988f, 0.978f, 0.92f) : new Color4(1f, 1f, 1f, isDark ? 0.10f : 0.44f),
+            royal ? new Color4(0.935f, 0.910f, 0.865f, 0.90f) : new Color4(0.04f, 0.06f, 0.10f, isDark ? 0.38f : 0.14f));
         CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, swX, swY, swW, swH, 18f,
-            new Color4(1f, 1f, 1f, 0.52f), new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.32f), 1.1f);
+            new Color4(1f, 1f, 1f, royal ? 0.95f : 0.52f), new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, royal ? 0.48f : 0.32f), 1.1f);
 
-        // Spotlight Emblem 3D Glass Orb + Magnifier on left (inspired by LiquidGlassDesign Day 14 & Search Modal)
-        CrystalUIHelpers.DrawGlassOrbButton(d2d, swX + 30f, swY + 29f, 18.5f, pal.Accent, true);
+        // Spotlight Emblem 3D Glass Orb + Magnifier on left
+        CrystalUIHelpers.DrawGlassOrbButton(d2d, swX + 30f, swY + 29f, 18.5f, pal.Accent, true, false, !isDark);
         CrystalUIHelpers.DrawSearchIcon(d2d, swX + 30f, swY + 29f, 18f, new Color4(1f, 1f, 1f, 0.98f));
 
         // Search input typography + blinking precision caret
@@ -534,10 +535,14 @@ public sealed class LauncherWindow : GlassWindowBase
         if (catPillInit && catPillW > 8f)
         {
             CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, catPillX, catY, catPillW, 27f, 13.5f,
-                isDark ? new Color4(0.95f, 0.97f, 1f, 0.96f) : new Color4(0.12f, 0.14f, 0.20f, 0.94f),
-                isDark ? new Color4(0.82f, 0.88f, 0.96f, 0.92f) : new Color4(0.06f, 0.08f, 0.12f, 0.94f));
+                royal
+                    ? CrystalUIHelpers.LiftColor(pal.Accent, 0.10f, 0.98f)
+                    : (isDark ? new Color4(0.95f, 0.97f, 1f, 0.96f) : new Color4(0.12f, 0.14f, 0.20f, 0.94f)),
+                royal
+                    ? CrystalUIHelpers.ShiftColor(pal.Accent, 0.72f, 0.98f)
+                    : (isDark ? new Color4(0.82f, 0.88f, 0.96f, 0.92f) : new Color4(0.06f, 0.08f, 0.12f, 0.94f)));
             CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, catPillX, catY, catPillW, 27f, 13.5f,
-                new Color4(1f, 1f, 1f, 0.95f), new Color4(1f, 1f, 1f, 0.25f), 0.9f);
+                new Color4(1f, 1f, 1f, 0.95f), royal ? CrystalUIHelpers.RoyalTokens.AntiqueGold : new Color4(1f, 1f, 1f, 0.25f), 0.9f);
         }
 
         foreach (string cat in Categories)
@@ -603,14 +608,27 @@ public sealed class LauncherWindow : GlassWindowBase
             float iy = cardR.Y + 10f;
             if (iconObj != null)
             {
-                CrystalUIHelpers.DrawBitmapRect(d2d, iconObj.Bitmap, ix, iy, iconSz, iconSz, 1f, iconObj.HasOpaqueCorners);
+                if (iconObj.IsLightMonochrome && !isDark)
+                {
+                    CrystalUIHelpers.DrawLuxurySquirclePlate(
+                        d2d, ix, iy, iconSz,
+                        new Color4(0.28f, 0.24f, 0.19f, 0.96f),
+                        new Color4(0.16f, 0.13f, 0.10f, 0.98f),
+                        CrystalUIHelpers.RoyalTokens.AntiqueGold);
+                    float padIn = iconSz * 0.13f;
+                    CrystalUIHelpers.DrawBitmapRect(d2d, iconObj.Bitmap, ix + padIn, iy + padIn, iconSz - padIn * 2f, iconSz - padIn * 2f, 1f, false);
+                }
+                else
+                {
+                    CrystalUIHelpers.DrawBitmapRect(d2d, iconObj.Bitmap, ix, iy, iconSz, iconSz, 1f, iconObj.HasOpaqueCorners);
+                }
             }
             else
             {
                 CrystalUIHelpers.DrawLuxurySquirclePlate(d2d, ix, iy, iconSz,
-                    new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.92f),
-                    new Color4(pal.Accent.R * 0.5f, pal.Accent.G * 0.5f, pal.Accent.B * 0.8f, 0.96f),
-                    new Color4(0.08f, 0.12f, 0.24f, 0.98f));
+                    CrystalUIHelpers.LiftColor(pal.Accent, 0.08f, 0.94f),
+                    CrystalUIHelpers.ShiftColor(pal.Accent, 0.65f, 0.96f),
+                    royal ? CrystalUIHelpers.RoyalTokens.AntiqueGold : new Color4(0.08f, 0.12f, 0.24f, 0.98f));
                 string fallbackLetter = string.IsNullOrEmpty(app.Name) ? "A" : app.Name[..1].ToUpperInvariant();
                 CrystalUIHelpers.DrawTextCrisp(d2d, dw, fallbackLetter, ix, iy, iconSz, iconSz, 16f, new Color4(1f, 1f, 1f, 1f), FontWeight.Bold, TextAlignment.Center);
             }
@@ -675,7 +693,8 @@ public sealed class LauncherWindow : GlassWindowBase
             float btnY = stageY + 168f;
             var launchBtn = new RectangleF(padX, btnY, innerW, 30f);
             CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, launchBtn.X, launchBtn.Y, launchBtn.Width, launchBtn.Height, 10f,
-                pal.Accent, new Color4(pal.Accent.R * 0.7f, pal.Accent.G * 0.7f, pal.Accent.B * 0.9f, 0.96f));
+                CrystalUIHelpers.LiftColor(pal.Accent, 0.10f, 1f),
+                CrystalUIHelpers.ShiftColor(pal.Accent, 0.72f, 0.98f));
             CrystalUIHelpers.DrawTextCrisp(d2d, dw, runWin != null ? "Switch to Window" : "Launch Application",
                 launchBtn.X, launchBtn.Y, launchBtn.Width, launchBtn.Height, 11.5f, new Color4(1f, 1f, 1f, 1f), FontWeight.Bold, TextAlignment.Center, ParagraphAlignment.Center, false);
             if (onLaunchApp != null) actionRects.Add((launchBtn, () => onLaunchApp(selApp)));

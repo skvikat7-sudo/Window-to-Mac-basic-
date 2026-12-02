@@ -221,20 +221,21 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
     {
         _controls.Clear();
         _sliders.Clear();
-        var pal = CrystalUIHelpers.GetPalette(IsDarkModeActive(), Config.Appearance.AccentColorHex);
+        var pal = GetSurfacePalette();
+        bool royal = IsRoyalModeActive();
 
-        // 1. Sculpted Obsidian Studio Sidebar (pink-menu inspired + WWDC25 Traffic Capsule)
+        // 1. Sculpted Studio Sidebar (WWDC25 Traffic Capsule)
         CrystalUIHelpers.DrawHairlineCard(d2d, 14, 14, 214, Height - 28, 18, pal);
 
-        // WWDC25 Floating Glass Traffic Lights Pill (Close / Minimize / Center)
-        CrystalUIHelpers.DrawTrafficLightsCapsule(d2d, 22f, 22f, showThirdDot: true);
+        // Floating Glass Traffic Lights Pill (Close / Minimize / Reset Preset)
+        CrystalUIHelpers.DrawTrafficLightsCapsule(d2d, 22f, 22f, showThirdDot: true, royalMode: royal);
         _controls.Add(("winClose", new RectangleF(22, 22, 24, 26), _ => HideAnimated(-8f)));
         _controls.Add(("winMin", new RectangleF(46, 22, 22, 26), _ => HideAnimated(-8f)));
-        _controls.Add(("winReset", new RectangleF(68, 22, 26, 26), _ => { ConfigMgr.Update(c => ConfigManager.ApplyMaterialPreset(c.Glass, GlassMaterialPreset.CrystalClear), true); _statusToast = "Reset material preset to Crystal Clear."; }));
+        _controls.Add(("winReset", new RectangleF(68, 22, 26, 26), _ => { ConfigMgr.Update(c => ConfigManager.ApplyRoyalEditionTheme(c), true); _statusToast = "Applied Royal Edition Pearl & Gold aesthetic."; }));
 
-        CrystalUIHelpers.DrawCrystalEmblem(d2d, 106f, 35f, 16f, pal.Accent);
+        CrystalUIHelpers.DrawCrystalEmblem(d2d, 106f, 35f, 16f, royal ? CrystalUIHelpers.RoyalTokens.AntiqueGold : pal.Accent);
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Crystal", 119f, 23f, 100f, 24f, 13.5f, pal.PrimaryText, FontWeight.Bold);
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "OPTICS ENGINE v2.4", 26f, 54f, 184f, 16f, 9f, pal.SubtleText, FontWeight.Bold);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "ROYAL OPTICS ENGINE", 26f, 54f, 184f, 16f, 9f, pal.SubtleText, FontWeight.Bold);
 
         // Sliding Active Tab Pill with left accent spine
         CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, 22, _activeTabY.Value, 198, 34, 11,
@@ -256,7 +257,7 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
 
             string? tabBadge = tab switch
             {
-                "Glass Lab" => "5",
+                "Glass Lab" => "6",
                 "Widgets" => $"{Config.Widgets.Items.Count(w => w.Enabled)}",
                 "Performance" => $"{Config.Performance.TargetFps}Hz",
                 _ => null
@@ -290,20 +291,20 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
 
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, _activeTab, cx, 18, 300, 30, 20.5f, pal.PrimaryText, FontWeight.Bold);
 
-        // Quick Liquid-Glass Switch right in header for instant Light/Dark optical testing
+        // Quick Liquid-Glass Switch right in header for instant Royal / Dark optical testing
         bool isDarkNow = IsDarkModeActive();
         if (!_toggleSprings.TryGetValue("hdrDark", out var hdrSp))
             hdrSp = new SpringFloat(isDarkNow ? 1f : 0f);
         hdrSp.Target = isDarkNow ? 1f : 0f;
         _toggleSprings["hdrDark"] = hdrSp;
         var hdrSwR = new RectangleF(Width - 322f, 20f, 94f, 28f);
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, isDarkNow ? "Dark" : "Light", hdrSwR.X, hdrSwR.Y, 42f, 28f, 11f, pal.SecondaryText, FontWeight.SemiBold, TextAlignment.Trailing);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, isDarkNow ? "Dark" : (royal ? "Royal" : "Light"), hdrSwR.X, hdrSwR.Y, 42f, 28f, 11f, pal.SecondaryText, FontWeight.SemiBold, TextAlignment.Trailing);
         CrystalUIHelpers.DrawGlassToggle(d2d, hdrSwR.X + 46f, hdrSwR.Y + 2f, hdrSp.Value, pal, 46f, 24f, hdrSp.Velocity);
         _controls.Add(("hdrDark", hdrSwR, _ =>
         {
             bool next = !IsDarkModeActive();
             DisplayBrightnessService.SetWindowsDarkMode(next);
-            ConfigMgr.Update(c => c.Appearance.Theme = next ? ThemeAppearance.Dark : ThemeAppearance.Light, true);
+            ConfigMgr.Update(c => c.Appearance.Theme = next ? ThemeAppearance.Dark : ThemeAppearance.Royal, true);
             MarkDirty();
         }));
 
@@ -357,8 +358,11 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
 
     private void DrawGlassLabTab(ID2D1DeviceContext d2d, UiPalette pal, float cx, float cw)
     {
-        // Row 1: Material Preset Swatch Gallery Cards (4 sculpted optical cards)
-        var presets = Enum.GetValues<GlassMaterialPreset>().Where(p => p != GlassMaterialPreset.Custom).ToArray();
+        // Row 1: Material Preset Swatch Gallery Cards (Royal Edition first)
+        var presets = Enum.GetValues<GlassMaterialPreset>()
+            .Where(p => p != GlassMaterialPreset.Custom)
+            .OrderByDescending(p => p == GlassMaterialPreset.RoyalEdition)
+            .ToArray();
         float cardGap = 10f;
         float pCardW = (cw - cardGap * (presets.Length - 1)) / presets.Length;
         float py = 64f;
@@ -375,17 +379,19 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
             float thumbX = r.X + 9f, thumbY = r.Y + 12f, thumbSz = 32f;
             var (gTop, gBot, titleShort, sub) = preset switch
             {
+                GlassMaterialPreset.RoyalEdition => (CrystalUIHelpers.RoyalTokens.Champagne, CrystalUIHelpers.RoyalTokens.AntiqueGold, "Royal", "Pearl & Gold"),
                 GlassMaterialPreset.CrystalClear => (new Color4(0.55f, 0.92f, 1.0f, 0.85f), new Color4(0.18f, 0.56f, 0.95f, 0.65f), "Crystal", "Pure 1.52 IOR"),
-                GlassMaterialPreset.LiquidMercury => (new Color4(0.86f, 0.92f, 0.98f, 0.90f), new Color4(0.45f, 0.54f, 0.66f, 0.82f), "Mercury", "Specular Chrome"),
-                GlassMaterialPreset.FrostedQuartz => (new Color4(0.92f, 0.95f, 1.0f, 0.78f), new Color4(0.66f, 0.76f, 0.88f, 0.60f), "Quartz", "Satin Diffusion"),
+                GlassMaterialPreset.LiquidMercury => (new Color4(0.86f, 0.92f, 0.98f, 0.90f), new Color4(0.45f, 0.54f, 0.66f, 0.82f), "Mercury", "Chrome IOR"),
+                GlassMaterialPreset.FrostedQuartz => (new Color4(0.92f, 0.95f, 1.0f, 0.78f), new Color4(0.66f, 0.76f, 0.88f, 0.60f), "Quartz", "Satin Silk"),
                 GlassMaterialPreset.ObsidianGlass => (new Color4(0.22f, 0.28f, 0.38f, 0.92f), new Color4(0.06f, 0.08f, 0.14f, 0.96f), "Obsidian", "Smoked Dark"),
-                _ => (new Color4(0.46f, 0.74f, 1.0f, 0.92f), new Color4(0.38f, 0.24f, 0.86f, 0.86f), "Sapphire", "Prism Dispersion")
+                _ => (new Color4(0.46f, 0.74f, 1.0f, 0.92f), new Color4(0.38f, 0.24f, 0.86f, 0.86f), "Sapphire", "Prism Optics")
             };
-            CrystalUIHelpers.DrawLuxurySquirclePlate(d2d, thumbX, thumbY, thumbSz, gTop, gBot, new Color4(gBot.R * 0.7f, gBot.G * 0.7f, gBot.B * 0.8f, 0.95f));
+            CrystalUIHelpers.DrawLuxurySquirclePlate(d2d, thumbX, thumbY, thumbSz, gTop, gBot, CrystalUIHelpers.ShiftColor(gBot, 0.75f, 0.95f));
             CrystalUIHelpers.DrawCrystalEmblem(d2d, thumbX + thumbSz * 0.5f, thumbY + thumbSz * 0.5f, 15f, new Color4(1f, 1f, 1f, 0.94f));
 
-            CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, titleShort, r.X + 49f, r.Y + 10f, r.Width - 57f, 18f, 12f, pal.PrimaryText, FontWeight.Bold);
-            CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, sub, r.X + 49f, r.Y + 29f, r.Width - 57f, 16f, 9.6f, active ? pal.Accent : pal.SecondaryText, FontWeight.Medium);
+            bool isRoyalPal = CrystalUIHelpers.IsRoyalPalette(pal);
+            CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, titleShort, r.X + 49f, r.Y + 10f, r.Width - 57f, 18f, 11.8f, pal.PrimaryText, FontWeight.Bold);
+            CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, sub, r.X + 49f, r.Y + 29f, r.Width - 57f, 16f, 9.2f, active ? (isRoyalPal ? CrystalUIHelpers.RoyalTokens.AntiqueGold : pal.Accent) : pal.SecondaryText, FontWeight.Medium);
 
             var pVal = preset;
             _controls.Add(($"preset:{pVal}", r, _ =>
@@ -396,7 +402,7 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
             }));
         }
 
-        // Row 2: Left = Recessed Optical Specimen Test Chamber (with chromatic pattern & text right BEHIND the live GPU lens!)
+        // Row 2: Left = Recessed Optical Specimen Test Chamber
         //        Right = Spectroscopic Dispersion Curve + 3 Machined Optical Dials
         float row2Y = 130f;
         float benchW = 420f;
@@ -409,6 +415,7 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
             Config.Glass.RefractionIntensity, Config.Glass.ChromaticAberration, Config.Glass.EdgeLighting, _benchTime, pal);
 
         // 3 Precision Machined Optical Telemetry Dials under the Spectrograph
+        bool royalDials = CrystalUIHelpers.IsRoyalPalette(pal);
         float dialRowY = row2Y + 114f;
         CrystalUIHelpers.DrawHairlineCard(d2d, specX, dialRowY, specW, 74f, 12f, pal);
         float dStep = specW / 3f;
@@ -416,9 +423,13 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
         CrystalUIHelpers.DrawPrecisionDial(d2d, Gpu.DWriteFactory, specX + dStep * 0.5f, cyDial, 16.5f,
             Config.Glass.Transparency, pal.Accent, "CLARITY", $"{Config.Glass.Transparency:P0}", pal);
         CrystalUIHelpers.DrawPrecisionDial(d2d, Gpu.DWriteFactory, specX + dStep * 1.5f, cyDial, 16.5f,
-            Config.Glass.RefractionIntensity / 2.5f, new Color4(0.32f, 0.96f, 0.76f, 1f), "REFRACT", $"{Config.Glass.RefractionIntensity:0.00}x", pal);
+            Config.Glass.RefractionIntensity / 2.5f,
+            royalDials ? CrystalUIHelpers.RoyalTokens.Success : new Color4(0.32f, 0.96f, 0.76f, 1f),
+            "REFRACT", $"{Config.Glass.RefractionIntensity:0.00}x", pal);
         CrystalUIHelpers.DrawPrecisionDial(d2d, Gpu.DWriteFactory, specX + dStep * 2.5f, cyDial, 16.5f,
-            Config.Glass.EdgeLighting / 2.5f, new Color4(1.0f, 0.56f, 0.86f, 1f), "FRESNEL", $"{Config.Glass.EdgeLighting:0.00}x", pal);
+            Config.Glass.EdgeLighting / 2.5f,
+            royalDials ? CrystalUIHelpers.RoyalTokens.AntiqueGold : new Color4(1.0f, 0.56f, 0.86f, 1f),
+            "FRESNEL", $"{Config.Glass.EdgeLighting:0.00}x", pal);
 
         // Row 3: Two Grouped Optical Instrument Control Cards
         float ctrlY = 328f;
@@ -486,29 +497,39 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
 
         var resetBtn = new RectangleF(cx + cw - 184f, by, 184f, 36f);
         CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, resetBtn.X, resetBtn.Y, resetBtn.Width, resetBtn.Height, 11f,
-            pal.Accent, new Color4(pal.Accent.R * 0.72f, pal.Accent.G * 0.72f, pal.Accent.B * 0.90f, 0.95f));
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Reset Studio Defaults", resetBtn.X, resetBtn.Y, resetBtn.Width, resetBtn.Height, 11.5f, new Color4(1f, 1f, 1f, 1f), FontWeight.Bold, TextAlignment.Center);
+            CrystalUIHelpers.LiftColor(pal.Accent, 0.12f, 1f),
+            CrystalUIHelpers.ShiftColor(pal.Accent, 0.72f, 0.98f));
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Apply Royal Edition", resetBtn.X, resetBtn.Y, resetBtn.Width, resetBtn.Height, 11.5f, new Color4(1f, 1f, 1f, 1f), FontWeight.Bold, TextAlignment.Center);
         _controls.Add(("resetGlass", resetBtn, _ =>
         {
-            ConfigMgr.Update(c => ConfigManager.ApplyMaterialPreset(c.Glass, GlassMaterialPreset.CrystalClear), true);
-            _statusToast = "Glass Studio calibrated to glossy Crystal Clear defaults.";
+            ConfigMgr.Update(c => ConfigManager.ApplyRoyalEditionTheme(c), true);
+            _statusToast = "Applied Royal Edition Pearl & Gold optical calibration.";
         }));
     }
 
     private void DrawOpticalSpecimenBench(ID2D1DeviceContext d2d, UiPalette pal, float x, float y, float w, float h)
     {
+        bool royal = CrystalUIHelpers.IsRoyalPalette(pal);
         // Chromatic calibration backdrop stage positioned directly behind the floating shader lens (BuildStudioGlassShapes)
         CrystalUIHelpers.FillRoundedRectMultiGradient(d2d, x, y, w, h, 14f,
-            new[]
-            {
-                new GradientStop(0f, new Color4(0.05f, 0.08f, 0.16f, 0.85f)),
-                new GradientStop(0.55f, new Color4(0.11f, 0.07f, 0.22f, 0.85f)),
-                new GradientStop(1f, new Color4(0.04f, 0.14f, 0.20f, 0.85f))
-            },
+            royal
+                ? new[]
+                {
+                    new GradientStop(0f, new Color4(0.985f, 0.976f, 0.956f, 0.94f)),
+                    new GradientStop(0.55f, new Color4(0.945f, 0.918f, 0.865f, 0.94f)),
+                    new GradientStop(1f, new Color4(0.915f, 0.876f, 0.802f, 0.94f))
+                }
+                : new[]
+                {
+                    new GradientStop(0f, new Color4(0.05f, 0.08f, 0.16f, 0.85f)),
+                    new GradientStop(0.55f, new Color4(0.11f, 0.07f, 0.22f, 0.85f)),
+                    new GradientStop(1f, new Color4(0.04f, 0.14f, 0.20f, 0.85f))
+                },
             new System.Numerics.Vector2(x, y), new System.Numerics.Vector2(x + w, y + h));
 
-        // Optical grid & calibration targets directly underneath the live animated crystal lens (y=166..262)
-        using (var gridB = d2d.CreateSolidColorBrush(new Color4(1f, 1f, 1f, 0.11f)))
+        using (var gridB = d2d.CreateSolidColorBrush(royal
+            ? new Color4(CrystalUIHelpers.RoyalTokens.RoyalGold.R, CrystalUIHelpers.RoyalTokens.RoyalGold.G, CrystalUIHelpers.RoyalTokens.RoyalGold.B, 0.20f)
+            : new Color4(1f, 1f, 1f, 0.11f)))
         {
             for (float gx = x + 20f; gx < x + w - 10f; gx += 28f)
                 d2d.DrawLine(new System.Numerics.Vector2(gx, y + 18f), new System.Numerics.Vector2(gx, y + h - 28f), gridB, 0.8f);
@@ -516,48 +537,80 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
                 d2d.DrawLine(new System.Numerics.Vector2(x + 14f, gy), new System.Numerics.Vector2(x + w - 14f, gy), gridB, 0.8f);
         }
 
-        // Liquid-motion undulating calibration spheres & optical specimen visible behind the live refracting lens
+        // Liquid-motion undulating calibration spheres behind the refracting lens
         float orb1Y = y + 84f + MathF.Sin(_benchTime * 1.4f) * 14f;
         float orb2Y = y + 92f + MathF.Cos(_benchTime * 1.2f) * 14f;
         float orb3X = x + 210f + MathF.Sin(_benchTime * 0.9f) * 28f;
-        CrystalUIHelpers.FillEllipseRadialGradient(d2d, x + 96f, orb1Y, 40f, 40f,
-            new Color4(0.22f, 0.94f, 0.84f, 0.92f), new Color4(0.12f, 0.50f, 0.92f, 0f));
-        CrystalUIHelpers.FillEllipseRadialGradient(d2d, x + 314f, orb2Y, 42f, 42f,
-            new Color4(1.0f, 0.40f, 0.72f, 0.88f), new Color4(0.65f, 0.20f, 0.95f, 0f));
-        CrystalUIHelpers.FillEllipseRadialGradient(d2d, orb3X, y + 90f, 34f, 34f,
-            new Color4(1.0f, 0.80f, 0.28f, 0.82f), new Color4(1.0f, 0.50f, 0.18f, 0f));
+        if (royal)
+        {
+            CrystalUIHelpers.FillEllipseRadialGradient(d2d, x + 96f, orb1Y, 40f, 40f,
+                new Color4(CrystalUIHelpers.RoyalTokens.RoyalGold.R, CrystalUIHelpers.RoyalTokens.RoyalGold.G, CrystalUIHelpers.RoyalTokens.RoyalGold.B, 0.72f),
+                new Color4(CrystalUIHelpers.RoyalTokens.RoyalGold.R, CrystalUIHelpers.RoyalTokens.RoyalGold.G, CrystalUIHelpers.RoyalTokens.RoyalGold.B, 0f));
+            CrystalUIHelpers.FillEllipseRadialGradient(d2d, x + 314f, orb2Y, 42f, 42f,
+                new Color4(CrystalUIHelpers.RoyalTokens.Champagne.R, CrystalUIHelpers.RoyalTokens.Champagne.G, CrystalUIHelpers.RoyalTokens.Champagne.B, 0.86f),
+                new Color4(CrystalUIHelpers.RoyalTokens.Champagne.R, CrystalUIHelpers.RoyalTokens.Champagne.G, CrystalUIHelpers.RoyalTokens.Champagne.B, 0f));
+            CrystalUIHelpers.FillEllipseRadialGradient(d2d, orb3X, y + 90f, 34f, 34f,
+                new Color4(CrystalUIHelpers.RoyalTokens.AntiqueGold.R, CrystalUIHelpers.RoyalTokens.AntiqueGold.G, CrystalUIHelpers.RoyalTokens.AntiqueGold.B, 0.62f),
+                new Color4(CrystalUIHelpers.RoyalTokens.AntiqueGold.R, CrystalUIHelpers.RoyalTokens.AntiqueGold.G, CrystalUIHelpers.RoyalTokens.AntiqueGold.B, 0f));
+        }
+        else
+        {
+            CrystalUIHelpers.FillEllipseRadialGradient(d2d, x + 96f, orb1Y, 40f, 40f,
+                new Color4(0.22f, 0.94f, 0.84f, 0.92f), new Color4(0.12f, 0.50f, 0.92f, 0f));
+            CrystalUIHelpers.FillEllipseRadialGradient(d2d, x + 314f, orb2Y, 42f, 42f,
+                new Color4(1.0f, 0.40f, 0.72f, 0.88f), new Color4(0.65f, 0.20f, 0.95f, 0f));
+            CrystalUIHelpers.FillEllipseRadialGradient(d2d, orb3X, y + 90f, 34f, 34f,
+                new Color4(1.0f, 0.80f, 0.28f, 0.82f), new Color4(1.0f, 0.50f, 0.18f, 0f));
+        }
 
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "SPECIMEN • 1.52 IOR • REFRACTIVE OPTICS", x + 16f, y + 58f, w - 32f, 24f, 12.5f, new Color4(1f, 1f, 1f, 0.92f), FontWeight.Bold, TextAlignment.Center, ParagraphAlignment.Center, false);
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "REAL-TIME GPU MENISCUS BEND & DISPERSION", x + 16f, y + 86f, w - 32f, 22f, 10.5f, new Color4(0.75f, 0.94f, 1f, 0.85f), FontWeight.SemiBold, TextAlignment.Center, ParagraphAlignment.Center, false);
+        Color4 specMain = royal ? CrystalUIHelpers.RoyalTokens.Charcoal : new Color4(1f, 1f, 1f, 0.92f);
+        Color4 specSub = royal ? CrystalUIHelpers.RoyalTokens.AntiqueGold : new Color4(0.75f, 0.94f, 1f, 0.85f);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "SPECIMEN • 1.52 IOR • REFRACTIVE OPTICS", x + 16f, y + 58f, w - 32f, 24f, 12.5f, specMain, FontWeight.Bold, TextAlignment.Center, ParagraphAlignment.Center, false);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "REAL-TIME GPU MENISCUS BEND & DISPERSION", x + 16f, y + 86f, w - 32f, 22f, 10.5f, specSub, FontWeight.SemiBold, TextAlignment.Center, ParagraphAlignment.Center, false);
 
         CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, x, y, w, h, 14f,
-            new Color4(1f, 1f, 1f, 0.34f), new Color4(1f, 1f, 1f, 0.08f), 1.0f);
+            new Color4(1f, 1f, 1f, royal ? 0.90f : 0.34f), pal.HairlineStroke, 1.0f);
 
-        // Header badge & bottom specimen telemetry bar
-        CrystalUIHelpers.DrawRoundedRect(d2d, x + 10f, y + 8f, 168f, 18f, 9f, new Color4(0f, 0f, 0f, 0.45f));
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "OPTICAL BENCH • LIVE LENS", x + 14f, y + 8f, 160f, 18f, 8.8f, pal.Accent, FontWeight.Bold, TextAlignment.Center);
+        Color4 pillBg = royal ? new Color4(0.99f, 0.98f, 0.96f, 0.86f) : new Color4(0f, 0f, 0f, 0.48f);
+        CrystalUIHelpers.DrawRoundedRect(d2d, x + 10f, y + 8f, 168f, 18f, 9f, pillBg, pal.HairlineStroke, 0.6f);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "OPTICAL BENCH • LIVE LENS", x + 14f, y + 8f, 160f, 18f, 8.8f, royal ? CrystalUIHelpers.RoyalTokens.AntiqueGold : pal.Accent, FontWeight.Bold, TextAlignment.Center);
 
-        CrystalUIHelpers.DrawRoundedRect(d2d, x + 10f, y + h - 26f, w - 20f, 19f, 6f, new Color4(0f, 0f, 0f, 0.48f));
+        CrystalUIHelpers.DrawRoundedRect(d2d, x + 10f, y + h - 26f, w - 20f, 19f, 6f, pillBg, pal.HairlineStroke, 0.6f);
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory,
             $"MAG {Config.Glass.Magnification:0.00}x   •   BLUR {Config.Glass.BlurRadius:0.0}px   •   CA {Config.Glass.ChromaticAberration:0.00}   •   GLOSS {Config.Glass.ReflectionIntensity:0.00}x",
-            x + 14f, y + h - 26f, w - 28f, 19f, 9.2f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Center);
+            x + 14f, y + h - 26f, w - 28f, 19f, 9.2f, royal ? CrystalUIHelpers.RoyalTokens.Charcoal : new Color4(1f, 1f, 1f, 0.94f), FontWeight.SemiBold, TextAlignment.Center, subtleBackdropHalo: false);
     }
 
     private void DrawAppearanceTab(ID2D1DeviceContext d2d, UiPalette pal, float cx, float cw)
     {
         float y = 68f;
+        bool royal = CrystalUIHelpers.IsRoyalPalette(pal);
         // Hero Theme Preview Strip
         CrystalUIHelpers.DrawHairlineCard(d2d, cx, y, cw, 82f, 14f, pal);
         CrystalUIHelpers.DrawLuxuryDesktopIcon(d2d, cx + 14f, y + 13f, 56f);
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Active Windows Material Harmonization", cx + 84f, y + 16f, cw - 110f, 22f, 14f, pal.PrimaryText, FontWeight.Bold);
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Synchronizes Crystal Glass translucency, contrast halos, and chromatic highlights across Windows 11.", cx + 84f, y + 40f, cw - 110f, 28f, 11.5f, pal.SecondaryText, FontWeight.Regular, TextAlignment.Leading, ParagraphAlignment.Near, true, true);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Active Windows Material Harmonization", cx + 84f, y + 14f, cw - 280f, 22f, 14f, pal.PrimaryText, FontWeight.Bold);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Synchronizes Crystal Glass translucency, contrast halos, and highlights across Windows 11.", cx + 84f, y + 38f, cw - 280f, 32f, 11.2f, pal.SecondaryText, FontWeight.Regular, TextAlignment.Leading, ParagraphAlignment.Near, true, true);
+
+        var royalBtn = new RectangleF(cx + cw - 186f, y + 23f, 172f, 36f);
+        CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, royalBtn.X, royalBtn.Y, royalBtn.Width, royalBtn.Height, 10f,
+            CrystalUIHelpers.RoyalTokens.Champagne, CrystalUIHelpers.RoyalTokens.AntiqueGold);
+        CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, royalBtn.X, royalBtn.Y, royalBtn.Width, royalBtn.Height, 10f,
+            new Color4(1f, 0.96f, 0.85f, 0.95f), CrystalUIHelpers.RoyalTokens.AntiqueGold, 1.0f);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Apply Royal Edition", royalBtn.X, royalBtn.Y, royalBtn.Width, royalBtn.Height, 11.2f, new Color4(1f, 1f, 1f, 1f), FontWeight.Bold, TextAlignment.Center, ParagraphAlignment.Center, false);
+        _controls.Add(("applyRoyalBtn", royalBtn, _ =>
+        {
+            ConfigMgr.Update(c => ConfigManager.ApplyRoyalEditionTheme(c), true);
+            DisplayBrightnessService.SetWindowsDarkMode(false);
+            _statusToast = "Applied Project Crystal Royal Edition theme (pins & settings preserved).";
+            MarkDirty();
+        }));
         y += 94f;
 
-        y = AddSegmentedRow(d2d, pal, "Theme Mode", cx, y, cw, new[] { "Auto", "Light", "Dark" }, Config.Appearance.Theme.ToString(), val =>
+        y = AddSegmentedRow(d2d, pal, "Theme Mode", cx, y, cw, new[] { "Royal", "Auto", "Light", "Dark" }, Config.Appearance.Theme.ToString(), val =>
         {
             var mode = Enum.Parse<ThemeAppearance>(val);
             if (mode == ThemeAppearance.Dark) DisplayBrightnessService.SetWindowsDarkMode(true);
-            else if (mode == ThemeAppearance.Light) DisplayBrightnessService.SetWindowsDarkMode(false);
+            else if (mode is ThemeAppearance.Light or ThemeAppearance.Royal) DisplayBrightnessService.SetWindowsDarkMode(false);
             ConfigMgr.Update(c => c.Appearance.Theme = mode, true);
         });
 
@@ -566,7 +619,7 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
 
         CrystalUIHelpers.DrawHairlineCard(d2d, cx, y + 6f, cw, 62f, 13f, pal);
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Curated Signature Accents", cx + 14f, y + 25f, 190f, 24f, 12.2f, pal.PrimaryText, FontWeight.SemiBold);
-        string[] accents = { "#4CC2FF", "#34C759", "#AF52DE", "#FF9F0A", "#FF375F", "#0A84FF" };
+        string[] accents = { "#C49A49", "#4CC2FF", "#34C759", "#AF52DE", "#FF9F0A", "#FF375F" };
         float ax = cx + 216f;
         foreach (string a in accents)
         {
@@ -1083,7 +1136,8 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
             if (sel)
             {
                 CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, r.X, r.Y, r.Width, r.Height, 9,
-                    pal.Accent, new Color4(pal.Accent.R * 0.72f, pal.Accent.G * 0.72f, pal.Accent.B * 0.90f, 0.95f));
+                    CrystalUIHelpers.LiftColor(pal.Accent, 0.12f, 1f),
+                    CrystalUIHelpers.ShiftColor(pal.Accent, 0.72f, 0.96f));
             }
             else
             {

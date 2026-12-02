@@ -166,7 +166,8 @@ public sealed class ScreenCaptureOverlayWindow : GlassWindowBase
 
     protected override void DrawForeground2D(ID2D1DeviceContext d2d)
     {
-        var pal = CrystalUIHelpers.GetPalette(IsDarkModeActive(), Config.Appearance.AccentColorHex);
+        var pal = GetSurfacePalette();
+        bool royal = IsRoyalModeActive();
 
         if (_frozenBgra != null)
         {
@@ -192,8 +193,8 @@ public sealed class ScreenCaptureOverlayWindow : GlassWindowBase
             float bw = 112f, bh = 24f;
             float bx = Math.Clamp(sel.Left, 10f, Width - bw - 10f);
             float by = sel.Top >= 38 ? sel.Top - 30f : Math.Min(Height - bh - 10f, sel.Bottom + 6f);
-            CrystalUIHelpers.DrawRoundedRect(d2d, bx, by, bw, bh, 8f, new Color4(0.05f, 0.08f, 0.14f, 0.92f), pal.Accent, 1.0f);
-            CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, dimBadge, bx, by, bw, bh, 11f, new Color4(1f, 1f, 1f, 1f), FontWeight.Bold, TextAlignment.Center, ParagraphAlignment.Center, false);
+            CrystalUIHelpers.DrawRoundedRect(d2d, bx, by, bw, bh, 8f, royal ? CrystalUIHelpers.RoyalTokens.Pearl : new Color4(0.05f, 0.08f, 0.14f, 0.92f), pal.Accent, 1.0f);
+            CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, dimBadge, bx, by, bw, bh, 11f, pal.PrimaryText, FontWeight.Bold, TextAlignment.Center, ParagraphAlignment.Center, false);
         }
         else
         {
@@ -203,21 +204,24 @@ public sealed class ScreenCaptureOverlayWindow : GlassWindowBase
         // Top Floating Control Island
         float barX = (Width - 360f) * 0.5f, barY = 20f;
         CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, barX, barY, 360f, 44f, 18f,
-            new Color4(0.08f, 0.12f, 0.20f, 0.90f), new Color4(0.04f, 0.06f, 0.11f, 0.92f));
+            royal ? new Color4(0.988f, 0.980f, 0.968f, 0.94f) : new Color4(0.08f, 0.12f, 0.20f, 0.90f),
+            royal ? new Color4(0.929f, 0.906f, 0.858f, 0.94f) : new Color4(0.04f, 0.06f, 0.11f, 0.92f));
         CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, barX, barY, 360f, 44f, 18f,
-            new Color4(1f, 1f, 1f, 0.45f), new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.3f), 1.0f);
+            new Color4(1f, 1f, 1f, royal ? 0.94f : 0.45f), new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.45f), 1.0f);
         CrystalUIHelpers.DrawCameraIcon(d2d, barX + 24f, barY + 22f, 15f, pal.Accent);
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Drag region to capture", barX + 40f, barY, 154f, 44f, 11.5f, new Color4(1f, 1f, 1f, 0.96f), FontWeight.SemiBold);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Drag region to capture", barX + 40f, barY, 154f, 44f, 11.5f, royal ? CrystalUIHelpers.RoyalTokens.Charcoal : new Color4(1f, 1f, 1f, 0.96f), FontWeight.SemiBold);
 
         _fullBtnRect = new RectangleF(barX + 196f, barY + 8f, 84f, 28f);
         CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, _fullBtnRect.X, _fullBtnRect.Y, _fullBtnRect.Width, _fullBtnRect.Height, 10f,
-            pal.Accent, new Color4(pal.Accent.R * 0.72f, pal.Accent.G * 0.72f, pal.Accent.B * 0.92f, 0.96f));
+            CrystalUIHelpers.LiftColor(pal.Accent, 0.12f, 1f),
+            CrystalUIHelpers.ShiftColor(pal.Accent, 0.72f, 0.98f));
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Full Screen", _fullBtnRect.X, _fullBtnRect.Y, _fullBtnRect.Width, _fullBtnRect.Height, 10.5f, new Color4(1f, 1f, 1f, 1f), FontWeight.Bold, TextAlignment.Center, ParagraphAlignment.Center, false);
 
         _cancelBtnRect = new RectangleF(barX + 286f, barY + 8f, 64f, 28f);
         CrystalUIHelpers.DrawRoundedRect(d2d, _cancelBtnRect.X, _cancelBtnRect.Y, _cancelBtnRect.Width, _cancelBtnRect.Height, 10f,
-            new Color4(1f, 1f, 1f, 0.12f), new Color4(1f, 1f, 1f, 0.25f), 0.75f);
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Esc", _cancelBtnRect.X, _cancelBtnRect.Y, _cancelBtnRect.Width, _cancelBtnRect.Height, 10.5f, new Color4(1f, 1f, 1f, 0.9f), FontWeight.SemiBold, TextAlignment.Center, ParagraphAlignment.Center, false);
+            royal ? CrystalUIHelpers.RoyalTokens.Pearl : new Color4(1f, 1f, 1f, 0.12f),
+            pal.HairlineStroke, 0.75f);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Esc", _cancelBtnRect.X, _cancelBtnRect.Y, _cancelBtnRect.Width, _cancelBtnRect.Height, 10.5f, royal ? CrystalUIHelpers.RoyalTokens.Charcoal : new Color4(1f, 1f, 1f, 0.9f), FontWeight.SemiBold, TextAlignment.Center, ParagraphAlignment.Center, false);
     }
 
     private static Rectangle NormalizeRect(Point a, Point b) => new(

@@ -31,7 +31,10 @@ public sealed record DockItemView(
     bool IsSpecialDesktop = false,
     bool IsMinimized = false,
     int WindowCount = 1,
-    IReadOnlyList<nint>? WindowHandles = null
+    IReadOnlyList<nint>? WindowHandles = null,
+    bool IsSpecialLauncher = false,
+    bool IsSpecialPower = false,
+    bool IsRoyalFileManager = false
 );
 
 public sealed class DockWindow : GlassWindowBase
@@ -47,6 +50,8 @@ public sealed class DockWindow : GlassWindowBase
     private readonly Action _onOpenExpose;
     private readonly Action _onOpenSettings;
     private readonly Action? _onShowDesktop;
+    private readonly Action? _onOpenLauncher;
+    private readonly Action? _onOpenPower;
 
     private readonly List<DockItemView> _items = new();
     private readonly Dictionary<string, SpringFloat> _scaleSprings = new(StringComparer.OrdinalIgnoreCase);
@@ -91,7 +96,9 @@ public sealed class DockWindow : GlassWindowBase
         Action<Point, DockStackEntry> onShowStackPopup,
         Action onOpenExpose,
         Action onOpenSettings,
-        Action? onShowDesktop = null)
+        Action? onShowDesktop = null,
+        Action? onOpenLauncher = null,
+        Action? onOpenPower = null)
         : base(gpu, configMgr, backdrop, noActivate: true, topMost: true)
     {
         _monitorBounds = monitorBounds;
@@ -105,6 +112,8 @@ public sealed class DockWindow : GlassWindowBase
         _onOpenExpose = onOpenExpose;
         _onOpenSettings = onOpenSettings;
         _onShowDesktop = onShowDesktop;
+        _onOpenLauncher = onOpenLauncher;
+        _onOpenPower = onOpenPower;
 
         bool autoHide = Config.Dock.AutoHide;
         _wantVisible = !autoHide;
@@ -153,10 +162,18 @@ public sealed class DockWindow : GlassWindowBase
         var matchedHandles = new HashSet<nint>();
 
         // 1. Pinned apps (deduplicated; marks ALL matching open window handles so zero duplicates appear!)
+        bool royalMode = IsRoyalModeActive();
         var seenPinTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var pin in Config.Dock.PinnedApps)
+        bool launcherInserted = false;
+        IEnumerable<PinnedAppEntry> orderedPins = royalMode
+            ? Config.Dock.PinnedApps.OrderByDescending(p =>
+                p.Id.Equals("file-explorer", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileNameWithoutExtension(p.Target).Equals("explorer", StringComparison.OrdinalIgnoreCase))
+            : Config.Dock.PinnedApps;
+        foreach (var pin in orderedPins)
         {
-            if (pin.Target.Contains("ProjectCrystal", StringComparison.OrdinalIgnoreCase))
+            if (pin.Target.Contains("ProjectCrystal", StringComparison.OrdinalIgnoreCase)
+                || WindowsTaskbarPinsService.IsSpacerShortcut(pin.Name, pin.Target))
                 continue;
             string normPin = WindowsTaskbarPinsService.NormalizeKey(pin.Target);
             if (!seenPinTargets.Add(normPin))
@@ -170,9 +187,13 @@ public sealed class DockWindow : GlassWindowBase
                 ?? matchingWindows.FirstOrDefault();
             _icons.PreloadIcon(pin.Target);
 
+            bool isFileMgr = royalMode && (
+                pin.Id.Equals("file-explorer", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileNameWithoutExtension(pin.Target).Equals("explorer", StringComparison.OrdinalIgnoreCase));
+
             next.Add(new DockItemView(
                 Id: $"pin:{pin.Id}",
-                Name: pin.Name,
+                Name: isFileMgr ? "Files" : pin.Name,
                 Target: pin.Target,
                 Arguments: pin.Arguments,
                 IsPinned: true,
@@ -186,7 +207,21 @@ public sealed class DockWindow : GlassWindowBase
                 IsSpecialDesktop: false,
                 IsMinimized: matchingWindows.Count > 0 && matchingWindows.All(w => w.IsMinimized),
                 WindowCount: Math.Max(1, matchingWindows.Count),
-                WindowHandles: matchingWindows.Count > 0 ? matchingWindows.Select(w => w.Handle).ToArray() : null));
+                WindowHandles: matchingWindows.Count > 0 ? matchingWindows.Select(w => w.Handle).ToArray() : null,
+                IsRoyalFileManager: isFileMgr));
+
+            if (isFileMgr && !launcherInserted && _onOpenLauncher != null)
+            {
+                if (Config.Dock.ShowSeparators)
+                    next.Add(new DockItemView("sep-launcher", "", "", "", false, false, false, true, false, false, false, 0));
+                next.Add(new DockItemView("special:launcher", "Launcher", "", "", false, false, false, false, false, false, false, 0, IsSpecialLauncher: true));
+                launcherInserted = true;
+            }
+        }
+
+        if (!launcherInserted && _onOpenLauncher != null)
+        {
+            next.Insert(0, new DockItemView("special:launcher", "Launcher", "", "", false, false, false, false, false, false, false, 0, IsSpecialLauncher: true));
         }
 
         // 2. Unpinned running applications (grouped cleanly, Foreground first, includes minimized & Electron/AppX/elevated windows)
@@ -257,6 +292,12 @@ public sealed class DockWindow : GlassWindowBase
         next.Add(new DockItemView("special:desktop", "Desktop", "", "", false, false, false, false, false, false, false, 0, IsSpecialDesktop: true));
         next.Add(new DockItemView("special:expose", "Exposé", "", "", false, false, false, false, false, true, false, 0));
         next.Add(new DockItemView("special:settings", "Glass Lab", "", "", false, false, false, false, false, false, true, 0));
+        if (_onOpenPower != null)
+        {
+            if (Config.Dock.ShowSeparators)
+                next.Add(new DockItemView("sep-crystal", "", "", "", false, false, false, true, false, false, false, 0));
+            next.Add(new DockItemView("special:crystal", "Project Crystal", "", "", false, false, false, false, false, false, false, 0, IsSpecialPower: true));
+        }
 
         bool changed = false;
         lock (_items)
@@ -274,6 +315,9 @@ public sealed class DockWindow : GlassWindowBase
                     if (a.Id != b.Id || a.IsRunning != b.IsRunning || a.IsForeground != b.IsForeground
                         || a.IsMinimized != b.IsMinimized || a.WindowCount != b.WindowCount
                         || a.ActiveWindowHandle != b.ActiveWindowHandle || a.Name != b.Name
+                        || a.IsRoyalFileManager != b.IsRoyalFileManager
+                        || a.IsSpecialLauncher != b.IsSpecialLauncher
+                        || a.IsSpecialPower != b.IsSpecialPower
                         || !AreHandleListsEqual(a.WindowHandles, b.WindowHandles))
                     {
                         changed = true;
@@ -725,9 +769,36 @@ public sealed class DockWindow : GlassWindowBase
         return !_dockCapsuleRect.Contains(localPoint.X, localPoint.Y);
     }
 
+    public void PrepareForVerification(int width, int height)
+    {
+        SetBounds(0, 0, width, height);
+        _wantVisible = true;
+        _autoHideSlide.Value = 0f;
+        _autoHideSlide.Target = 0f;
+        _capsuleGlow.Value = 0.20f;
+    }
+
+    public IReadOnlyList<GlassShapeItem> GetVerificationShapes() => BuildGlassShapes();
+
+    public void RenderVerificationContent(ID2D1DeviceContext d2d)
+    {
+        foreach (var slot in _renderedSlots)
+        {
+            if (!slot.Item.IsSeparator && !slot.Item.IsSpecialDesktop && !slot.Item.IsSpecialExpose
+                && !slot.Item.IsSpecialSettings && !slot.Item.IsSpecialStack
+                && !slot.Item.IsSpecialLauncher && !slot.Item.IsSpecialPower && !slot.Item.IsRoyalFileManager)
+            {
+                _ = _icons.GetIcon(d2d, slot.Item.Target, slot.Item.ActiveWindowHandle, slot.Item.Name);
+            }
+        }
+        DrawForeground2D(d2d);
+    }
+
     protected override IReadOnlyList<GlassShapeItem> BuildGlassShapes()
     {
         ComputeLayoutAndSlots();
+        bool royal = IsRoyalModeActive();
+        float minor = Math.Min(_dockCapsuleRect.Width, _dockCapsuleRect.Height);
         return new[]
         {
             new GlassShapeItem
@@ -736,10 +807,10 @@ public sealed class DockWindow : GlassWindowBase
                 Y = _dockCapsuleRect.Y,
                 Width = _dockCapsuleRect.Width,
                 Height = _dockCapsuleRect.Height,
-                CornerRadius = Math.Min(23f, Math.Min(_dockCapsuleRect.Width, _dockCapsuleRect.Height) * 0.34f),
-                SquirclePower = 3.2f,
+                CornerRadius = royal ? minor * 0.48f : Math.Min(23f, minor * 0.34f),
+                SquirclePower = royal ? 2.4f : 3.2f,
                 HoverGlow = _capsuleGlow.Value,
-                BevelScale = 1.0f
+                BevelScale = royal ? 1.12f : 1.0f
             }
         };
     }
@@ -836,21 +907,54 @@ public sealed class DockWindow : GlassWindowBase
 
     protected override void DrawForeground2D(ID2D1DeviceContext d2d)
     {
-        var pal = CrystalUIHelpers.GetPalette(IsDarkModeActive(), Config.Appearance.AccentColorHex);
+        var pal = GetSurfacePalette();
+        bool royal = IsRoyalModeActive();
+        bool dark = IsDarkModeActive();
         bool vertical = Config.Dock.Position != DockPosition.Bottom;
+
+        if (royal && _dockCapsuleRect.Width > 20f && _dockCapsuleRect.Height > 20f)
+        {
+            float minor = Math.Min(_dockCapsuleRect.Width, _dockCapsuleRect.Height);
+            float capR = minor * 0.48f;
+            CrystalUIHelpers.DrawRoundedRectBevelBorder(
+                d2d,
+                _dockCapsuleRect.X + 0.6f, _dockCapsuleRect.Y + 0.6f,
+                _dockCapsuleRect.Width - 1.2f, _dockCapsuleRect.Height - 1.2f, capR,
+                new Color4(1f, 1f, 1f, 0.88f),
+                new Color4(CrystalUIHelpers.RoyalTokens.RoyalGold.R, CrystalUIHelpers.RoyalTokens.RoyalGold.G, CrystalUIHelpers.RoyalTokens.RoyalGold.B, 0.58f),
+                1.25f);
+            if (!vertical)
+            {
+                float inset = Math.Min(_dockCapsuleRect.Width * 0.25f, capR);
+                CrystalUIHelpers.DrawSolidLine(
+                    d2d,
+                    new System.Numerics.Vector2(_dockCapsuleRect.X + inset, _dockCapsuleRect.Bottom - 1.4f),
+                    new System.Numerics.Vector2(_dockCapsuleRect.Right - inset, _dockCapsuleRect.Bottom - 1.4f),
+                    new Color4(CrystalUIHelpers.RoyalTokens.Champagne.R, CrystalUIHelpers.RoyalTokens.Champagne.G, CrystalUIHelpers.RoyalTokens.Champagne.B, 0.72f),
+                    1.3f);
+            }
+        }
 
         if (_hoverPillAlpha.Value > 0.02f)
         {
             float ps = _hoverPillSize.Value + 12f;
             float alpha = _hoverPillAlpha.Value;
             CrystalUIHelpers.FillEllipseRadialGradient(d2d, _hoverPillX.Value, _hoverPillY.Value, ps * 0.72f, ps * 0.62f,
-                new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.28f * alpha),
+                new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, (royal ? 0.22f : 0.28f) * alpha),
                 new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0f));
             CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, _hoverPillX.Value - ps * 0.5f, _hoverPillY.Value - ps * 0.5f, ps, ps, ps * 0.26f,
-                new Color4(1f, 1f, 1f, (IsDarkModeActive() ? 0.16f : 0.30f) * alpha),
-                new Color4(1f, 1f, 1f, 0.03f * alpha));
+                royal
+                    ? new Color4(1f, 0.99f, 0.96f, 0.72f * alpha)
+                    : new Color4(1f, 1f, 1f, (dark ? 0.16f : 0.30f) * alpha),
+                royal
+                    ? new Color4(CrystalUIHelpers.RoyalTokens.Champagne.R, CrystalUIHelpers.RoyalTokens.Champagne.G, CrystalUIHelpers.RoyalTokens.Champagne.B, 0.18f * alpha)
+                    : new Color4(1f, 1f, 1f, 0.03f * alpha));
             CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, _hoverPillX.Value - ps * 0.5f, _hoverPillY.Value - ps * 0.5f, ps, ps, ps * 0.26f,
-                new Color4(1f, 1f, 1f, 0.42f * alpha), new Color4(1f, 1f, 1f, 0.06f * alpha), 0.9f);
+                new Color4(1f, 1f, 1f, (royal ? 0.85f : 0.42f) * alpha),
+                royal
+                    ? new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.46f * alpha)
+                    : new Color4(1f, 1f, 1f, 0.06f * alpha),
+                0.9f);
         }
 
         for (int i = 0; i < _renderedSlots.Count; i++)
@@ -860,16 +964,28 @@ public sealed class DockWindow : GlassWindowBase
             {
                 var div = CrystalUIHelpers.GetSolidBrush(d2d, pal.Divider);
                 if (!vertical)
-                    d2d.DrawLine(new System.Numerics.Vector2(slot.CenterX, _dockCapsuleRect.Y + 14f), new System.Numerics.Vector2(slot.CenterX, _dockCapsuleRect.Bottom - 14f), div, 1.2f);
+                    d2d.DrawLine(new System.Numerics.Vector2(slot.CenterX, _dockCapsuleRect.Y + 14f), new System.Numerics.Vector2(slot.CenterX, _dockCapsuleRect.Bottom - 14f), div, 1.15f);
                 else
-                    d2d.DrawLine(new System.Numerics.Vector2(_dockCapsuleRect.X + 14f, slot.CenterY), new System.Numerics.Vector2(_dockCapsuleRect.Right - 14f, slot.CenterY), div, 1.2f);
+                    d2d.DrawLine(new System.Numerics.Vector2(_dockCapsuleRect.X + 14f, slot.CenterY), new System.Numerics.Vector2(_dockCapsuleRect.Right - 14f, slot.CenterY), div, 1.15f);
                 continue;
             }
 
             float half = slot.Size * 0.5f;
             var iconRect = new RawRectF(slot.CenterX - half, slot.CenterY - half, slot.CenterX + half, slot.CenterY + half);
 
-            if (slot.Item.IsSpecialDesktop)
+            if (slot.Item.IsSpecialLauncher)
+            {
+                CrystalUIHelpers.DrawLuxuryLauncherIcon(d2d, iconRect.Left, iconRect.Top, slot.Size);
+            }
+            else if (slot.Item.IsSpecialPower)
+            {
+                CrystalUIHelpers.DrawLuxuryCrystalIcon(d2d, iconRect.Left, iconRect.Top, slot.Size);
+            }
+            else if (slot.Item.IsRoyalFileManager)
+            {
+                CrystalUIHelpers.DrawLuxuryFileManagerIcon(d2d, iconRect.Left, iconRect.Top, slot.Size);
+            }
+            else if (slot.Item.IsSpecialDesktop)
             {
                 CrystalUIHelpers.DrawLuxuryDesktopIcon(d2d, iconRect.Left, iconRect.Top, slot.Size);
             }
@@ -893,15 +1009,28 @@ public sealed class DockWindow : GlassWindowBase
                 }, slot.Item.ActiveWindowHandle, slot.Item.Name);
                 if (iconObj != null)
                 {
-                    CrystalUIHelpers.DrawBitmapRect(d2d, iconObj.Bitmap, iconRect.Left, iconRect.Top, slot.Size, slot.Size, 1f, iconObj.HasOpaqueCorners);
+                    if (iconObj.IsLightMonochrome && !dark)
+                    {
+                        CrystalUIHelpers.DrawLuxurySquirclePlate(
+                            d2d, iconRect.Left, iconRect.Top, slot.Size,
+                            new Color4(0.28f, 0.24f, 0.19f, 0.96f),
+                            new Color4(0.16f, 0.13f, 0.10f, 0.98f),
+                            CrystalUIHelpers.RoyalTokens.AntiqueGold);
+                        float inset = slot.Size * 0.12f;
+                        CrystalUIHelpers.DrawBitmapRect(d2d, iconObj.Bitmap, iconRect.Left + inset, iconRect.Top + inset, slot.Size - inset * 2f, slot.Size - inset * 2f, 1f, false);
+                    }
+                    else
+                    {
+                        CrystalUIHelpers.DrawBitmapRect(d2d, iconObj.Bitmap, iconRect.Left, iconRect.Top, slot.Size, slot.Size, 1f, iconObj.HasOpaqueCorners);
+                    }
                 }
                 else
                 {
                     CrystalUIHelpers.DrawLuxurySquirclePlate(
                         d2d, iconRect.Left, iconRect.Top, slot.Size,
-                        new Color4(pal.Accent.R * 0.85f, pal.Accent.G * 0.85f, pal.Accent.B, 0.92f),
-                        new Color4(pal.Accent.R * 0.45f, pal.Accent.G * 0.45f, pal.Accent.B * 0.7f, 0.94f),
-                        new Color4(0.08f, 0.12f, 0.24f, 0.98f));
+                        CrystalUIHelpers.ShiftColor(pal.Accent, 0.90f, 0.94f),
+                        CrystalUIHelpers.ShiftColor(pal.Accent, 0.56f, 0.96f),
+                        royal ? CrystalUIHelpers.RoyalTokens.AntiqueGold : new Color4(0.08f, 0.12f, 0.24f, 0.98f));
                     string letter = string.IsNullOrEmpty(slot.Item.Name) ? "A" : slot.Item.Name[..1].ToUpperInvariant();
                     CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, letter, iconRect.Left, iconRect.Top, slot.Size, slot.Size, slot.Size * 0.42f, new Color4(1f, 1f, 1f, 0.98f), FontWeight.Bold, TextAlignment.Center);
                 }
@@ -910,12 +1039,13 @@ public sealed class DockWindow : GlassWindowBase
             if (Config.Dock.ShowRunningIndicators && slot.Item.IsRunning)
             {
                 float pulse = slot.Item.IsForeground ? (0.85f + 0.15f * MathF.Sin(_activePulseSec * 3.4f)) : 1f;
-                float pillLen = slot.Item.IsForeground ? 12f : (slot.Item.IsMinimized ? 7.5f : 6f);
-                float pillThick = 3.2f;
+                float pillLen = slot.Item.IsForeground ? (royal ? 18f : 12f) : (slot.Item.IsMinimized ? 7.5f : 5.5f);
+                float pillThick = royal && slot.Item.IsForeground ? 3.8f : 3.2f;
                 if (slot.Item.IsMinimized)
                 {
-                    // Luminous hollow capsule ring indicates minimized app ready for 1-click restore
-                    Color4 minCol = new(pal.PrimaryText.R, pal.PrimaryText.G, pal.PrimaryText.B, 0.72f);
+                    Color4 minCol = royal
+                        ? new Color4(CrystalUIHelpers.RoyalTokens.AntiqueGold.R, CrystalUIHelpers.RoyalTokens.AntiqueGold.G, CrystalUIHelpers.RoyalTokens.AntiqueGold.B, 0.78f)
+                        : new Color4(pal.PrimaryText.R, pal.PrimaryText.G, pal.PrimaryText.B, 0.72f);
                     if (!vertical)
                         CrystalUIHelpers.DrawRoundedRect(d2d, slot.CenterX - pillLen * 0.5f, _dockCapsuleRect.Bottom - 6.8f, pillLen, pillThick, 1.6f, default, minCol, 1.15f);
                     else
@@ -928,25 +1058,39 @@ public sealed class DockWindow : GlassWindowBase
                 {
                     Color4 dotCol = slot.Item.IsForeground
                         ? new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, pulse)
-                        : new Color4(pal.PrimaryText.R, pal.PrimaryText.G, pal.PrimaryText.B, 0.88f);
+                        : (royal
+                            ? new Color4(CrystalUIHelpers.RoyalTokens.AntiqueGold.R, CrystalUIHelpers.RoyalTokens.AntiqueGold.G, CrystalUIHelpers.RoyalTokens.AntiqueGold.B, 0.85f)
+                            : new Color4(pal.PrimaryText.R, pal.PrimaryText.G, pal.PrimaryText.B, 0.88f));
                     if (slot.Item.IsForeground)
                     {
-                        Color4 aura = new(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.44f * pulse);
+                        Color4 aura = new(pal.Accent.R, pal.Accent.G, pal.Accent.B, (royal ? 0.52f : 0.44f) * pulse);
                         if (!vertical)
-                            CrystalUIHelpers.FillEllipseRadialGradient(d2d, slot.CenterX, _dockCapsuleRect.Bottom - 5.2f, pillLen * 1.1f, 5.5f, aura, new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0f));
+                            CrystalUIHelpers.FillEllipseRadialGradient(d2d, slot.CenterX, _dockCapsuleRect.Bottom - 5.2f, pillLen * 1.15f, 5.8f, aura, new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0f));
                         else
                         {
                             float dx = Config.Dock.Position == DockPosition.Left ? _dockCapsuleRect.X + 5.5f : _dockCapsuleRect.Right - 5.5f;
-                            CrystalUIHelpers.FillEllipseRadialGradient(d2d, dx, slot.CenterY, 5.5f, pillLen * 1.1f, aura, new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0f));
+                            CrystalUIHelpers.FillEllipseRadialGradient(d2d, dx, slot.CenterY, 5.8f, pillLen * 1.15f, aura, new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0f));
                         }
                     }
 
                     if (!vertical)
                     {
-                        CrystalUIHelpers.DrawRoundedRect(d2d, slot.CenterX - pillLen * 0.5f, _dockCapsuleRect.Bottom - 6.8f, pillLen, pillThick, 1.6f, dotCol);
+                        float py = _dockCapsuleRect.Bottom - (royal && slot.Item.IsForeground ? 7.2f : 6.8f);
+                        if (royal && slot.Item.IsForeground)
+                        {
+                            CrystalUIHelpers.FillRoundedRectLinearGradient(
+                                d2d, slot.CenterX - pillLen * 0.5f, py, pillLen, pillThick, pillThick * 0.5f,
+                                CrystalUIHelpers.RoyalTokens.Champagne, CrystalUIHelpers.RoyalTokens.AntiqueGold, vertical: false);
+                            var pipB = CrystalUIHelpers.GetSolidBrush(d2d, new Color4(1f, 0.995f, 0.97f, 0.98f));
+                            d2d.FillEllipse(new Ellipse(new System.Numerics.Vector2(slot.CenterX, py + pillThick * 0.5f), 1.45f, 1.45f), pipB);
+                        }
+                        else
+                        {
+                            CrystalUIHelpers.DrawRoundedRect(d2d, slot.CenterX - pillLen * 0.5f, py, pillLen, pillThick, 1.6f, dotCol);
+                        }
                         if (slot.Item.WindowCount > 1)
                         {
-                            var dotB = CrystalUIHelpers.GetSolidBrush(d2d, new Color4(1f, 1f, 1f, 0.78f));
+                            var dotB = CrystalUIHelpers.GetSolidBrush(d2d, royal ? CrystalUIHelpers.RoyalTokens.RoyalGold : new Color4(1f, 1f, 1f, 0.78f));
                             d2d.FillEllipse(new Ellipse(new System.Numerics.Vector2(slot.CenterX + pillLen * 0.5f + 4.2f, _dockCapsuleRect.Bottom - 5.2f), 1.5f, 1.5f), dotB);
                         }
                     }
@@ -985,13 +1129,21 @@ public sealed class DockWindow : GlassWindowBase
             float ty = !vertical
                 ? (_dockCapsuleRect.Y - tipH - 12f)
                 : Math.Clamp(_lastTooltipY - tipH * 0.5f, 6f, Height - tipH - 6f);
-            Color4 pillTop = IsDarkModeActive() ? new Color4(0.11f, 0.14f, 0.20f, 0.94f * a) : new Color4(1f, 1f, 1f, 0.96f * a);
-            Color4 pillBot = IsDarkModeActive() ? new Color4(0.05f, 0.07f, 0.11f, 0.94f * a) : new Color4(0.90f, 0.93f, 0.98f, 0.96f * a);
+            Color4 pillTop = royal
+                ? new Color4(0.992f, 0.988f, 0.978f, 0.97f * a)
+                : (dark ? new Color4(0.11f, 0.14f, 0.20f, 0.94f * a) : new Color4(1f, 1f, 1f, 0.96f * a));
+            Color4 pillBot = royal
+                ? new Color4(0.929f, 0.902f, 0.852f, 0.96f * a)
+                : (dark ? new Color4(0.05f, 0.07f, 0.11f, 0.94f * a) : new Color4(0.90f, 0.93f, 0.98f, 0.96f * a));
             Color4 txtCol = new(pal.PrimaryText.R, pal.PrimaryText.G, pal.PrimaryText.B, pal.PrimaryText.A * a);
-            CrystalUIHelpers.DrawRoundedRect(d2d, tx, ty + 2.2f, tipW, tipH, 10f, new Color4(0f, 0f, 0f, 0.30f * a));
+            CrystalUIHelpers.DrawRoundedRect(d2d, tx, ty + 2.2f, tipW, tipH, 10f, new Color4(0.18f, 0.12f, 0.06f, (royal ? 0.16f : 0.30f) * a));
             CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, tx, ty, tipW, tipH, 10f, pillTop, pillBot);
             CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, tx, ty, tipW, tipH, 10f,
-                new Color4(1f, 1f, 1f, 0.48f * a), new Color4(1f, 1f, 1f, 0.10f * a), 0.9f);
+                new Color4(1f, 1f, 1f, (royal ? 0.92f : 0.48f) * a),
+                royal
+                    ? new Color4(CrystalUIHelpers.RoyalTokens.RoyalGold.R, CrystalUIHelpers.RoyalTokens.RoyalGold.G, CrystalUIHelpers.RoyalTokens.RoyalGold.B, 0.72f * a)
+                    : new Color4(1f, 1f, 1f, 0.10f * a),
+                0.95f);
             CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, _lastTooltipText, tx + 8f, ty, tipW - 16f, tipH, 11.5f, txtCol, FontWeight.SemiBold, TextAlignment.Center, ParagraphAlignment.Center, false);
         }
     }
@@ -1066,7 +1218,15 @@ public sealed class DockWindow : GlassWindowBase
         var iconScreenRect = GetSlotScreenRect(idx);
         TriggerBounce(item.Id);
 
-        if (item.IsSpecialDesktop)
+        if (item.IsSpecialLauncher)
+        {
+            _onOpenLauncher?.Invoke();
+        }
+        else if (item.IsSpecialPower)
+        {
+            _onOpenPower?.Invoke();
+        }
+        else if (item.IsSpecialDesktop)
         {
             if (_onShowDesktop != null) _onShowDesktop();
             else { _windowMgr.ToggleShowDesktop(); RebuildItems(_windowMgr.GetOpenWindows()); }
@@ -1218,7 +1378,7 @@ public sealed class DockWindow : GlassWindowBase
             for (int i = 0; i < _renderedSlots.Count; i++)
             {
                 var slot = _renderedSlots[i].Item;
-                if (slot.IsSeparator || slot.IsSpecialDesktop || slot.IsSpecialExpose || slot.IsSpecialSettings || slot.IsSpecialStack)
+                if (slot.IsSeparator || slot.IsSpecialDesktop || slot.IsSpecialExpose || slot.IsSpecialSettings || slot.IsSpecialStack || slot.IsSpecialLauncher || slot.IsSpecialPower)
                     continue;
                 string slotExe = string.IsNullOrWhiteSpace(slot.Target) ? "" : Path.GetFileNameWithoutExtension(slot.Target);
                 if ((!string.IsNullOrWhiteSpace(slotExe) && slotExe.Equals(exeName, StringComparison.OrdinalIgnoreCase))

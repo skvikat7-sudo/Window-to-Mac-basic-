@@ -98,6 +98,11 @@ public static class WallpaperService
         string dir = string.IsNullOrWhiteSpace(customDirectory) ? WallpapersDirectory : customDirectory;
         Directory.CreateDirectory(dir);
 
+        string royalFile = Path.Combine(dir, "royal-pearl-ribbon.png");
+        if (!File.Exists(royalFile))
+            SaveRoyalRibbonWallpaperPng(royalFile, 1920, 1080);
+        items.Add(new WallpaperPresetItem("royal-pearl-ribbon", "Royal Pearl & Gold", royalFile, "#F8F6F3", "#C49A49", true));
+
         var crystalGradients = new (string Id, string Title, string HexA, string HexB)[]
         {
             ("crystal-aurora", "Crystal Aurora", "#0B1D3D", "#22D3EE"),
@@ -156,6 +161,78 @@ public static class WallpaperService
             using var deepGlow = new SolidBrush(Color.FromArgb(46, Math.Min(255, r2 + 30), Math.Min(255, g2 + 25), Math.Min(255, b2 + 30)));
             g.FillEllipse(deepGlow, width * 0.08f, height * 0.42f, width * 0.42f, width * 0.42f);
         }
+        Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
+        bmp.Save(filePath, ImageFormat.Png);
+    }
+
+    /// <summary>
+    /// Generates an original Royal Pearl &amp; Satin-Gold flowing silk wave wallpaper with zero embedded logos, dock, or text.
+    /// </summary>
+    public static void SaveRoyalRibbonWallpaperPng(string filePath, int width = 1920, int height = 1080)
+    {
+        using var bmp = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+
+            using (var baseBrush = new LinearGradientBrush(
+                new Rectangle(0, 0, width, height),
+                Color.FromArgb(255, 250, 248, 244),
+                Color.FromArgb(255, 237, 232, 224),
+                LinearGradientMode.ForwardDiagonal))
+            {
+                g.FillRectangle(baseBrush, 0, 0, width, height);
+            }
+
+            // Layered translucent porcelain silk waves
+            void DrawSilkWave(float yStart, float yCtrl1, float yCtrl2, float yEnd, float bandHeight, Color topC, Color botC, bool goldTrim)
+            {
+                using var path = new GraphicsPath();
+                path.AddBezier(
+                    new PointF(-40, yStart),
+                    new PointF(width * 0.30f, yCtrl1),
+                    new PointF(width * 0.68f, yCtrl2),
+                    new PointF(width + 40, yEnd));
+                path.AddLine(width + 40, yEnd + bandHeight, -40, yStart + bandHeight);
+                path.CloseFigure();
+
+                using var waveBrush = new LinearGradientBrush(
+                    new RectangleF(0, Math.Min(yStart, yEnd) - 80, width, bandHeight + 220),
+                    topC, botC, LinearGradientMode.Vertical);
+                g.FillPath(waveBrush, path);
+
+                if (goldTrim)
+                {
+                    using var goldPath = new GraphicsPath();
+                    goldPath.AddBezier(
+                        new PointF(-40, yStart),
+                        new PointF(width * 0.30f, yCtrl1),
+                        new PointF(width * 0.68f, yCtrl2),
+                        new PointF(width + 40, yEnd));
+                    using var goldBrush = new LinearGradientBrush(
+                        new PointF(0, yStart),
+                        new PointF(width, yEnd),
+                        Color.FromArgb(145, 214, 179, 108),
+                        Color.FromArgb(165, 165, 121, 52));
+                    using var goldPen = new Pen(goldBrush, Math.Max(2.0f, height * 0.0028f)) { LineJoin = LineJoin.Round };
+                    g.DrawPath(goldPen, goldPath);
+                }
+            }
+
+            DrawSilkWave(height * 0.18f, height * 0.06f, height * 0.36f, height * 0.14f, height * 0.55f,
+                Color.FromArgb(140, 255, 253, 249), Color.FromArgb(75, 231, 223, 210), goldTrim: false);
+            DrawSilkWave(height * 0.44f, height * 0.66f, height * 0.22f, height * 0.32f, height * 0.50f,
+                Color.FromArgb(125, 250, 246, 239), Color.FromArgb(65, 226, 214, 194), goldTrim: true);
+            DrawSilkWave(height * 0.72f, height * 0.54f, height * 0.86f, height * 0.52f, height * 0.48f,
+                Color.FromArgb(150, 255, 254, 251), Color.FromArgb(95, 234, 227, 216), goldTrim: true);
+
+            // Delicate outer corner marble gold veins (far edges only)
+            using var veinPen = new Pen(Color.FromArgb(44, 196, 154, 73), Math.Max(1.0f, height * 0.0012f));
+            g.DrawBezier(veinPen, new PointF(0, height * 0.08f), new PointF(width * 0.07f, height * 0.11f), new PointF(width * 0.11f, height * 0.03f), new PointF(width * 0.18f, 0));
+            g.DrawBezier(veinPen, new PointF(width * 0.84f, height), new PointF(width * 0.90f, height * 0.90f), new PointF(width * 0.94f, height * 0.88f), new PointF(width, height * 0.81f));
+        }
+
         Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
         bmp.Save(filePath, ImageFormat.Png);
     }

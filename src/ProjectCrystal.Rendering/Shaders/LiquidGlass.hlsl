@@ -43,7 +43,7 @@ cbuffer GlassConstants : register(b0)
     int ShapeCount;
     float HighVisibilityEdges;
     float HasLiveDesktopTexture;
-    float Padding;
+    float IsRoyalEdition;
 
     GlassShapeGPU Shapes[16];
 };
@@ -300,27 +300,46 @@ float4 PS(VSOut input) : SV_TARGET
         refractedColor = lerp(refractedColor, bounceSample * 1.22 + 0.03, rimMask * rimMask * 0.30 * ReflectionIntensity);
     }
 
-    // 5. True Liquid Crystal Transmission Body (NO fake wallpaper bleed over dark apps; deep transparent obsidian crystal!)
+    // 5. True Liquid Crystal Transmission Body (Royal Porcelain-Pearl dominance when Royal Edition is active)
     float bgLuma = dot(refractedColor, float3(0.299, 0.587, 0.114));
     float darkFactor = saturate(1.0 - bgLuma * 4.2);
     float deepBlackMask = saturate(1.0 - bgLuma * 12.0);
     float3 activeTint = (length(shape.Tint.rgb) > 0.002) ? shape.Tint.rgb : GlobalTintColor.rgb;
-    float3 adaptiveBase = lerp(float3(0.97, 0.99, 1.0), float3(0.07, 0.10, 0.15), IsDarkAppearance * 0.88);
-    float3 tintedAdaptive = activeTint * lerp(1.0, 0.28, IsDarkAppearance * darkFactor);
-    float3 glassTint = lerp(adaptiveBase, tintedAdaptive, 0.42);
+    float royal = saturate(IsRoyalEdition);
+    float3 pearlTone = float3(0.973, 0.965, 0.953);      // #F8F6F3 Pearl
+    float3 porcelainTone = float3(0.929, 0.910, 0.878);  // #EDE8E0 Porcelain
+    float3 royalGoldTone = float3(0.769, 0.604, 0.286);  // #C49A49 Royal Gold
+    float3 champagneTone = float3(0.918, 0.820, 0.604);  // #EAD19A Champagne
 
-    float bodyTintMix = clamp(TintOpacity * 0.42 + (1.0 - Transparency) * 0.38, 0.012, 0.36);
+    float3 adaptiveBase = lerp(
+        lerp(float3(0.97, 0.99, 1.0), float3(0.07, 0.10, 0.15), IsDarkAppearance * 0.88),
+        lerp(pearlTone, porcelainTone, smoothstep(-0.6, 0.9, rel.y) * 0.65),
+        royal);
+    float3 tintedAdaptive = activeTint * lerp(1.0, 0.28, IsDarkAppearance * darkFactor * (1.0 - royal));
+    float3 glassTint = lerp(adaptiveBase, tintedAdaptive, lerp(0.42, 0.25, royal));
+
+    float stdMix = clamp(TintOpacity * 0.42 + (1.0 - Transparency) * 0.38, 0.012, 0.36);
+    float royalMix = clamp(0.46 + TintOpacity * 0.62 + (1.0 - Transparency) * 0.55, 0.48, 0.72);
+    float bodyTintMix = lerp(stdMix, royalMix, royal);
     float3 crystalBody = lerp(refractedColor, glassTint, bodyTintMix);
 
-    // Focused curved-meniscus studio sheen & deep-black floor guard (keeps interior glassy & ultra-transparent)
+    // Focused curved-meniscus studio sheen & deep-black floor guard (or warm porcelain sheen in Royal)
     float darkAmbient = darkFactor * (0.042 + 0.042 * ReflectionIntensity);
     float skySlope = saturate(0.50 - rel.y * 0.85);
     float bottomBounce = smoothstep(0.05, 0.95, rel.y) * 0.82;
-    float3 studioGlaze = lerp(float3(0.68, 0.84, 1.0), float3(0.95, 0.98, 1.0), 0.55)
-        * ((skySlope * skySlope * 0.65 + bottomBounce * bottomBounce * 0.95) * darkAmbient);
+    float3 glazePalette = lerp(
+        lerp(float3(0.68, 0.84, 1.0), float3(0.95, 0.98, 1.0), 0.55),
+        lerp(champagneTone, pearlTone, 0.68),
+        royal);
+    float3 studioGlaze = glazePalette * ((skySlope * skySlope * 0.65 + bottomBounce * bottomBounce * 0.95) * lerp(darkAmbient, 0.10, royal));
     float edgeCurveWeight = 0.50 + 0.68 * abs(rel.y);
-    float3 zeroFloorGlow = deepBlackMask * lerp(float3(0.055, 0.072, 0.104), tintedAdaptive * 0.18, 0.24) * edgeCurveWeight;
+    float3 zeroFloorGlow = (1.0 - royal) * deepBlackMask * lerp(float3(0.055, 0.072, 0.104), tintedAdaptive * 0.18, 0.24) * edgeCurveWeight;
     crystalBody += studioGlaze + zeroFloorGlow;
+
+    // Subtle warm gold lower-edge rim reflection characteristic of Royal Edition cards and dock capsule
+    float lowerGoldMask = royal * smoothstep(0.35, 0.98, rel.y) * smoothstep(10.0, 0.0, -minD);
+    float upperLeftGoldMask = royal * smoothstep(-0.2, -0.95, rel.x) * smoothstep(0.0, -0.95, rel.y) * smoothstep(6.0, 0.0, -minD);
+    crystalBody = lerp(crystalBody, lerp(royalGoldTone, champagneTone, 0.52), saturate(lowerGoldMask * 0.58 + upperLeftGoldMask * 0.34));
 
     // 6. Glossy Liquid Specular Coat & Razor-Sharp Dual Cut-Crystal Catchlights
     float NdotV = saturate(dot(N, V));
@@ -345,9 +364,10 @@ float4 PS(VSOut input) : SV_TARGET
     float topLip = saturate(-N.y * 0.82 + 0.34) * outerLip;
     float bottomLip = saturate(N.y * 0.72 + 0.26) * outerLip * 0.40;
 
+    float3 rimTint = lerp(float3(0.95, 0.98, 1.0), lerp(pearlTone, champagneTone, saturate(rel.y * 0.5 + 0.5) * 0.82), royal);
     float3 specularHighlights =
-        float3(1.0, 1.0, 1.0) * ((keySpec * 0.72 + fillSpec * 0.26 + mouseRimSpec * 0.72 + glossSweep + causticShimmer) * ReflectionIntensity) +
-        float3(0.95, 0.98, 1.0) * ((fresnel * 0.44 * ReflectionIntensity) + (outerLip * 0.34 + topLip * 0.42 + bottomLip + innerRim) * EdgeLighting);
+        lerp(float3(1.0, 1.0, 1.0), lerp(float3(1.0, 0.99, 0.97), champagneTone, 0.22), royal) * ((keySpec * 0.72 + fillSpec * 0.26 + mouseRimSpec * 0.72 + glossSweep + causticShimmer) * ReflectionIntensity) +
+        rimTint * ((fresnel * 0.44 * ReflectionIntensity) + (outerLip * 0.34 + topLip * 0.42 + bottomLip + innerRim) * EdgeLighting);
 
     float hoverLift = shape.Params.z * 0.055;
     float3 finalRgb = crystalBody + specularHighlights + float3(hoverLift, hoverLift * 1.04, hoverLift * 1.08);

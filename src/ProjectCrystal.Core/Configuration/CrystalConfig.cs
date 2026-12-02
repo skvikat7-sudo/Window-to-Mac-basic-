@@ -2,8 +2,8 @@ using System.Text.Json.Serialization;
 
 namespace ProjectCrystal.Core.Configuration;
 
-public enum ThemeAppearance { Auto, Light, Dark }
-public enum GlassMaterialPreset { CrystalClear, LiquidMercury, FrostedQuartz, ObsidianGlass, SapphirePrism, Custom }
+public enum ThemeAppearance { Auto, Light, Dark, Royal }
+public enum GlassMaterialPreset { CrystalClear, LiquidMercury, FrostedQuartz, ObsidianGlass, SapphirePrism, RoyalEdition, Custom }
 public enum CaptureBackendMode { LiveDesktopWgc, WallpaperComposited }
 public enum DockPosition { Bottom, Left, Right }
 public enum MenuBarMonitorMode { PrimaryOnly, AllMonitors }
@@ -54,9 +54,9 @@ public sealed class CrystalConfig
 public sealed class AppearanceConfig
 {
     [JsonConverter(typeof(JsonStringEnumConverter))]
-    public ThemeAppearance Theme { get; set; } = ThemeAppearance.Auto;
-    public string AccentColorHex { get; set; } = "#4CC2FF";
-    public bool FollowWindowsAccent { get; set; } = true;
+    public ThemeAppearance Theme { get; set; } = ThemeAppearance.Royal;
+    public string AccentColorHex { get; set; } = "#C49A49";
+    public bool FollowWindowsAccent { get; set; } = false;
     public bool DynamicWallpaperTinting { get; set; } = true;
     public float UiScale { get; set; } = 1.0f;
 }
@@ -64,21 +64,21 @@ public sealed class AppearanceConfig
 public sealed class GlassMaterialConfig
 {
     [JsonConverter(typeof(JsonStringEnumConverter))]
-    public GlassMaterialPreset Preset { get; set; } = GlassMaterialPreset.CrystalClear;
+    public GlassMaterialPreset Preset { get; set; } = GlassMaterialPreset.RoyalEdition;
 
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public CaptureBackendMode CaptureBackend { get; set; } = CaptureBackendMode.WallpaperComposited;
 
-    public float Transparency { get; set; } = 0.96f;          // Crystal clear interior
-    public float RefractionIntensity { get; set; } = 1.55f;   // Crisp optical rim bending
-    public float DistortionStrength { get; set; } = 1.30f;
-    public float Magnification { get; set; } = 1.06f;
-    public float BlurRadius { get; set; } = 1.65f;            // Silky optical crystal diffusion
-    public float ChromaticAberration { get; set; } = 0.95f;
-    public string GlassTintHex { get; set; } = "#EEF6FF";
-    public float TintOpacity { get; set; } = 0.05f;           // Minimal haze for genuine clarity
-    public float ReflectionIntensity { get; set; } = 1.45f;   // Glossy specular highlights
-    public float EdgeLighting { get; set; } = 1.40f;          // Crisp liquid crystal edge glint
+    public float Transparency { get; set; } = 0.86f;          // Luminous porcelain pearl glass interior
+    public float RefractionIntensity { get; set; } = 1.35f;   // Refined optical rim bending
+    public float DistortionStrength { get; set; } = 1.05f;
+    public float Magnification { get; set; } = 1.04f;
+    public float BlurRadius { get; set; } = 2.40f;            // Silky porcelain crystal diffusion
+    public float ChromaticAberration { get; set; } = 0.35f;
+    public string GlassTintHex { get; set; } = "#F8F6F3";
+    public float TintOpacity { get; set; } = 0.24f;           // 60-70% pearl white visual balance
+    public float ReflectionIntensity { get; set; } = 1.40f;   // Soft warm gold/white highlights
+    public float EdgeLighting { get; set; } = 1.35f;          // Champagne & Royal Gold edge glint
     public float Depth { get; set; } = 1.00f;
     public float AnimationSpeed { get; set; } = 1.0f;
 }
@@ -176,11 +176,11 @@ public sealed class WidgetPlacement
 
 public sealed class NotificationConfig
 {
-    public bool Enabled { get; set; } = true;
+    public bool Enabled { get; set; } = false;                // Privacy-first opt-in
     public bool DoNotDisturb { get; set; } = false;
     public bool GroupByApp { get; set; } = true;
-    public bool ShowLiveBanners { get; set; } = true;
-    public int MaxHistoryCount { get; set; } = 60;
+    public bool ShowLiveBanners { get; set; } = false;        // Privacy-first opt-in
+    public int MaxHistoryCount { get; set; } = 30;
 }
 
 public sealed class WindowManagementConfig
@@ -201,7 +201,7 @@ public sealed class WindowManagementConfig
     public string SnapMaximizeShortcut { get; set; } = "Ctrl+Alt+M";
     public bool ReserveDesktopWorkArea { get; set; } = false;
     public bool EnableSnapBarOnDrag { get; set; } = true;
-    public bool EnableClipboardHistory { get; set; } = true;
+    public bool EnableClipboardHistory { get; set; } = false; // Privacy-first opt-in
     public HotCornersConfig HotCorners { get; set; } = new();
 }
 

@@ -8,6 +8,7 @@
     <AssemblyName>ProjectCrystalSetup</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="ProjectCrystal.Tests" />
     <EmbeddedResource Include="payload.zip" Condition="Exists('payload.zip')" />
   </ItemGroup>
 </Project>

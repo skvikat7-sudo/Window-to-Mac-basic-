@@ -199,7 +199,7 @@ public sealed class ControlCenterWindow : GlassWindowBase
     protected override void DrawForeground2D(ID2D1DeviceContext d2d)
     {
         _controls.Clear();
-        var pal = CrystalUIHelpers.GetPalette(IsDarkModeActive(), Config.Appearance.AccentColorHex);
+        var pal = GetSurfacePalette();
 
         // Top Grid: Left Connectivity Card (16, 16, 162, 114) & Right Quick Toggles (190, 16, 162, 114)
         DrawConnectivityCard(d2d, pal, 18, 18, 160, 112);
@@ -236,14 +236,23 @@ public sealed class ControlCenterWindow : GlassWindowBase
 
         var pwrRect = new RectangleF(154, snapY + 90, 196, 38);
         bool pwrHov = _hoverId == "powerVibe";
+        bool royal = IsRoyalModeActive();
         CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, pwrRect.X, pwrRect.Y, pwrRect.Width, pwrRect.Height, 13f,
-            pwrHov ? new Color4(0.95f, 0.30f, 0.42f, 0.46f) : new Color4(0.88f, 0.24f, 0.36f, 0.22f),
-            new Color4(0.65f, 0.14f, 0.26f, 0.20f));
+            royal
+                ? (pwrHov ? CrystalUIHelpers.RoyalTokens.Champagne : new Color4(0.92f, 0.80f, 0.52f, 0.92f))
+                : (pwrHov ? new Color4(0.95f, 0.30f, 0.42f, 0.46f) : new Color4(0.88f, 0.24f, 0.36f, 0.22f)),
+            royal
+                ? new Color4(0.68f, 0.49f, 0.20f, 0.94f)
+                : new Color4(0.65f, 0.14f, 0.26f, 0.20f));
         CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, pwrRect.X, pwrRect.Y, pwrRect.Width, pwrRect.Height, 13f,
-            new Color4(1f, 0.56f, 0.64f, pwrHov ? 0.68f : 0.36f), new Color4(1f, 1f, 1f, 0.08f), 0.9f);
-        CrystalUIHelpers.DrawPowerIcon(d2d, pwrRect.X + 20f, pwrRect.Y + 19f, 14.5f, new Color4(1f, 0.48f, 0.56f, 1f));
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Power Vibes...", pwrRect.X + 36f, pwrRect.Y, pwrRect.Width - 44f, pwrRect.Height, 11.8f,
-            pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Leading, ParagraphAlignment.Center, false);
+            royal
+                ? new Color4(1f, 0.95f, 0.80f, 0.92f)
+                : new Color4(1f, 0.56f, 0.64f, pwrHov ? 0.68f : 0.36f),
+            royal ? CrystalUIHelpers.RoyalTokens.AntiqueGold : new Color4(1f, 1f, 1f, 0.08f), 0.95f);
+        CrystalUIHelpers.DrawPowerIcon(d2d, pwrRect.X + 20f, pwrRect.Y + 19f, 14.5f,
+            royal ? new Color4(1f, 0.99f, 0.96f, 0.98f) : new Color4(1f, 0.48f, 0.56f, 1f));
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Power & Exit...", pwrRect.X + 36f, pwrRect.Y, pwrRect.Width - 44f, pwrRect.Height, 11.8f,
+            royal ? new Color4(1f, 0.99f, 0.97f, 0.98f) : pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Leading, ParagraphAlignment.Center, false);
         _controls.Add(("powerVibe", pwrRect, _ => { HideAnimated(-10f); PowerMenuRequested?.Invoke(); }));
 
         if (!string.IsNullOrEmpty(_statusMessage))
@@ -269,8 +278,8 @@ public sealed class ControlCenterWindow : GlassWindowBase
                 CrystalUIHelpers.FillEllipseRadialGradient(d2d, netRect.X + 18, netRect.Y + 22, 20f, 20f,
                     new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.34f), new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0f));
                 CrystalUIHelpers.FillEllipseRadialGradient(d2d, netRect.X + 18, netRect.Y + 22, 14f, 14f,
-                    new Color4(Math.Min(1f, pal.Accent.R + 0.16f), Math.Min(1f, pal.Accent.G + 0.16f), Math.Min(1f, pal.Accent.B + 0.16f), 1f),
-                    new Color4(pal.Accent.R * 0.72f, pal.Accent.G * 0.72f, pal.Accent.B * 0.90f, 1f), -3f, -4f);
+                    CrystalUIHelpers.LiftColor(pal.Accent, 0.16f, 1f),
+                    CrystalUIHelpers.ShiftColor(pal.Accent, 0.72f, 1f), -3f, -4f);
             }
             else
             {
@@ -304,8 +313,8 @@ public sealed class ControlCenterWindow : GlassWindowBase
             CrystalUIHelpers.FillEllipseRadialGradient(d2d, btRect.X + 18, btRect.Y + 22, 20f, 20f,
                 new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.34f), new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0f));
             CrystalUIHelpers.FillEllipseRadialGradient(d2d, btRect.X + 18, btRect.Y + 22, 14f, 14f,
-                new Color4(Math.Min(1f, pal.Accent.R + 0.16f), Math.Min(1f, pal.Accent.G + 0.16f), Math.Min(1f, pal.Accent.B + 0.16f), 1f),
-                new Color4(pal.Accent.R * 0.72f, pal.Accent.G * 0.72f, pal.Accent.B * 0.90f, 1f), -3f, -4f);
+                CrystalUIHelpers.LiftColor(pal.Accent, 0.16f, 1f),
+                CrystalUIHelpers.ShiftColor(pal.Accent, 0.72f, 1f), -3f, -4f);
         }
         else
         {
@@ -329,22 +338,23 @@ public sealed class ControlCenterWindow : GlassWindowBase
         float bw = (w - 8f) * 0.5f;
         float bh = (h - 8f) * 0.5f;
 
-        // Dark/Light Mode
+        // Dark/Royal/Light Mode
         var rTheme = new RectangleF(x, y, bw, bh);
+        bool royalTheme = IsRoyalModeActive();
         CrystalUIHelpers.DrawHairlineCard(d2d, rTheme.X, rTheme.Y, rTheme.Width, rTheme.Height, 14, pal, _hoverId == "theme");
         if (_darkMode)
         {
             CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, rTheme.X + 1, rTheme.Y + 1, rTheme.Width - 2, rTheme.Height - 2, 13,
                 new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.28f), new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.10f));
         }
-        CrystalUIHelpers.DrawMoonIcon(d2d, rTheme.X + bw * 0.5f, rTheme.Y + 19, 15, _darkMode ? pal.Accent : pal.PrimaryText);
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, _darkMode ? "Dark" : "Light", rTheme.X, rTheme.Y + 32, bw, 16, 10.5f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Center);
+        CrystalUIHelpers.DrawMoonIcon(d2d, rTheme.X + bw * 0.5f, rTheme.Y + 19, 15, _darkMode ? pal.Accent : (royalTheme ? CrystalUIHelpers.RoyalTokens.AntiqueGold : pal.PrimaryText));
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, _darkMode ? "Dark" : (royalTheme ? "Royal" : "Light"), rTheme.X, rTheme.Y + 32, bw, 16, 10.5f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Center);
         _controls.Add(("theme", rTheme, _ =>
         {
             bool nextDark = !_darkMode;
             DisplayBrightnessService.SetWindowsDarkMode(nextDark);
             _darkMode = nextDark;
-            ConfigMgr.Update(c => c.Appearance.Theme = nextDark ? ThemeAppearance.Dark : ThemeAppearance.Light);
+            ConfigMgr.Update(c => c.Appearance.Theme = nextDark ? ThemeAppearance.Dark : ThemeAppearance.Royal);
             ThemeChanged?.Invoke(nextDark);
             MarkDirty();
         }));
@@ -461,9 +471,9 @@ public sealed class ControlCenterWindow : GlassWindowBase
         var prevR = new RectangleF(x + w - 118, y + 27, 28, 28);
         var playR = new RectangleF(x + w - 82, y + 22, 38, 38);
         var nextR = new RectangleF(x + w - 36, y + 27, 28, 28);
-        CrystalUIHelpers.DrawGlassOrbButton(d2d, prevR.X + 14, prevR.Y + 14, 14f, pal.Accent, false, _hoverId == "mediaPrev");
-        CrystalUIHelpers.DrawGlassOrbButton(d2d, playR.X + 19, playR.Y + 19, 19f, pal.Accent, true, _hoverId == "mediaPlay");
-        CrystalUIHelpers.DrawGlassOrbButton(d2d, nextR.X + 14, nextR.Y + 14, 14f, pal.Accent, false, _hoverId == "mediaNext");
+        CrystalUIHelpers.DrawGlassOrbButton(d2d, prevR.X + 14, prevR.Y + 14, 14f, pal.Accent, false, _hoverId == "mediaPrev", !IsDarkModeActive());
+        CrystalUIHelpers.DrawGlassOrbButton(d2d, playR.X + 19, playR.Y + 19, 19f, pal.Accent, true, _hoverId == "mediaPlay", !IsDarkModeActive());
+        CrystalUIHelpers.DrawGlassOrbButton(d2d, nextR.X + 14, nextR.Y + 14, 14f, pal.Accent, false, _hoverId == "mediaNext", !IsDarkModeActive());
 
         CrystalUIHelpers.DrawSkipIcon(d2d, prevR.X + 14, prevR.Y + 14, 13, pal.PrimaryText, false);
         if (_media.IsPlaying) CrystalUIHelpers.DrawPauseIcon(d2d, playR.X + 19, playR.Y + 19, 15, new Color4(1f, 1f, 1f, 1f));

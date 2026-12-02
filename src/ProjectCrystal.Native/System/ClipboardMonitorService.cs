@@ -16,15 +16,31 @@ public sealed class ClipboardMonitorService : NativeWindow, IDisposable
     private bool _disposed;
     private string? _suppressNextSelfCopy;
 
+    public bool IsListening => _listenerAttached;
+
     public event Action<ClipboardEntry>? EntryAdded;
     public event Action? HistoryChanged;
 
-    public ClipboardMonitorService()
+    public ClipboardMonitorService(bool startListening = false)
     {
         CreateHandle(new CreateParams());
-        _listenerAttached = Win32Interop.AddClipboardFormatListener(Handle);
-        if (!_listenerAttached)
-            CrystalLogger.Debug("Clipboard", "AddClipboardFormatListener failed on startup.");
+        SetListeningEnabled(startListening);
+    }
+
+    public void SetListeningEnabled(bool enabled)
+    {
+        if (_disposed || Handle == 0) return;
+        if (enabled && !_listenerAttached)
+        {
+            _listenerAttached = Win32Interop.AddClipboardFormatListener(Handle);
+            if (!_listenerAttached)
+                CrystalLogger.Debug("Clipboard", "AddClipboardFormatListener failed when enabling opt-in history.");
+        }
+        else if (!enabled && _listenerAttached)
+        {
+            Win32Interop.RemoveClipboardFormatListener(Handle);
+            _listenerAttached = false;
+        }
     }
 
     public void CaptureCurrentClipboardIfText()

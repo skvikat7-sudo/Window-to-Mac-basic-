@@ -17,5 +17,6 @@
     <ProjectReference Include="..\ProjectCrystal.Native\ProjectCrystal.Native.csproj" />
     <ProjectReference Include="..\ProjectCrystal.Rendering\ProjectCrystal.Rendering.csproj" />
     <ProjectReference Include="..\ProjectCrystal.Shell\ProjectCrystal.Shell.csproj" />
+    <ProjectReference Include="..\ProjectCrystal.Installer\ProjectCrystal.Installer.csproj" />
   </ItemGroup>
 </Project>

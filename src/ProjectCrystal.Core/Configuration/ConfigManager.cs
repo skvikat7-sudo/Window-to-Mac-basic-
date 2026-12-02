@@ -117,8 +117,20 @@ public sealed class ConfigManager
     public static CrystalConfig CreateDefaults()
     {
         var cfg = new CrystalConfig();
-        ApplyMaterialPreset(cfg.Glass, GlassMaterialPreset.CrystalClear);
+        ApplyRoyalEditionTheme(cfg);
         return cfg;
+    }
+
+    /// <summary>
+    /// Explicitly applies the Royal Edition Pearl &amp; Royal Gold visual identity
+    /// while preserving existing shell permissions, startup choices, pins, and privacy settings.
+    /// </summary>
+    public static void ApplyRoyalEditionTheme(CrystalConfig cfg)
+    {
+        cfg.Appearance.Theme = ThemeAppearance.Royal;
+        cfg.Appearance.AccentColorHex = "#C49A49";
+        cfg.Appearance.FollowWindowsAccent = false;
+        ApplyMaterialPreset(cfg.Glass, GlassMaterialPreset.RoyalEdition);
     }
 
     public void Update(Action<CrystalConfig> mutator, bool saveNow = false)
@@ -297,6 +309,20 @@ public sealed class ConfigManager
                 g.EdgeLighting = 1.50f;
                 g.Depth = 1.05f;
                 break;
+
+            case GlassMaterialPreset.RoyalEdition:
+                g.Transparency = 0.86f;
+                g.RefractionIntensity = 1.35f;
+                g.DistortionStrength = 1.05f;
+                g.Magnification = 1.04f;
+                g.BlurRadius = 2.40f;
+                g.ChromaticAberration = 0.35f;
+                g.GlassTintHex = "#F8F6F3";
+                g.TintOpacity = 0.24f;
+                g.ReflectionIntensity = 1.40f;
+                g.EdgeLighting = 1.35f;
+                g.Depth = 1.00f;
+                break;
         }
     }
 
@@ -329,6 +355,12 @@ public sealed class ConfigManager
         cfg.Performance.TargetFps = Math.Clamp(cfg.Performance.TargetFps, 24, 144);
         cfg.Performance.CaptureRateFps = Math.Clamp(cfg.Performance.CaptureRateFps, 15, 120);
         cfg.Performance.MetricsPollIntervalMs = Math.Clamp(cfg.Performance.MetricsPollIntervalMs, 500, 10000);
+
+        cfg.Notifications.MaxHistoryCount = Math.Clamp(cfg.Notifications.MaxHistoryCount, 5, 100);
+        if (string.IsNullOrWhiteSpace(cfg.Appearance.AccentColorHex))
+            cfg.Appearance.AccentColorHex = "#C49A49";
+        if (string.IsNullOrWhiteSpace(cfg.Glass.GlassTintHex))
+            cfg.Glass.GlassTintHex = "#F8F6F3";
 
         cfg.WindowManagement.HotCorners ??= new HotCornersConfig();
         cfg.WindowManagement.HotCorners.TriggerBandPx = Math.Clamp(cfg.WindowManagement.HotCorners.TriggerBandPx, 4, 24);
