@@ -246,25 +246,35 @@ internal static class Program
     private static void StopRunningCrystal(string installDir)
     {
         string exe = Path.Combine(installDir, "ProjectCrystal.exe");
-        if (File.Exists(exe))
-        {
-            try
-            {
-                using var p = Process.Start(new ProcessStartInfo { FileName = exe, Arguments = "--restore-desktop", UseShellExecute = false, CreateNoWindow = true });
-                p?.WaitForExit(2000);
-            }
-            catch { }
-        }
-        bool killedAny = false;
+        // Stop the existing shell before recovery so it cannot re-hide the taskbar.
         foreach (var proc in Process.GetProcessesByName("ProjectCrystal"))
         {
-            try {
+            using (proc)
+            {
                 if (!string.Equals(proc.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase)) continue;
-                proc.Kill(); proc.WaitForExit(2500); killedAny = true;
-            } catch { } finally { proc.Dispose(); }
+                if (!proc.HasExited)
+                {
+                    proc.Kill();
+                    if (!proc.WaitForExit(5000))
+                        throw new IOException("Project Crystal did not stop.");
+                }
+            }
         }
-        if (killedAny)
-            Thread.Sleep(350);
+        if (File.Exists(exe))
+        {
+            using var recovery = Process.Start(new ProcessStartInfo
+            {
+                FileName = exe, Arguments = "--restore-desktop",
+                UseShellExecute = false, CreateNoWindow = true
+            }) ?? throw new IOException("Could not launch desktop recovery.");
+            if (!recovery.WaitForExit(10000))
+            {
+                recovery.Kill();
+                throw new IOException("Desktop recovery timed out; retry before uninstalling.");
+            }
+            if (recovery.ExitCode != 0)
+                throw new IOException("Desktop recovery failed; installation files have been retained.");
+        }
     }
 
     // Inventory is derived from the embedded release payload, not editable disk metadata.
