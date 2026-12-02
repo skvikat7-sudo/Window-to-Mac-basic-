@@ -44,6 +44,7 @@ internal static class Program
             var rg = new RecoveryGuard();
             var shell = new Native.WindowManagement.ShellIntegrationService(rg);
             shell.RestoreTaskbarIfBackedUp();
+            if (rg.ReadTaskbarBackup() != null) return 1;
             rg.EndSessionCleanly();
             return 0;
         }
@@ -57,11 +58,9 @@ internal static class Program
 
         var recoveryGuard = new RecoveryGuard();
         recoveryGuard.BeginSession();
-        // Safe Mode only engages after 4+ consecutive unclean shutdowns (forced kills during development
-        // count as crash streak 1-2, so we need a higher threshold to avoid false positives).
-        // A crash streak of 1-2 is normal during development; 4+ indicates a true crash loop.
+        // Prefer recovery after any unclean shutdown, even during development.
         bool safeMode = args.Any(a => string.Equals(a, "--safe-mode", StringComparison.OrdinalIgnoreCase))
-                     || (recoveryGuard.PreviousSessionCrashed && recoveryGuard.ConsecutiveCrashCount >= 4);
+                     || (recoveryGuard.PreviousSessionCrashed);
 
         if (safeMode)
             CrystalLogger.Warn("Startup", "Starting in Safe Mode (Live WGC capture & taskbar auto-hide disabled for recovery).");
