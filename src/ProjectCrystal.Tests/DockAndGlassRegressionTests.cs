@@ -611,4 +611,97 @@ public sealed class DockAndGlassRegressionTests
         var fg = winMgr.GetForegroundExternalWindow(Array.Empty<WindowInfo>());
         Assert.Null(fg);
     }
+
+    [Fact]
+    public void ShellIntegration_ComputeWorkAreaExcludingTaskbar_HandlesAllMonitorEdgesSafely()
+    {
+        var mon = new Rectangle(0, 0, 1920, 1080);
+        Assert.Equal(new Rectangle(0, 0, 1920, 1020),
+            ShellIntegrationService.ComputeWorkAreaExcludingTaskbar(mon, new Rectangle(0, 1020, 1920, 60)));
+        Assert.Equal(new Rectangle(0, 48, 1920, 1032),
+            ShellIntegrationService.ComputeWorkAreaExcludingTaskbar(mon, new Rectangle(0, 0, 1920, 48)));
+        Assert.Equal(new Rectangle(64, 0, 1856, 1080),
+            ShellIntegrationService.ComputeWorkAreaExcludingTaskbar(mon, new Rectangle(0, 0, 64, 1080)));
+        Assert.Equal(mon,
+            ShellIntegrationService.ComputeWorkAreaExcludingTaskbar(mon, Rectangle.Empty));
+    }
+
+    [Fact]
+    public void TaskbarPinsService_IsSpacerShortcut_FiltersTaskSeparatorShortcutsOnly()
+    {
+        Assert.True(WindowsTaskbarPinsService.IsSpacerShortcut("\u00A0", @"C:\Users\demo\TaskSeparator11\Shortcuts\_.exe"));
+        Assert.True(WindowsTaskbarPinsService.IsSpacerShortcut("  ", @"C:\demo\__.exe"));
+        Assert.False(WindowsTaskbarPinsService.IsSpacerShortcut("Microsoft Edge", @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"));
+    }
+
+    [Fact]
+    public void ConfigManager_LegacyRoyalValues_FallbackCleanlyWithoutDroppingPins()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"pc_legacy_cfg_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            File.WriteAllText(Path.Combine(tempDir, "config.json"), """
+            {
+              "SchemaVersion": 3,
+              "Appearance": { "Theme": "Royal", "AccentColorHex": "#C49A49" },
+              "Glass": { "Preset": "RoyalEdition", "GlassTintHex": "#F8F6F3" },
+              "Dock": {
+                "PinnedApps": [
+                  { "Id": "file-explorer", "Name": "File Explorer", "Target": "C:\\Windows\\explorer.exe", "Arguments": "", "IsUwp": false }
+                ]
+              }
+            }
+            """);
+
+            var mgr = new ConfigManager(tempDir);
+            Assert.Equal(ThemeAppearance.Dark, mgr.Current.Appearance.Theme);
+            Assert.Equal("#4CC2FF", mgr.Current.Appearance.AccentColorHex);
+            Assert.Equal(GlassMaterialPreset.CrystalClear, mgr.Current.Glass.Preset);
+            Assert.Single(mgr.Current.Dock.PinnedApps);
+            Assert.Equal("file-explorer", mgr.Current.Dock.PinnedApps[0].Id);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void DockWindow_PreservesFilesDesktopAndGlassLabButtonVisualSlots()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"pc_dock_btns_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var cfgMgr = new ConfigManager(tempDir);
+            cfgMgr.Current.Dock.PinnedApps = new List<PinnedAppEntry>
+            {
+                new() { Id = "file-explorer", Name = "File Explorer", Target = @"C:\Windows\explorer.exe" },
+                new() { Id = "edge", Name = "Microsoft Edge", Target = @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" }
+            };
+
+            using var gpu = new GpuDeviceContext();
+            var apps = new InstalledAppsService();
+            var icons = new IconTextureRegistry(apps);
+            var winMgr = new WindowManagerService();
+
+            using var dock = new DockWindow(
+                gpu, cfgMgr, null, new Rectangle(0, 0, 1920, 1080),
+                icons, apps, winMgr,
+                () => false, _ => false, (_, __) => { }, (_, __) => { }, () => { }, () => { });
+
+            dock.RebuildItems(Array.Empty<WindowInfo>());
+            var items = dock.GetCurrentItems();
+
+            Assert.Contains(items, i => i.IsFileManagerButton && i.Name == "Files");
+            Assert.Contains(items, i => i.IsSpecialDesktop && i.Name == "Desktop");
+            Assert.Contains(items, i => i.IsSpecialSettings && i.Name == "Glass Lab");
+            Assert.Contains(items, i => i.Id == "pin:edge" && !i.IsFileManagerButton);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, true); } catch { }
+        }
+    }
 }

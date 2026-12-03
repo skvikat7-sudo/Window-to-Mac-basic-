@@ -69,8 +69,7 @@ public static class CrystalUIHelpers
         FontWeight Weight,
         TextAlignment Align,
         ParagraphAlignment VAlign,
-        bool Wrap,
-        string FontFamily);
+        bool Wrap);
 
     private static readonly ConditionalWeakTable<ID2D1DeviceContext, D2DContextCache> ContextCaches = new();
     private static readonly ConditionalWeakTable<IDWriteFactory, Dictionary<TextFormatKey, IDWriteTextFormat>> TextFormatCaches = new();
@@ -114,17 +113,14 @@ public static class CrystalUIHelpers
         FontWeight weight,
         TextAlignment align,
         ParagraphAlignment vAlign,
-        bool wrap,
-        string fontFamily = "Segoe UI Variable Text")
+        bool wrap)
     {
-        var resolvedFamily = string.IsNullOrWhiteSpace(fontFamily) ? "Segoe UI Variable Text" : fontFamily;
         var key = new TextFormatKey(
             Math.Max(10, (int)MathF.Round(size * 10f)),
             weight,
             align,
             vAlign,
-            wrap,
-            resolvedFamily);
+            wrap);
 
         lock (TextFormatCacheLock)
         {
@@ -139,7 +135,7 @@ public static class CrystalUIHelpers
                 dict.Clear();
             }
 
-            var tf = dw.CreateTextFormat(resolvedFamily, null, weight, Vortice.DirectWrite.FontStyle.Normal, FontStretch.Normal, key.SizeDeciPx / 10f, "en-us");
+            var tf = dw.CreateTextFormat("Segoe UI Variable Text", null, weight, Vortice.DirectWrite.FontStyle.Normal, FontStretch.Normal, key.SizeDeciPx / 10f, "en-us");
             tf.TextAlignment = align;
             tf.ParagraphAlignment = vAlign;
             tf.WordWrapping = wrap ? WordWrapping.Wrap : WordWrapping.NoWrap;
@@ -150,64 +146,7 @@ public static class CrystalUIHelpers
         }
     }
 
-    public static class RoyalTokens
-    {
-        public static readonly Color4 Pearl = new(0.973f, 0.965f, 0.953f, 1f);        // #F8F6F3
-        public static readonly Color4 Porcelain = new(0.929f, 0.910f, 0.878f, 1f);    // #EDE8E0
-        public static readonly Color4 Charcoal = new(0.204f, 0.192f, 0.180f, 0.96f);  // #34312E
-        public static readonly Color4 WarmStone = new(0.431f, 0.396f, 0.357f, 0.88f); // #6E655B
-        public static readonly Color4 RoyalGold = new(0.769f, 0.604f, 0.286f, 1f);    // #C49A49
-        public static readonly Color4 AntiqueGold = new(0.537f, 0.388f, 0.180f, 1f);  // #89632E
-        public static readonly Color4 Champagne = new(0.918f, 0.820f, 0.604f, 1f);    // #EAD19A
-        public static readonly Color4 WarmIvory = new(0.992f, 0.980f, 0.945f, 1f);    // #FDFBF1
-        public static readonly Color4 DeepUmber = new(0.32f, 0.23f, 0.10f, 1f);
-        public static readonly Color4 Success = new(0.176f, 0.541f, 0.341f, 1f);      // #2D8A57
-        public static readonly Color4 Warning = new(0.722f, 0.478f, 0.118f, 1f);      // #B87A1E
-        public static readonly Color4 Danger = new(0.710f, 0.239f, 0.231f, 1f);       // #B53D3B
-    }
-
-    public static bool IsLightPalette(UiPalette pal) => pal.PrimaryText.R < 0.45f;
-
-    public static bool IsRoyalPalette(UiPalette pal) => pal.PrimaryText.R < 0.35f && pal.HairlineStroke.R > 0.50f;
-
-    public static Color4 ShiftColor(Color4 c, float mul, float? alpha = null) => new(
-        Math.Clamp(c.R * mul, 0f, 1f),
-        Math.Clamp(c.G * mul, 0f, 1f),
-        Math.Clamp(c.B * mul, 0f, 1f),
-        alpha ?? c.A);
-
-    public static Color4 LiftColor(Color4 c, float add, float? alpha = null) => new(
-        Math.Clamp(c.R + add, 0f, 1f),
-        Math.Clamp(c.G + add, 0f, 1f),
-        Math.Clamp(c.B + add, 0f, 1f),
-        alpha ?? c.A);
-
-    public static UiPalette GetPalette(ProjectCrystal.Core.Configuration.CrystalConfig config, bool isDark)
-    {
-        if (!isDark && config.Appearance.Theme == ProjectCrystal.Core.Configuration.ThemeAppearance.Royal)
-        {
-            string hex = string.IsNullOrWhiteSpace(config.Appearance.AccentColorHex) ? "#C49A49" : config.Appearance.AccentColorHex;
-            Color4 accent = ParseColor4(hex, 1f);
-            return new UiPalette(
-                PrimaryText: RoyalTokens.Charcoal,
-                SecondaryText: new Color4(0.290f, 0.267f, 0.243f, 0.88f),
-                SubtleText: new Color4(0.431f, 0.396f, 0.357f, 0.78f),
-                Accent: accent,
-                AccentSoft: new Color4(accent.R, accent.G, accent.B, 0.20f),
-                Divider: new Color4(0.769f, 0.604f, 0.286f, 0.22f),
-                ControlTrack: new Color4(0.537f, 0.388f, 0.180f, 0.18f),
-                ControlSurface: new Color4(0.973f, 0.965f, 0.953f, 0.72f),
-                ControlHover: new Color4(0.992f, 0.984f, 0.965f, 0.92f),
-                HairlineStroke: new Color4(0.769f, 0.604f, 0.286f, 0.38f),
-                Success: RoyalTokens.Success,
-                Warning: RoyalTokens.Warning,
-                Danger: RoyalTokens.Danger);
-        }
-
-        return GetPalette(isDark, config.Appearance.AccentColorHex);
-    }
-
-    public static UiPalette GetPalette(bool isDark, string accentHex = "#C49A49")
+    public static UiPalette GetPalette(bool isDark, string accentHex = "#4CC2FF")
     {
         Color4 accent = ParseColor4(accentHex, 1f);
         Color4 accentSoft = new(accent.R, accent.G, accent.B, 0.24f);
@@ -443,11 +382,10 @@ public static class CrystalUIHelpers
         TextAlignment align = TextAlignment.Leading,
         ParagraphAlignment vAlign = ParagraphAlignment.Center,
         bool subtleBackdropHalo = true,
-        bool wrap = false,
-        string fontFamily = "Segoe UI Variable Text")
+        bool wrap = false)
     {
         if (string.IsNullOrEmpty(text) || w <= 2f || h <= 2f) return;
-        var tf = GetCachedTextFormat(dw, size, weight, align, vAlign, wrap, fontFamily);
+        var tf = GetCachedTextFormat(dw, size, weight, align, vAlign, wrap);
         var cache = GetCache(d2d);
 
         var rect = new RawRectF(x, y, x + w, y + h);
@@ -566,50 +504,29 @@ public static class CrystalUIHelpers
     public static void DrawHairlineCard(ID2D1DeviceContext d2d, float x, float y, float w, float h, float r, UiPalette pal, bool highlighted = false)
     {
         var cache = GetCache(d2d);
-        bool royal = IsRoyalPalette(pal);
-        bool light = IsLightPalette(pal);
-
         if (highlighted)
         {
-            Color4 topBg = royal
-                ? new Color4(0.996f, 0.990f, 0.976f, Math.Min(0.94f, pal.ControlHover.A))
-                : new Color4(pal.ControlHover.R, pal.ControlHover.G, pal.ControlHover.B, Math.Min(0.45f, pal.ControlHover.A + 0.08f));
-            Color4 botBg = royal
-                ? new Color4(0.945f, 0.916f, 0.858f, Math.Max(0.74f, pal.ControlSurface.A * 0.96f))
-                : ShiftColor(pal.ControlSurface, 0.76f, Math.Max(0.10f, pal.ControlSurface.A * 0.85f));
+            Color4 topBg = new(pal.ControlHover.R, pal.ControlHover.G, pal.ControlHover.B, Math.Min(0.45f, pal.ControlHover.A + 0.08f));
+            Color4 botBg = new(pal.ControlSurface.R * 0.72f, pal.ControlSurface.G * 0.72f, pal.ControlSurface.B * 0.78f, Math.Max(0.10f, pal.ControlSurface.A * 0.85f));
             FillRoundedRectLinearGradient(d2d, x, y, w, h, r, topBg, botBg);
 
-            Color4 topRim = new(1f, 1f, 1f, royal ? 0.95f : 0.48f);
-            Color4 botRim = royal
-                ? new Color4(RoyalTokens.RoyalGold.R, RoyalTokens.RoyalGold.G, RoyalTokens.RoyalGold.B, 0.72f)
-                : new Color4(pal.HairlineStroke.R, pal.HairlineStroke.G, pal.HairlineStroke.B, pal.HairlineStroke.A * 0.35f);
+            Color4 topRim = new(1f, 1f, 1f, 0.48f);
+            Color4 botRim = new(pal.HairlineStroke.R, pal.HairlineStroke.G, pal.HairlineStroke.B, pal.HairlineStroke.A * 0.35f);
             DrawRoundedRectBevelBorder(d2d, x, y, w, h, r, topRim, botRim, 1.15f);
         }
         else
         {
-            if (royal)
-            {
-                FillRoundedRectLinearGradient(d2d, x, y, w, h, r,
-                    new Color4(0.985f, 0.978f, 0.965f, 0.82f),
-                    new Color4(0.940f, 0.922f, 0.888f, 0.76f));
-                DrawRoundedRectBevelBorder(d2d, x, y, w, h, r,
-                    new Color4(1f, 1f, 1f, 0.92f),
-                    new Color4(RoyalTokens.RoyalGold.R, RoyalTokens.RoyalGold.G, RoyalTokens.RoyalGold.B, 0.34f), 0.90f);
-            }
-            else
-            {
-                Color4 bg = new(pal.ControlSurface.R, pal.ControlSurface.G, pal.ControlSurface.B, Math.Max(light ? 0.28f : 0.13f, pal.ControlSurface.A));
-                Color4 rim = new(1f, 1f, 1f, Math.Max(0.16f, pal.HairlineStroke.A * 1.15f));
-                var rr = new RoundedRectangle(new RawRectF(x, y, x + w, y + h), r, r);
-                d2d.FillRoundedRectangle(rr, cache.GetSolid(d2d, bg));
-                d2d.DrawRoundedRectangle(rr, cache.GetSolid(d2d, rim), 0.85f);
-            }
+            Color4 bg = new(pal.ControlSurface.R, pal.ControlSurface.G, pal.ControlSurface.B, Math.Max(0.13f, pal.ControlSurface.A));
+            Color4 rim = new(1f, 1f, 1f, Math.Max(0.16f, pal.HairlineStroke.A * 1.15f));
+            var rr = new RoundedRectangle(new RawRectF(x, y, x + w, y + h), r, r);
+            d2d.FillRoundedRectangle(rr, cache.GetSolid(d2d, bg));
+            d2d.DrawRoundedRectangle(rr, cache.GetSolid(d2d, rim), 0.85f);
         }
 
         if (w > r * 2.2f)
         {
             float inset = Math.Max(8f, r * 0.65f);
-            var sheenColor = new Color4(1f, 1f, 1f, highlighted ? (royal ? 0.72f : 0.38f) : (royal ? 0.52f : 0.20f));
+            var sheenColor = new Color4(1f, 1f, 1f, highlighted ? 0.38f : 0.20f);
             d2d.DrawLine(new Vector2(x + inset, y + 0.85f), new Vector2(x + w - inset, y + 0.85f), cache.GetSolid(d2d, sheenColor), 0.9f);
         }
     }
@@ -620,65 +537,51 @@ public static class CrystalUIHelpers
     public static void DrawGlassOrbButton(
         ID2D1DeviceContext d2d,
         float cx, float cy, float radius,
-        Color4 accent, bool isPrimary = false, bool isHovered = false, bool lightSurface = false)
+        Color4 accent, bool isPrimary = false, bool isHovered = false)
     {
         if (isPrimary || isHovered)
         {
             FillEllipseRadialGradient(d2d, cx, cy, radius * 1.55f, radius * 1.55f,
-                new Color4(accent.R, accent.G, accent.B, isPrimary ? 0.36f : 0.24f),
+                new Color4(accent.R, accent.G, accent.B, isPrimary ? 0.38f : 0.26f),
                 new Color4(accent.R, accent.G, accent.B, 0f));
         }
 
         FillEllipseRadialGradient(d2d, cx, cy + radius * 0.14f, radius * 1.05f, radius * 0.96f,
-            new Color4(0.18f, 0.14f, 0.08f, lightSurface ? 0.16f : 0.36f), new Color4(0f, 0f, 0f, 0f));
+            new Color4(0f, 0f, 0f, 0.36f), new Color4(0f, 0f, 0f, 0f));
 
         Color4 topTint = isPrimary
-            ? LiftColor(accent, 0.18f, 0.94f)
-            : lightSurface
-                ? new Color4(0.992f, 0.985f, 0.968f, isHovered ? 0.96f : 0.88f)
-                : new Color4(1f, 1f, 1f, isHovered ? 0.34f : 0.20f);
+            ? new Color4(Math.Min(1f, accent.R + 0.18f), Math.Min(1f, accent.G + 0.18f), Math.Min(1f, accent.B + 0.20f), 0.92f)
+            : new Color4(1f, 1f, 1f, isHovered ? 0.34f : 0.20f);
         Color4 botTint = isPrimary
-            ? ShiftColor(accent, 0.68f, 0.96f)
-            : lightSurface
-                ? new Color4(0.922f, 0.892f, 0.836f, isHovered ? 0.94f : 0.84f)
-                : new Color4(0.10f, 0.12f, 0.18f, 0.42f);
+            ? new Color4(accent.R * 0.65f, accent.G * 0.65f, accent.B * 0.85f, 0.96f)
+            : new Color4(0.10f, 0.12f, 0.18f, 0.42f);
 
         FillEllipseRadialGradient(d2d, cx, cy, radius, radius, topTint, botTint, -radius * 0.28f, -radius * 0.32f);
 
         var rimEllipse = new Ellipse(new Vector2(cx, cy), radius - 0.5f, radius - 0.5f);
         DrawWithLinear3(
             d2d,
-            new GradientStop(0f, new Color4(1f, 1f, 1f, isPrimary ? 0.95f : 0.82f)),
-            new GradientStop(0.55f, new Color4(1f, 1f, 1f, 0.26f)),
-            new GradientStop(1f, new Color4(accent.R, accent.G, accent.B, isPrimary ? 0.72f : (lightSurface ? 0.46f : 0.18f))),
+            new GradientStop(0f, new Color4(1f, 1f, 1f, isPrimary ? 0.95f : 0.78f)),
+            new GradientStop(0.55f, new Color4(1f, 1f, 1f, 0.22f)),
+            new GradientStop(1f, new Color4(accent.R, accent.G, accent.B, isPrimary ? 0.65f : 0.18f)),
             new Vector2(cx - radius, cy - radius),
             new Vector2(cx + radius, cy + radius),
             rimBrush => d2d.DrawEllipse(rimEllipse, rimBrush, isPrimary ? 1.25f : 0.95f));
 
-        DrawArcSegments(d2d, cx, cy, radius - 2.6f, -2.55f, -0.75f, new Color4(1f, 1f, 1f, isPrimary ? 0.55f : 0.42f), 1.1f, 12);
+        DrawArcSegments(d2d, cx, cy, radius - 2.6f, -2.55f, -0.75f, new Color4(1f, 1f, 1f, isPrimary ? 0.55f : 0.38f), 1.1f, 12);
     }
 
     /// <summary>
     /// Apple WWDC25 translucent glass pill capsule housing Close (X) / Minimize (-) / Expand orbs.
     /// </summary>
-    public static void DrawTrafficLightsCapsule(ID2D1DeviceContext d2d, float x, float y, bool showThirdDot = true, bool royalMode = false)
+    public static void DrawTrafficLightsCapsule(ID2D1DeviceContext d2d, float x, float y, bool showThirdDot = true)
     {
         float pillW = showThirdDot ? 74f : 52f;
         float pillH = 26f;
-        if (royalMode)
-        {
-            FillRoundedRectLinearGradient(d2d, x, y, pillW, pillH, 13f,
-                new Color4(0.99f, 0.985f, 0.97f, 0.90f), new Color4(0.93f, 0.90f, 0.85f, 0.86f));
-            DrawRoundedRectBevelBorder(d2d, x, y, pillW, pillH, 13f,
-                new Color4(1f, 1f, 1f, 0.95f), new Color4(RoyalTokens.RoyalGold.R, RoyalTokens.RoyalGold.G, RoyalTokens.RoyalGold.B, 0.48f), 0.95f);
-        }
-        else
-        {
-            FillRoundedRectLinearGradient(d2d, x, y, pillW, pillH, 13f,
-                new Color4(1f, 1f, 1f, 0.22f), new Color4(0.08f, 0.10f, 0.16f, 0.38f));
-            DrawRoundedRectBevelBorder(d2d, x, y, pillW, pillH, 13f,
-                new Color4(1f, 1f, 1f, 0.62f), new Color4(1f, 1f, 1f, 0.12f), 0.95f);
-        }
+        FillRoundedRectLinearGradient(d2d, x, y, pillW, pillH, 13f,
+            new Color4(1f, 1f, 1f, 0.22f), new Color4(0.08f, 0.10f, 0.16f, 0.38f));
+        DrawRoundedRectBevelBorder(d2d, x, y, pillW, pillH, 13f,
+            new Color4(1f, 1f, 1f, 0.62f), new Color4(1f, 1f, 1f, 0.12f), 0.95f);
 
         var cache = GetCache(d2d);
         void DrawOrb(float cx, float cy, Color4 bright, Color4 deep, int glyph)
@@ -731,19 +634,14 @@ public static class CrystalUIHelpers
     public static float DrawLuxuryKeycap(ID2D1DeviceContext d2d, IDWriteFactory dw, string text, float x, float y, float h, UiPalette pal, bool accented = false)
     {
         float w = Math.Max(h + 2f, text.Length * 7.6f + 16f);
-        bool light = IsLightPalette(pal);
-        bool royal = IsRoyalPalette(pal);
-        DrawRoundedRect(d2d, x, y + 1.4f, w, h, 5.5f, new Color4(0.18f, 0.14f, 0.08f, light ? 0.14f : 0.34f));
-        Color4 topFill = accented
-            ? new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, royal ? 0.28f : 0.34f)
-            : (light ? new Color4(0.99f, 0.985f, 0.97f, 0.92f) : new Color4(1f, 1f, 1f, 0.14f));
-        Color4 botFill = accented
-            ? ShiftColor(pal.Accent, 0.78f, 0.22f)
-            : (light ? new Color4(0.92f, 0.89f, 0.84f, 0.88f) : new Color4(0.08f, 0.10f, 0.14f, 0.44f));
+        // Subtle 3D mechanical key step shadow beneath keycap
+        DrawRoundedRect(d2d, x, y + 1.4f, w, h, 5.5f, new Color4(0f, 0f, 0f, 0.34f));
+        Color4 topFill = accented ? new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.34f) : new Color4(1f, 1f, 1f, 0.14f);
+        Color4 botFill = accented ? new Color4(pal.Accent.R * 0.7f, pal.Accent.G * 0.7f, pal.Accent.B * 0.7f, 0.22f) : new Color4(0.08f, 0.10f, 0.14f, 0.44f);
         FillRoundedRectLinearGradient(d2d, x, y, w, h - 1.2f, 5.2f, topFill, botFill);
         DrawRoundedRectBevelBorder(d2d, x, y, w, h - 1.2f, 5.2f,
-            accented ? new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.78f) : new Color4(1f, 1f, 1f, light ? 0.92f : 0.34f),
-            royal ? new Color4(RoyalTokens.RoyalGold.R, RoyalTokens.RoyalGold.G, RoyalTokens.RoyalGold.B, 0.36f) : new Color4(1f, 1f, 1f, 0.08f), 0.85f);
+            accented ? new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.78f) : new Color4(1f, 1f, 1f, 0.34f),
+            new Color4(1f, 1f, 1f, 0.08f), 0.85f);
         DrawTextCrisp(d2d, dw, text, x + 2f, y, w - 4f, h - 1.2f, Math.Clamp(h * 0.46f, 8.8f, 11.2f),
             accented ? pal.PrimaryText : pal.SecondaryText, FontWeight.SemiBold, TextAlignment.Center, ParagraphAlignment.Center, false);
         return w;
@@ -769,14 +667,13 @@ public static class CrystalUIHelpers
         progress01 = Math.Clamp(progress01, 0f, 1f);
         float midMotion = MathF.Sin(progress01 * MathF.PI);
         float velStretch = Math.Clamp(MathF.Abs(velocity) * 0.14f + midMotion * 0.65f, 0f, 0.72f);
-        bool light = IsLightPalette(pal);
 
         Color4 trackTop = new(
             pal.ControlTrack.R + (pal.Accent.R - pal.ControlTrack.R) * progress01,
             pal.ControlTrack.G + (pal.Accent.G - pal.ControlTrack.G) * progress01,
             pal.ControlTrack.B + (pal.Accent.B - pal.ControlTrack.B) * progress01,
             pal.ControlTrack.A + (0.94f - pal.ControlTrack.A) * progress01);
-        Color4 trackBot = ShiftColor(trackTop, 0.76f, trackTop.A);
+        Color4 trackBot = new(trackTop.R * 0.72f, trackTop.G * 0.72f, trackTop.B * 0.78f, trackTop.A);
 
         if (progress01 > 0.12f)
         {
@@ -786,7 +683,7 @@ public static class CrystalUIHelpers
 
         FillRoundedRectLinearGradient(d2d, x, y, width, height, height * 0.5f, trackTop, trackBot);
         DrawRoundedRectBevelBorder(d2d, x, y, width, height, height * 0.5f,
-            new Color4(1f, 1f, 1f, light ? 0.72f : 0.42f), new Color4(pal.HairlineStroke.R, pal.HairlineStroke.G, pal.HairlineStroke.B, 0.28f), 0.9f);
+            new Color4(1f, 1f, 1f, 0.42f), new Color4(1f, 1f, 1f, 0.08f), 0.9f);
 
         float baseDiam = height - 4.4f;
         float knobW = baseDiam * (1f + velStretch * 0.52f);
@@ -796,17 +693,18 @@ public static class CrystalUIHelpers
         float ky = y + (height - knobH) * 0.5f;
         float kr = knobH * 0.5f;
 
-        DrawRoundedRect(d2d, kx, ky + 1.2f, knobW, knobH, kr, new Color4(0.18f, 0.14f, 0.08f, light ? 0.20f : 0.34f));
+        // Soft cast shadow beneath floating crystal droplet
+        DrawRoundedRect(d2d, kx, ky + 1.2f, knobW, knobH, kr, new Color4(0f, 0f, 0f, 0.34f));
 
+        // Translucent frosted lens core when stretching vs luminous crystal orb when settled
         float clarityAlpha = 0.98f - velStretch * 0.38f;
-        Color4 knobTop = new(1f, 1f, 1f, clarityAlpha);
-        Color4 knobBot = light
-            ? new Color4(0.945f, 0.922f, 0.875f, clarityAlpha * 0.96f)
-            : new Color4(0.84f, 0.90f, 0.98f, clarityAlpha * 0.92f);
-        FillRoundedRectLinearGradient(d2d, kx, ky, knobW, knobH, kr, knobTop, knobBot);
+        FillRoundedRectLinearGradient(d2d, kx, ky, knobW, knobH, kr,
+            new Color4(1f, 1f, 1f, clarityAlpha),
+            new Color4(0.84f, 0.90f, 0.98f, clarityAlpha * 0.92f));
         DrawRoundedRectBevelBorder(d2d, kx, ky, knobW, knobH, kr,
-            new Color4(1f, 1f, 1f, 0.96f), new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.45f), 0.95f);
+            new Color4(1f, 1f, 1f, 0.96f), new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.42f), 0.95f);
 
+        // Specular catchlight crescent along top of switch thumb
         FillRoundedRectLinearGradient(d2d, kx + 2f, ky + 1.2f, Math.Max(4f, knobW - 4f), knobH * 0.42f, kr * 0.7f,
             new Color4(1f, 1f, 1f, 0.55f), new Color4(1f, 1f, 1f, 0f));
     }
@@ -852,11 +750,10 @@ public static class CrystalUIHelpers
     {
         value01 = Math.Clamp(value01, 0f, 1f);
         float ty = y - trackHeight * 0.5f;
-        bool light = IsLightPalette(pal);
 
         if (showTicks)
         {
-            var tickBrush = GetCache(d2d).GetSolid(d2d, light ? pal.Divider : new Color4(1f, 1f, 1f, 0.16f));
+            var tickBrush = GetCache(d2d).GetSolid(d2d, new Color4(1f, 1f, 1f, 0.16f));
             for (int t = 0; t <= 8; t++)
             {
                 float tx = x + (w * t / 8f);
@@ -865,15 +762,15 @@ public static class CrystalUIHelpers
             }
         }
 
+        // Recessed channel
         FillRoundedRectLinearGradient(d2d, x, ty, w, trackHeight, trackHeight * 0.5f,
-            light ? new Color4(0.32f, 0.25f, 0.14f, 0.22f) : new Color4(0f, 0f, 0f, 0.32f),
-            light ? new Color4(1f, 1f, 1f, 0.45f) : new Color4(1f, 1f, 1f, 0.12f));
+            new Color4(0f, 0f, 0f, 0.32f), new Color4(1f, 1f, 1f, 0.12f));
         DrawRoundedRectBevelBorder(d2d, x, ty, w, trackHeight, trackHeight * 0.5f,
-            light ? new Color4(0.45f, 0.36f, 0.20f, 0.22f) : new Color4(0f, 0f, 0f, 0.25f),
-            new Color4(1f, 1f, 1f, light ? 0.65f : 0.18f), 0.7f);
+            new Color4(0f, 0f, 0f, 0.25f), new Color4(1f, 1f, 1f, 0.18f), 0.7f);
 
+        // Luminous fiber-optic accent fill
         float fillW = Math.Max(trackHeight, w * value01);
-        Color4 glowLight = LiftColor(pal.Accent, 0.20f, 0.98f);
+        Color4 glowLight = new(Math.Min(1f, pal.Accent.R + 0.22f), Math.Min(1f, pal.Accent.G + 0.22f), Math.Min(1f, pal.Accent.B + 0.22f), 0.98f);
         FillRoundedRectLinearGradient(d2d, x, ty, fillW, trackHeight, trackHeight * 0.5f, glowLight, pal.Accent, vertical: false);
 
         float kx = x + w * value01;
@@ -882,12 +779,12 @@ public static class CrystalUIHelpers
         if (active)
             FillEllipseRadialGradient(d2d, kx, y, 16f, 14f, new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.38f), new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0f));
 
-        DrawRoundedRect(d2d, kx - kw * 0.5f, y - kh * 0.5f + 1.2f, kw, kh, kh * 0.5f, new Color4(0.20f, 0.14f, 0.08f, light ? 0.20f : 0.32f));
+        // Jeweled capsule quartz thumb
+        DrawRoundedRect(d2d, kx - kw * 0.5f, y - kh * 0.5f + 1.2f, kw, kh, kh * 0.5f, new Color4(0f, 0f, 0f, 0.32f));
         FillRoundedRectLinearGradient(d2d, kx - kw * 0.5f, y - kh * 0.5f, kw, kh, kh * 0.5f,
-            new Color4(1f, 1f, 1f, 0.99f),
-            light ? new Color4(0.94f, 0.91f, 0.86f, 0.98f) : new Color4(0.82f, 0.88f, 0.96f, 0.96f));
+            new Color4(1f, 1f, 1f, 0.99f), new Color4(0.82f, 0.88f, 0.96f, 0.96f));
         DrawRoundedRectBevelBorder(d2d, kx - kw * 0.5f, y - kh * 0.5f, kw, kh, kh * 0.5f,
-            new Color4(1f, 1f, 1f, 0.95f), new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.55f), 0.9f);
+            new Color4(1f, 1f, 1f, 0.95f), new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.45f), 0.9f);
     }
 
     public static void DrawPrecisionDial(
@@ -903,8 +800,8 @@ public static class CrystalUIHelpers
         value01 = Math.Clamp(value01, 0f, 1f);
         float startRad = 135f * MathF.PI / 180f;
         float sweepMax = 270f * MathF.PI / 180f;
-        bool light = IsLightPalette(pal);
 
+        // Engraved perimeter tick marks
         var cache = GetCache(d2d);
         var dialBrush = cache.GetSolid(d2d, accent);
         for (int i = 0; i <= 16; i++)
@@ -914,31 +811,30 @@ public static class CrystalUIHelpers
             bool lit = t <= value01 + 0.01f;
             float rIn = radius + 2.5f;
             float rOut = radius + (i % 4 == 0 ? 6.5f : 4.5f);
-            dialBrush.Color = lit
-                ? new Color4(accent.R, accent.G, accent.B, 0.92f)
-                : (light ? new Color4(0.45f, 0.36f, 0.22f, 0.28f) : new Color4(1f, 1f, 1f, 0.18f));
+            dialBrush.Color = lit ? new Color4(accent.R, accent.G, accent.B, 0.90f) : new Color4(1f, 1f, 1f, 0.18f);
             d2d.DrawLine(
                 new Vector2(cx + MathF.Cos(ang) * rIn, cy + MathF.Sin(ang) * rIn),
                 new Vector2(cx + MathF.Cos(ang) * rOut, cy + MathF.Sin(ang) * rOut),
                 dialBrush, i % 4 == 0 ? 1.3f : 0.9f);
         }
 
-        DrawArcSegments(d2d, cx, cy, radius + 0.5f, startRad, startRad + sweepMax, pal.ControlTrack, 2.4f);
+        // Track & active illuminated arc
+        DrawArcSegments(d2d, cx, cy, radius + 0.5f, startRad, startRad + sweepMax, new Color4(1f, 1f, 1f, 0.12f), 2.4f);
         if (value01 > 0.01f)
             DrawArcSegments(d2d, cx, cy, radius + 0.5f, startRad, startRad + sweepMax * value01, accent, 2.6f);
 
-        FillEllipseRadialGradient(d2d, cx, cy + 2f, radius - 1f, radius - 1f, new Color4(0.18f, 0.12f, 0.06f, light ? 0.22f : 0.45f), new Color4(0f, 0f, 0f, 0f));
-        Color4 capLight = light ? new Color4(0.99f, 0.985f, 0.97f, 0.98f) : new Color4(0.24f, 0.28f, 0.36f, 0.96f);
-        Color4 capDark = light ? new Color4(0.89f, 0.85f, 0.79f, 0.98f) : new Color4(0.08f, 0.10f, 0.14f, 0.98f);
-        FillEllipseRadialGradient(d2d, cx, cy, radius - 2.5f, radius - 2.5f, capLight, capDark, -radius * 0.25f, -radius * 0.30f);
-        d2d.DrawEllipse(new Ellipse(new Vector2(cx, cy), radius - 2.8f, radius - 2.8f),
-            cache.GetSolid(d2d, light ? new Color4(accent.R, accent.G, accent.B, 0.45f) : new Color4(1f, 1f, 1f, 0.24f)), 0.9f);
+        // Recessed shadow + machined titanium dial cap
+        FillEllipseRadialGradient(d2d, cx, cy + 2f, radius - 1f, radius - 1f, new Color4(0f, 0f, 0f, 0.45f), new Color4(0f, 0f, 0f, 0f));
+        FillEllipseRadialGradient(d2d, cx, cy, radius - 2.5f, radius - 2.5f,
+            new Color4(0.24f, 0.28f, 0.36f, 0.96f), new Color4(0.08f, 0.10f, 0.14f, 0.98f), -radius * 0.25f, -radius * 0.30f);
+        d2d.DrawEllipse(new Ellipse(new Vector2(cx, cy), radius - 2.8f, radius - 2.8f), cache.GetSolid(d2d, new Color4(1f, 1f, 1f, 0.24f)), 0.9f);
 
+        // Indicator tritium slit
         float needleAng = startRad + sweepMax * value01;
         var p0 = new Vector2(cx + MathF.Cos(needleAng) * (radius * 0.28f), cy + MathF.Sin(needleAng) * (radius * 0.28f));
         var p1 = new Vector2(cx + MathF.Cos(needleAng) * (radius - 4.8f), cy + MathF.Sin(needleAng) * (radius - 4.8f));
-        d2d.DrawLine(p0, p1, cache.GetSolid(d2d, new Color4(accent.R, accent.G, accent.B, 0.50f)), 3.8f);
-        d2d.DrawLine(p0, p1, cache.GetSolid(d2d, light ? RoyalTokens.AntiqueGold : new Color4(1f, 1f, 1f, 0.96f)), 1.8f);
+        d2d.DrawLine(p0, p1, cache.GetSolid(d2d, new Color4(accent.R, accent.G, accent.B, 0.45f)), 3.8f);
+        d2d.DrawLine(p0, p1, cache.GetSolid(d2d, new Color4(1f, 1f, 1f, 0.96f)), 1.8f);
 
         DrawTextCrisp(d2d, dw, valueText, cx - radius - 14f, cy + radius + 5f, (radius + 14f) * 2f, 15f, 10.5f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Center);
         DrawTextCrisp(d2d, dw, label, cx - radius - 14f, cy + radius + 19f, (radius + 14f) * 2f, 13f, 9f, pal.SubtleText, FontWeight.Bold, TextAlignment.Center);
@@ -1019,43 +915,29 @@ public static class CrystalUIHelpers
         float refraction, float dispersion, float edgeGlow, float timeSec,
         UiPalette pal)
     {
-        bool royal = IsRoyalPalette(pal);
-        bool light = IsLightPalette(pal);
-
+        // Recessed obsidian spectrogram chamber
         FillRoundedRectLinearGradient(d2d, x, y, w, h, 12f,
-            royal ? new Color4(0.973f, 0.961f, 0.937f, 0.92f)
-                  : (light ? new Color4(0.95f, 0.96f, 0.98f, 0.85f) : new Color4(0.03f, 0.04f, 0.07f, 0.62f)),
-            royal ? new Color4(0.925f, 0.894f, 0.835f, 0.90f)
-                  : (light ? new Color4(0.88f, 0.91f, 0.95f, 0.82f) : new Color4(0.05f, 0.07f, 0.12f, 0.48f)));
+            new Color4(0.03f, 0.04f, 0.07f, 0.62f), new Color4(0.05f, 0.07f, 0.12f, 0.48f));
         DrawRoundedRectBevelBorder(d2d, x, y, w, h, 12f,
-            new Color4(1f, 1f, 1f, light ? 0.92f : 0.18f),
-            royal ? new Color4(RoyalTokens.RoyalGold.R, RoyalTokens.RoyalGold.G, RoyalTokens.RoyalGold.B, 0.48f) : new Color4(1f, 1f, 1f, 0.05f), 0.9f);
+            new Color4(1f, 1f, 1f, 0.18f), new Color4(1f, 1f, 1f, 0.05f), 0.9f);
 
         float gx = x + 12f, gy = y + 22f, gw = w - 24f, gh = h - 38f;
-        var gridP = GetCache(d2d).GetSolid(d2d, royal
-            ? new Color4(RoyalTokens.RoyalGold.R, RoyalTokens.RoyalGold.G, RoyalTokens.RoyalGold.B, 0.18f)
-            : (light ? new Color4(0.10f, 0.14f, 0.22f, 0.10f) : new Color4(1f, 1f, 1f, 0.07f)));
+        var gridP = GetCache(d2d).GetSolid(d2d, new Color4(1f, 1f, 1f, 0.07f));
         for (int r = 0; r <= 3; r++)
             d2d.DrawLine(new Vector2(gx, gy + gh * r / 3f), new Vector2(gx + gw, gy + gh * r / 3f), gridP, 0.7f);
         for (int c = 0; c <= 6; c++)
             d2d.DrawLine(new Vector2(gx + gw * c / 6f, gy), new Vector2(gx + gw * c / 6f, gy + gh), gridP, 0.7f);
 
-        DrawTextCrisp(d2d, dw, "SPECTRAL DISPERSION & FRESNEL RESPONSE", x + 12f, y + 6f, w - 90f, 14f, 9f, royal ? RoyalTokens.AntiqueGold : pal.Accent, FontWeight.Bold);
+        DrawTextCrisp(d2d, dw, "SPECTRAL DISPERSION & FRESNEL RESPONSE", x + 12f, y + 6f, w - 90f, 14f, 9f, pal.Accent, FontWeight.Bold);
         DrawTextCrisp(d2d, dw, "450–680nm", x + w - 82f, y + 6f, 70f, 14f, 9f, pal.SubtleText, FontWeight.Medium, TextAlignment.Trailing);
 
-        var channels = royal
-            ? new (float Phase, float Spread, Color4 Col)[]
-            {
-                (-0.16f, -0.08f * dispersion, new Color4(0.769f, 0.604f, 0.286f, 0.95f)),
-                ( 0.00f,  0.00f,              new Color4(0.176f, 0.541f, 0.341f, 0.85f)),
-                ( 0.18f,  0.09f * dispersion, new Color4(0.680f, 0.380f, 0.280f, 0.85f))
-            }
-            : new (float Phase, float Spread, Color4 Col)[]
-            {
-                (-0.16f, -0.08f * dispersion, new Color4(0.30f, 0.78f, 1.0f, 0.92f)),
-                ( 0.00f,  0.00f,              new Color4(0.32f, 0.96f, 0.76f, 0.88f)),
-                ( 0.18f,  0.09f * dispersion, new Color4(1.00f, 0.42f, 0.68f, 0.88f))
-            };
+        // Draw 3 layered wavelength dispersion channels (Cyan/Blue, Mint/Green, Rose/Red)
+        var channels = new (float Phase, float Spread, Color4 Col)[]
+        {
+            (-0.16f, -0.08f * dispersion, new Color4(0.30f, 0.78f, 1.0f, 0.92f)),
+            ( 0.00f,  0.00f,              new Color4(0.32f, 0.96f, 0.76f, 0.88f)),
+            ( 0.18f,  0.09f * dispersion, new Color4(1.00f, 0.42f, 0.68f, 0.88f))
+        };
 
         const int pts = 28;
         foreach (var ch in channels)
@@ -1074,9 +956,10 @@ public static class CrystalUIHelpers
             DrawSparklineWithArea(d2d, gx, gy, gw, gh, vals, ch.Col);
         }
 
+        // Animated sampling cursor dot
         float cursorU = 0.5f + 0.42f * MathF.Sin(timeSec * 0.95f);
         float px = gx + gw * cursorU;
-        var curLine = GetCache(d2d).GetSolid(d2d, light ? new Color4(0.54f, 0.39f, 0.18f, 0.38f) : new Color4(1f, 1f, 1f, 0.26f));
+        var curLine = GetCache(d2d).GetSolid(d2d, new Color4(1f, 1f, 1f, 0.26f));
         d2d.DrawLine(new Vector2(px, gy), new Vector2(px, gy + gh), curLine, 1.0f);
         DrawTextCrisp(d2d, dw, "Normal 0°", gx, y + h - 15f, 80f, 12f, 8.5f, pal.SubtleText);
         DrawTextCrisp(d2d, dw, "Grazing 90°", gx + gw - 80f, y + h - 15f, 80f, 12f, 8.5f, pal.SubtleText, FontWeight.Regular, TextAlignment.Trailing);
@@ -1199,11 +1082,12 @@ public static class CrystalUIHelpers
         d2d.DrawBitmap(bmp, dst, 1f, Vortice.Direct2D1.InterpolationMode.HighQualityCubic, src, null);
     }
 
-    // Royal Edition: original porcelain and satin-gold vector artwork.
-    public static Color4 RoyalGold => RoyalTokens.AntiqueGold;
-    public static Color4 RoyalPearl => RoyalTokens.Pearl;
+    private static readonly Color4 KeptButtonAntiqueGold = new(0.537f, 0.388f, 0.180f, 1f);
+    private static readonly Color4 KeptButtonWarmIvory = new(0.992f, 0.980f, 0.945f, 1f);
+    private static readonly Color4 KeptButtonPorcelain = new(0.929f, 0.910f, 0.878f, 1f);
+    private static readonly Color4 KeptButtonPearl = new(0.973f, 0.965f, 0.953f, 1f);
 
-    private static void DrawRoyalPlate(ID2D1DeviceContext d2d, float x, float y, float s)
+    private static void DrawKeptDockButtonPlate(ID2D1DeviceContext d2d, float x, float y, float s)
     {
         float r = s * 0.24f;
         DrawRoundedRect(d2d, x, y + s * 0.035f, s, s, r, new Color4(0.30f, 0.22f, 0.11f, 0.14f));
@@ -1214,90 +1098,91 @@ public static class CrystalUIHelpers
     }
 
     public static void DrawLuxuryFileManagerIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "royal-files-v3", x, y, size, (ctx, px, py, s) =>
+        => DrawCachedLuxuryIcon(d2d, "files-btn-v3", x, y, size, (ctx, px, py, s) =>
         {
-            DrawRoyalPlate(ctx, px, py, s);
+            DrawKeptDockButtonPlate(ctx, px, py, s);
             float pad = s * 0.14f;
             float ix = px + pad, iy = py + pad, iw = s - pad * 2f, ih = s - pad * 2f;
             float r = iw * 0.18f;
-            // Left brushed satin-gold architectural spine (original geometric split mark, never Finder face)
             FillRoundedRectLinearGradient(ctx, ix, iy, iw * 0.50f, ih, r,
-                new Color4(0.84f, 0.66f, 0.31f, 1f), RoyalTokens.AntiqueGold);
-            // Right porcelain archive pane with gold outline & horizontal ledger strokes
+                new Color4(0.84f, 0.66f, 0.31f, 1f), KeptButtonAntiqueGold);
             FillRoundedRectLinearGradient(ctx, ix + iw * 0.48f, iy, iw * 0.52f, ih, r,
-                RoyalTokens.WarmIvory, RoyalTokens.Porcelain);
+                KeptButtonWarmIvory, KeptButtonPorcelain);
             var cap = GetCache(ctx).GetRoundCap(ctx.Factory);
             ctx.DrawLine(new Vector2(ix + iw * 0.49f, iy + ih * 0.14f), new Vector2(ix + iw * 0.49f, iy + ih * 0.86f),
-                GetCache(ctx).GetSolid(ctx, RoyalTokens.Pearl), Math.Max(1.5f, s * 0.025f), cap);
-            DrawRoundedRect(ctx, ix, iy, iw, ih, r, new Color4(0f, 0f, 0f, 0f), RoyalTokens.AntiqueGold, Math.Max(1.2f, s * 0.032f));
-            // Left geometric folder tab + right architectural document lines
-            DrawRoundedRect(ctx, ix + iw * 0.14f, iy + ih * 0.26f, iw * 0.22f, ih * 0.14f, iw * 0.05f, RoyalTokens.WarmIvory);
+                GetCache(ctx).GetSolid(ctx, KeptButtonPearl), Math.Max(1.5f, s * 0.025f), cap);
+            DrawRoundedRect(ctx, ix, iy, iw, ih, r, new Color4(0f, 0f, 0f, 0f), KeptButtonAntiqueGold, Math.Max(1.2f, s * 0.032f));
+            DrawRoundedRect(ctx, ix + iw * 0.14f, iy + ih * 0.26f, iw * 0.22f, ih * 0.14f, iw * 0.05f, KeptButtonWarmIvory);
             ctx.DrawLine(new Vector2(ix + iw * 0.60f, iy + ih * 0.36f), new Vector2(ix + iw * 0.84f, iy + ih * 0.36f),
-                GetCache(ctx).GetSolid(ctx, RoyalTokens.AntiqueGold), Math.Max(1.2f, s * 0.034f), cap);
+                GetCache(ctx).GetSolid(ctx, KeptButtonAntiqueGold), Math.Max(1.2f, s * 0.034f), cap);
             ctx.DrawLine(new Vector2(ix + iw * 0.60f, iy + ih * 0.52f), new Vector2(ix + iw * 0.80f, iy + ih * 0.52f),
-                GetCache(ctx).GetSolid(ctx, RoyalTokens.AntiqueGold), Math.Max(1.2f, s * 0.034f), cap);
+                GetCache(ctx).GetSolid(ctx, KeptButtonAntiqueGold), Math.Max(1.2f, s * 0.034f), cap);
             ctx.DrawLine(new Vector2(ix + iw * 0.60f, iy + ih * 0.68f), new Vector2(ix + iw * 0.76f, iy + ih * 0.68f),
-                GetCache(ctx).GetSolid(ctx, RoyalTokens.AntiqueGold), Math.Max(1.2f, s * 0.034f), cap);
-        });
-
-    public static void DrawLuxuryLauncherIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "royal-launcher-v2", x, y, size, (ctx, px, py, s) =>
-        {
-            DrawRoyalPlate(ctx, px, py, s);
-            float tile = s * 0.21f;
-            float gap = s * 0.08f;
-            float x0 = px + (s - tile * 2f - gap) * 0.5f;
-            float y0 = py + (s - tile * 2f - gap) * 0.5f;
-            float r = tile * 0.26f;
-            for (int row = 0; row < 2; row++)
-            for (int col = 0; col < 2; col++)
-            {
-                float tx = x0 + col * (tile + gap);
-                float ty = y0 + row * (tile + gap);
-                FillRoundedRectLinearGradient(ctx, tx, ty, tile, tile, r,
-                    new Color4(0.83f, 0.65f, 0.32f, 1f), RoyalTokens.AntiqueGold);
-                DrawRoundedRectBevelBorder(ctx, tx, ty, tile, tile, r,
-                    new Color4(1f, 0.96f, 0.85f, 0.72f), RoyalTokens.AntiqueGold, Math.Max(1f, s * 0.015f));
-            }
+                GetCache(ctx).GetSolid(ctx, KeptButtonAntiqueGold), Math.Max(1.2f, s * 0.034f), cap);
         });
 
     public static void DrawLuxuryDesktopIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "royal-desktop-v2", x, y, size, (ctx, px, py, s) =>
+        => DrawCachedLuxuryIcon(d2d, "desktop-btn-v2", x, y, size, (ctx, px, py, s) =>
         {
-            DrawRoyalPlate(ctx, px, py, s);
-            DrawDesktopHomeIcon(ctx, px + s * 0.5f, py + s * 0.51f, s * 0.66f, RoyalTokens.AntiqueGold);
+            DrawKeptDockButtonPlate(ctx, px, py, s);
+            DrawDesktopHomeIcon(ctx, px + s * 0.5f, py + s * 0.51f, s * 0.66f, KeptButtonAntiqueGold);
         });
 
     public static void DrawLuxuryExposeIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "royal-expose-v2", x, y, size, (ctx, px, py, s) =>
-        {
-            DrawRoyalPlate(ctx, px, py, s);
-            float w = s * 0.42f, h = s * 0.31f, r = s * 0.065f, stroke = s * 0.042f;
-            DrawRoundedRect(ctx, px + s * 0.20f, py + s * 0.24f, w, h, r, RoyalPearl, RoyalTokens.AntiqueGold, stroke);
-            FillRoundedRectLinearGradient(ctx, px + s * 0.36f, py + s * 0.41f, w, h, r,
-                RoyalTokens.WarmIvory, RoyalTokens.Porcelain);
-            DrawRoundedRect(ctx, px + s * 0.36f, py + s * 0.41f, w, h, r, new Color4(0f, 0f, 0f, 0f), RoyalTokens.AntiqueGold, stroke);
-        });
+        => DrawCachedLuxuryIcon(d2d, "expose", x, y, size, DrawLuxuryExposeIconCore);
 
-    public static void DrawLuxuryClockIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "royal-clock-v2", x, y, size, (ctx, px, py, s) =>
-        {
-            DrawRoyalPlate(ctx, px, py, s);
-            float cx = px + s * 0.5f, cy = py + s * 0.5f, r = s * 0.27f;
-            float stroke = Math.Max(1.4f, s * 0.045f);
-            var cache = GetCache(ctx);
-            var brush = cache.GetSolid(ctx, RoyalTokens.AntiqueGold);
-            var cap = cache.GetRoundCap(ctx.Factory);
-            ctx.DrawEllipse(new Ellipse(new Vector2(cx, cy), r, r), brush, stroke);
-            ctx.FillEllipse(new Ellipse(new Vector2(cx, cy), stroke * 0.68f, stroke * 0.68f), brush);
-            ctx.DrawLine(new Vector2(cx, cy), new Vector2(cx, cy - r * 0.56f), brush, stroke * 0.92f, cap);
-            ctx.DrawLine(new Vector2(cx, cy), new Vector2(cx + r * 0.44f, cy + r * 0.26f), brush, stroke * 0.92f, cap);
-        });
+    private static void DrawLuxuryExposeIconCore(ID2D1DeviceContext d2d, float x, float y, float size)
+    {
+        DrawLuxurySquirclePlate(
+            d2d, x, y, size,
+            new Color4(0.18f, 0.36f, 0.88f, 0.98f),
+            new Color4(0.12f, 0.20f, 0.56f, 0.98f),
+            new Color4(0.08f, 0.10f, 0.30f, 0.99f),
+            new Color4(0.45f, 0.78f, 1.0f, 0.28f));
+
+        // 1. Back-left slate window
+        float w1 = size * 0.36f, h1 = size * 0.30f;
+        float x1 = x + size * 0.14f, y1 = y + size * 0.18f;
+        DrawRoundedRect(d2d, x1, y1 + 1.5f, w1, h1, size * 0.06f, new Color4(0f, 0f, 0f, 0.32f));
+        FillRoundedRectLinearGradient(d2d, x1, y1, w1, h1, size * 0.06f,
+            new Color4(0.54f, 0.82f, 0.98f, 0.78f), new Color4(0.28f, 0.46f, 0.76f, 0.82f));
+        DrawRoundedRectBevelBorder(d2d, x1, y1, w1, h1, size * 0.06f, new Color4(1f, 1f, 1f, 0.65f), new Color4(1f, 1f, 1f, 0.15f), 0.8f);
+
+        // 2. Back-right violet window
+        float w2 = size * 0.36f, h2 = size * 0.30f;
+        float x2 = x + size * 0.50f, y2 = y + size * 0.22f;
+        DrawRoundedRect(d2d, x2, y2 + 1.5f, w2, h2, size * 0.06f, new Color4(0f, 0f, 0f, 0.32f));
+        FillRoundedRectLinearGradient(d2d, x2, y2, w2, h2, size * 0.06f,
+            new Color4(0.76f, 0.62f, 1.00f, 0.82f), new Color4(0.40f, 0.28f, 0.70f, 0.86f));
+        DrawRoundedRectBevelBorder(d2d, x2, y2, w2, h2, size * 0.06f, new Color4(1f, 1f, 1f, 0.68f), new Color4(1f, 1f, 1f, 0.16f), 0.8f);
+
+        // 3. Hero foreground active glass pane with ambient halo & traffic-light chrome
+        float w3 = size * 0.56f, h3 = size * 0.44f;
+        float x3 = x + size * 0.22f, y3 = y + size * 0.40f;
+        FillEllipseRadialGradient(d2d, x3 + w3 * 0.5f, y3 + h3 * 0.5f, w3 * 0.7f, h3 * 0.7f,
+            new Color4(0.30f, 0.86f, 1.0f, 0.34f), new Color4(0.30f, 0.86f, 1.0f, 0f));
+        DrawRoundedRect(d2d, x3, y3 + 2.2f, w3, h3, size * 0.075f, new Color4(0f, 0f, 0f, 0.44f));
+        FillRoundedRectLinearGradient(d2d, x3, y3, w3, h3, size * 0.075f,
+            new Color4(0.96f, 0.99f, 1.00f, 0.95f), new Color4(0.68f, 0.86f, 0.98f, 0.88f));
+        DrawRoundedRectBevelBorder(d2d, x3, y3, w3, h3, size * 0.075f, new Color4(1f, 1f, 1f, 0.95f), new Color4(0.30f, 0.86f, 1f, 0.6f), 1.1f);
+
+        // Micro traffic lights + miniature content skeleton inside Hero Window
+        float dotR = Math.Max(1.1f, size * 0.024f);
+        float dy = y3 + size * 0.068f;
+        var luxCache = GetCache(d2d);
+        d2d.FillEllipse(new Ellipse(new Vector2(x3 + size * 0.07f, dy), dotR, dotR), luxCache.GetSolid(d2d, new Color4(1f, 0.37f, 0.34f, 0.95f)));
+        d2d.FillEllipse(new Ellipse(new Vector2(x3 + size * 0.13f, dy), dotR, dotR), luxCache.GetSolid(d2d, new Color4(1f, 0.74f, 0.18f, 0.95f)));
+        d2d.FillEllipse(new Ellipse(new Vector2(x3 + size * 0.19f, dy), dotR, dotR), luxCache.GetSolid(d2d, new Color4(0.18f, 0.82f, 0.44f, 0.95f)));
+
+        DrawRoundedRect(d2d, x3 + size * 0.07f, y3 + h3 * 0.34f, w3 * 0.36f, h3 * 0.48f, 2f, new Color4(0.16f, 0.42f, 0.84f, 0.28f));
+        DrawRoundedRect(d2d, x3 + w3 * 0.50f, y3 + h3 * 0.34f, w3 * 0.38f, h3 * 0.18f, 1.5f, new Color4(0.12f, 0.24f, 0.48f, 0.32f));
+        DrawRoundedRect(d2d, x3 + w3 * 0.50f, y3 + h3 * 0.60f, w3 * 0.28f, h3 * 0.18f, 1.5f, new Color4(0.12f, 0.24f, 0.48f, 0.24f));
+    }
 
     public static void DrawLuxuryGlassLabIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "royal-gear-v3", x, y, size, (ctx, px, py, s) =>
+        => DrawCachedLuxuryIcon(d2d, "glasslab-btn-v3", x, y, size, (ctx, px, py, s) =>
         {
-            DrawRoyalPlate(ctx, px, py, s);
+            DrawKeptDockButtonPlate(ctx, px, py, s);
             float cx = px + s * 0.5f, cy = py + s * 0.5f;
             float rOuter = s * 0.33f;
             float rRoot = s * 0.235f;
@@ -1330,174 +1215,57 @@ public static class CrystalUIHelpers
                 sink.Close();
             }
 
-            DrawWithLinear2(ctx, new Color4(0.84f, 0.66f, 0.32f, 1f), RoyalTokens.AntiqueGold, 0f, 1f,
+            DrawWithLinear2(ctx, new Color4(0.84f, 0.66f, 0.32f, 1f), KeptButtonAntiqueGold, 0f, 1f,
                 new Vector2(cx - rOuter, cy - rOuter), new Vector2(cx + rOuter, cy + rOuter),
                 brush => ctx.FillGeometry(gearPath, brush));
 
-            ctx.FillEllipse(new Ellipse(new Vector2(cx, cy), s * 0.145f, s * 0.145f), GetCache(ctx).GetSolid(ctx, RoyalTokens.WarmIvory));
-            ctx.DrawEllipse(new Ellipse(new Vector2(cx, cy), s * 0.095f, s * 0.095f), GetCache(ctx).GetSolid(ctx, RoyalTokens.AntiqueGold), Math.Max(1.6f, s * 0.044f));
-            ctx.FillEllipse(new Ellipse(new Vector2(cx, cy), s * 0.056f, s * 0.056f), GetCache(ctx).GetSolid(ctx, RoyalTokens.WarmIvory));
+            ctx.FillEllipse(new Ellipse(new Vector2(cx, cy), s * 0.145f, s * 0.145f), GetCache(ctx).GetSolid(ctx, KeptButtonWarmIvory));
+            ctx.DrawEllipse(new Ellipse(new Vector2(cx, cy), s * 0.095f, s * 0.095f), GetCache(ctx).GetSolid(ctx, KeptButtonAntiqueGold), Math.Max(1.6f, s * 0.044f));
+            ctx.FillEllipse(new Ellipse(new Vector2(cx, cy), s * 0.056f, s * 0.056f), GetCache(ctx).GetSolid(ctx, KeptButtonWarmIvory));
         });
 
     public static void DrawLuxuryFolderStackIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "royal-stack-v2", x, y, size, (ctx, px, py, s) =>
-        {
-            DrawRoyalPlate(ctx, px, py, s);
-            var brush = GetCache(ctx).GetSolid(ctx, RoyalTokens.AntiqueGold);
-            var cap = GetCache(ctx).GetRoundCap(ctx.Factory);
-            float cx = px + s * 0.5f, cy = py + s * 0.45f, t = s * 0.048f;
-            ctx.DrawLine(new Vector2(cx, cy - s * 0.20f), new Vector2(cx, cy + s * 0.13f), brush, t, cap);
-            ctx.DrawLine(new Vector2(cx - s * 0.12f, cy + s * 0.01f), new Vector2(cx, cy + s * 0.13f), brush, t, cap);
-            ctx.DrawLine(new Vector2(cx + s * 0.12f, cy + s * 0.01f), new Vector2(cx, cy + s * 0.13f), brush, t, cap);
-            float l = px + s * 0.22f, r = px + s * 0.78f, bottom = py + s * 0.76f;
-            ctx.DrawLine(new Vector2(l, py + s * 0.59f), new Vector2(l, bottom), brush, t, cap);
-            ctx.DrawLine(new Vector2(l, bottom), new Vector2(r, bottom), brush, t, cap);
-            ctx.DrawLine(new Vector2(r, bottom), new Vector2(r, py + s * 0.59f), brush, t, cap);
-        });
+        => DrawCachedLuxuryIcon(d2d, "folderstack", x, y, size, DrawLuxuryFolderStackIconCore);
 
-    /// <summary>
-    /// Standalone faceted 3D Royal Crystal diamond icon (Dock right-hand power/command crystal in Figure 3).
-    /// </summary>
-    public static void DrawLuxuryCrystalIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "royal-diamond-v3", x, y, size, (ctx, px, py, s) =>
-        {
-            float cx = px + s * 0.5f, cy = py + s * 0.5f;
-            float rx = s * 0.30f, ry = s * 0.44f;
-            FillEllipseRadialGradient(ctx, cx, cy, s * 0.46f, s * 0.50f,
-                new Color4(0.95f, 0.85f, 0.58f, 0.34f), new Color4(0.95f, 0.85f, 0.58f, 0f));
-
-            var top = new Vector2(cx, cy - ry);
-            var bot = new Vector2(cx, cy + ry);
-            var farL = new Vector2(cx - rx, cy - ry * 0.02f);
-            var farR = new Vector2(cx + rx, cy - ry * 0.02f);
-            var midT = new Vector2(cx, cy - ry * 0.16f);
-            var midB = new Vector2(cx, cy + ry * 0.18f);
-            var innerL = new Vector2(cx - rx * 0.38f, cy);
-            var innerR = new Vector2(cx + rx * 0.38f, cy);
-
-            // Outer facets
-            FillPolygonGradient(ctx, new[] { top, farL, innerL, midT }, RoyalTokens.WarmIvory, RoyalTokens.Champagne, top, farL);
-            FillPolygonGradient(ctx, new[] { top, midT, innerR, farR }, RoyalTokens.RoyalGold, RoyalTokens.AntiqueGold, top, farR);
-            FillPolygonGradient(ctx, new[] { innerL, farL, bot, midB }, RoyalTokens.Champagne, RoyalTokens.RoyalGold, farL, bot);
-            FillPolygonGradient(ctx, new[] { innerR, midB, bot, farR }, RoyalTokens.RoyalGold, RoyalTokens.DeepUmber, midB, bot);
-            // Central vertical gem face
-            FillPolygonGradient(ctx, new[] { midT, innerL, midB, innerR }, RoyalTokens.Pearl, RoyalTokens.Champagne, innerL, innerR);
-
-            var lightRim = new Color4(0.99f, 0.96f, 0.84f, 0.94f);
-            var goldEdge = new Color4(0.54f, 0.39f, 0.18f, 0.78f);
-            float t = Math.Max(1.0f, s * 0.015f);
-            DrawSolidLine(ctx, top, innerL, lightRim, t);
-            DrawSolidLine(ctx, top, midT, lightRim, t);
-            DrawSolidLine(ctx, innerL, innerR, lightRim, t * 0.9f);
-            DrawSolidLine(ctx, bot, farL, lightRim, t);
-            DrawSolidLine(ctx, farL, top, lightRim, t);
-            DrawSolidLine(ctx, midT, midB, goldEdge, t * 0.8f);
-            DrawSolidLine(ctx, top, farR, goldEdge, t);
-            DrawSolidLine(ctx, farR, bot, goldEdge, t);
-        });
-
-    private static void DrawFacetedShard(
-        ID2D1DeviceContext ctx,
-        Vector2 apex, Vector2 baseTip, Vector2 shoulderL, Vector2 shoulderR, Vector2 spine)
+    private static void DrawLuxuryFolderStackIconCore(ID2D1DeviceContext d2d, float x, float y, float size)
     {
-        FillPolygonGradient(ctx, new[] { apex, shoulderL, baseTip, spine },
-            RoyalTokens.WarmIvory, RoyalTokens.Champagne, apex, baseTip);
-        FillPolygonGradient(ctx, new[] { apex, spine, baseTip, shoulderR },
-            RoyalTokens.RoyalGold, RoyalTokens.AntiqueGold, apex, shoulderR);
-        var lightEdge = new Color4(1f, 0.98f, 0.92f, 0.92f);
-        var goldEdge = new Color4(0.54f, 0.39f, 0.18f, 0.80f);
-        float sw = Math.Max(0.9f, Vector2.Distance(apex, baseTip) * 0.014f);
-        DrawSolidLine(ctx, apex, shoulderL, lightEdge, sw);
-        DrawSolidLine(ctx, shoulderL, baseTip, lightEdge, sw);
-        DrawSolidLine(ctx, apex, spine, lightEdge, sw);
-        DrawSolidLine(ctx, shoulderL, shoulderR, lightEdge, sw * 0.75f);
-        DrawSolidLine(ctx, spine, baseTip, goldEdge, sw);
-        DrawSolidLine(ctx, apex, shoulderR, goldEdge, sw);
-        DrawSolidLine(ctx, shoulderR, baseTip, goldEdge, sw);
+        DrawLuxurySquirclePlate(
+            d2d, x, y, size,
+            new Color4(0.18f, 0.52f, 0.96f, 0.98f),
+            new Color4(0.11f, 0.34f, 0.78f, 0.98f),
+            new Color4(0.08f, 0.18f, 0.48f, 0.99f),
+            new Color4(0.55f, 0.88f, 1f, 0.25f));
+
+        float fx = x + size * 0.16f;
+        float fy = y + size * 0.24f;
+        float fw = size * 0.68f;
+        float fh = size * 0.54f;
+
+        // Back folder plate with sculpted tab
+        FillRoundedRectLinearGradient(d2d, fx, fy, fw * 0.42f, fh * 0.26f, size * 0.05f,
+            new Color4(0.45f, 0.82f, 1f, 0.95f), new Color4(0.22f, 0.58f, 0.94f, 0.95f));
+        FillRoundedRectLinearGradient(d2d, fx, fy + fh * 0.12f, fw, fh * 0.84f, size * 0.07f,
+            new Color4(0.42f, 0.78f, 1f, 0.92f), new Color4(0.18f, 0.46f, 0.86f, 0.96f));
+
+        // Peeking frosted document sheets fanned at top edge
+        DrawRoundedRect(d2d, fx + fw * 0.10f, fy + fh * 0.06f, fw * 0.80f, fh * 0.34f, size * 0.04f,
+            new Color4(1f, 1f, 1f, 0.85f), new Color4(1f, 1f, 1f, 0.95f), 0.7f);
+        DrawRoundedRect(d2d, fx + fw * 0.16f, fy + fh * 0.12f, fw * 0.72f, fh * 0.34f, size * 0.04f,
+            new Color4(0.92f, 0.97f, 1f, 0.96f));
+
+        // Glossy glass front folder pocket with drop shadow and bevel highlight
+        float pY = fy + fh * 0.24f;
+        float pH = fh * 0.74f;
+        DrawRoundedRect(d2d, fx, pY + 2f, fw, pH, size * 0.075f, new Color4(0f, 0f, 0f, 0.30f));
+        FillRoundedRectLinearGradient(d2d, fx, pY, fw, pH, size * 0.075f,
+            new Color4(0.62f, 0.92f, 1f, 0.94f), new Color4(0.22f, 0.58f, 0.96f, 0.96f));
+        DrawRoundedRectBevelBorder(d2d, fx, pY, fw, pH, size * 0.075f,
+            new Color4(1f, 1f, 1f, 0.90f), new Color4(1f, 1f, 1f, 0.22f), 0.95f);
+
+        // Engraved subtle lines on front pocket
+        DrawRoundedRect(d2d, fx + fw * 0.28f, pY + pH * 0.45f, fw * 0.44f, Math.Max(1.6f, size * 0.036f), 1.5f,
+            new Color4(1f, 1f, 1f, 0.42f));
     }
-
-    /// <summary>
-    /// Signature Royal 3-Crystal Crown Emblem + Gold Orbital Ring matching Figure 4 / Figure 2.
-    /// </summary>
-    public static void DrawRoyalCrownEmblem(ID2D1DeviceContext d2d, float cx, float cy, float size)
-        => DrawCachedLuxuryIcon(d2d, "royal-crown-emblem-v3", cx - size * 0.5f, cy - size * 0.5f, size, (ctx, px, py, s) =>
-        {
-            float mCx = px + s * 0.50f;
-            float mCy = py + s * 0.52f;
-            float u = s / 100f;
-
-            FillEllipseRadialGradient(ctx, mCx, mCy - 6f * u, 48f * u, 46f * u,
-                new Color4(0.96f, 0.86f, 0.62f, 0.42f), new Color4(0.96f, 0.86f, 0.62f, 0f));
-
-            var orbCenter = new Vector2(mCx + 1.5f * u, mCy + 5f * u);
-            float orbA = 50f * u, orbB = 12f * u;
-            float tilt = -14.5f * MathF.PI / 180f;
-            float cosT = MathF.Cos(tilt), sinT = MathF.Sin(tilt);
-            Vector2 OrbitPt(float ang)
-            {
-                float lx = orbA * MathF.Cos(ang);
-                float ly = orbB * MathF.Sin(ang);
-                return new Vector2(orbCenter.X + lx * cosT - ly * sinT, orbCenter.Y + lx * sinT + ly * cosT);
-            }
-
-            void DrawOrbitArc(float a0, float a1, Color4 c, float thick)
-            {
-                using var path = ctx.Factory.CreatePathGeometry();
-                using (var sink = path.Open())
-                {
-                    const int segs = 32;
-                    for (int i = 0; i <= segs; i++)
-                    {
-                        var pt = OrbitPt(a0 + (a1 - a0) * (i / (float)segs));
-                        if (i == 0) sink.BeginFigure(pt, FigureBegin.Hollow);
-                        else sink.AddLine(pt);
-                    }
-                    sink.EndFigure(FigureEnd.Open);
-                    sink.Close();
-                }
-                var cache = GetCache(ctx);
-                ctx.DrawGeometry(path, cache.GetSolid(ctx, c), thick, cache.GetRoundCap(ctx.Factory));
-            }
-
-            // Back half of golden orbital ring behind crystals
-            DrawOrbitArc(MathF.PI * 1.02f, MathF.PI * 1.98f, new Color4(0.84f, 0.66f, 0.31f, 0.88f), 2.3f * u);
-
-            var root = new Vector2(mCx, mCy + 34f * u);
-            // Left tilted crystal
-            DrawFacetedShard(ctx,
-                apex: new Vector2(mCx - 31f * u, mCy - 18f * u),
-                baseTip: new Vector2(mCx - 4f * u, mCy + 30f * u),
-                shoulderL: new Vector2(mCx - 25f * u, mCy + 6f * u),
-                shoulderR: new Vector2(mCx - 9f * u, mCy - 6f * u),
-                spine: new Vector2(mCx - 17f * u, mCy + 2f * u));
-
-            // Right tilted crystal
-            DrawFacetedShard(ctx,
-                apex: new Vector2(mCx + 30f * u, mCy - 15f * u),
-                baseTip: new Vector2(mCx + 4f * u, mCy + 30f * u),
-                shoulderL: new Vector2(mCx + 9f * u, mCy - 5f * u),
-                shoulderR: new Vector2(mCx + 24f * u, mCy + 8f * u),
-                spine: new Vector2(mCx + 16f * u, mCy + 3f * u));
-
-            // Center tall crown crystal
-            DrawFacetedShard(ctx,
-                apex: new Vector2(mCx, mCy - 42f * u),
-                baseTip: root,
-                shoulderL: new Vector2(mCx - 17f * u, mCy - 4f * u),
-                shoulderR: new Vector2(mCx + 17f * u, mCy - 4f * u),
-                spine: new Vector2(mCx, mCy - 4f * u));
-
-            // Front sweep of golden orbital ring across lower crown with specular glints
-            DrawOrbitArc(-0.06f, MathF.PI + 0.06f, RoyalTokens.AntiqueGold, 3.2f * u);
-            DrawOrbitArc(0.05f, MathF.PI - 0.05f, RoyalTokens.Champagne, 1.5f * u);
-
-            var sparkleL = OrbitPt(MathF.PI * 1.12f);
-            var sparkleR = OrbitPt(-0.10f);
-            FillEllipseRadialGradient(ctx, sparkleL.X, sparkleL.Y, 6f * u, 6f * u,
-                new Color4(1f, 0.98f, 0.90f, 0.90f), new Color4(1f, 0.98f, 0.90f, 0f));
-            FillEllipseRadialGradient(ctx, sparkleR.X, sparkleR.Y, 6f * u, 6f * u,
-                new Color4(1f, 0.98f, 0.90f, 0.90f), new Color4(1f, 0.98f, 0.90f, 0f));
-        });
 
     // ---- Upgraded Precision Direct2D Vector Iconography ----
 
@@ -1505,21 +1273,23 @@ public static class CrystalUIHelpers
     {
         float r = size * 0.50f;
         var apex = new Vector2(cx, cy - r * 0.98f);
-        var topL = new Vector2(cx - r * 0.72f, cy - r * 0.10f);
-        var topR = new Vector2(cx + r * 0.72f, cy - r * 0.10f);
-        var midL = new Vector2(cx - r * 0.28f, cy - r * 0.06f);
-        var midR = new Vector2(cx + r * 0.28f, cy - r * 0.06f);
-        var keel = new Vector2(cx, cy + r * 0.96f);
+        var topL = new Vector2(cx - r * 0.84f, cy - r * 0.18f);
+        var topR = new Vector2(cx + r * 0.84f, cy - r * 0.18f);
+        var midL = new Vector2(cx - r * 0.34f, cy - r * 0.12f);
+        var midR = new Vector2(cx + r * 0.34f, cy - r * 0.12f);
+        var keel = new Vector2(cx, cy + r * 0.94f);
+        var botL = new Vector2(cx - r * 0.50f, cy + r * 0.82f);
+        var botR = new Vector2(cx + r * 0.50f, cy + r * 0.82f);
 
-        FillPolygonGradient(d2d, new[] { apex, topL, keel, topR },
-            new Color4(color.R, color.G, color.B, color.A * 0.42f),
-            new Color4(color.R * 0.72f, color.G * 0.72f, color.B * 0.72f, color.A * 0.16f),
+        FillPolygonGradient(d2d, new[] { apex, topL, botL, keel, botR, topR },
+            new Color4(color.R, color.G, color.B, color.A * 0.38f),
+            new Color4(color.R, color.G, color.B, color.A * 0.14f),
             apex, keel, color, 1.25f);
         FillPolygonGradient(d2d, new[] { apex, midL, keel, midR },
-            new Color4(1f, 0.98f, 0.92f, color.A * 0.55f),
-            new Color4(color.R, color.G, color.B, color.A * 0.24f),
+            new Color4(1f, 1f, 1f, color.A * 0.45f),
+            new Color4(color.R, color.G, color.B, color.A * 0.20f),
             apex, keel);
-        var edgeB = GetCache(d2d).GetSolid(d2d, new Color4(color.R, color.G, color.B, color.A * 0.78f));
+        var edgeB = GetCache(d2d).GetSolid(d2d, new Color4(color.R, color.G, color.B, color.A * 0.72f));
         d2d.DrawLine(topL, topR, edgeB, 0.9f);
         d2d.DrawLine(apex, midL, edgeB, 0.8f);
         d2d.DrawLine(apex, midR, edgeB, 0.8f);
@@ -1721,39 +1491,37 @@ public static class CrystalUIHelpers
 
     public static void DrawMoonIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
     {
-        float r = size * 0.41f;
+        float r = size * 0.40f;
         using var path = d2d.Factory.CreatePathGeometry();
         using (var sink = path.Open())
         {
-            // Outer arc spanning right-bottom -> left belly -> top-right (C-shaped crescent facing upper-right)
-            const int segs = 24;
-            const float startDeg = 52f;
-            const float endDeg = 296f;
+            // Clean crescent moon using point-sampled arcs
+            const int segs = 20;
+            var pts = new List<Vector2>();
             for (int i = 0; i <= segs; i++)
             {
-                float a = (startDeg + (endDeg - startDeg) * (i / (float)segs)) * MathF.PI / 180f;
-                var pt = new Vector2(cx + MathF.Cos(a) * r, cy + MathF.Sin(a) * r);
-                if (i == 0) sink.BeginFigure(pt, FigureBegin.Filled);
-                else sink.AddLine(pt);
+                float a = (-65f + i * (255f / segs)) * MathF.PI / 180f;
+                pts.Add(new Vector2(cx + MathF.Cos(a) * r, cy + MathF.Sin(a) * r));
             }
-            // Inner cutout arc returning from top-right tip to bottom-right tip
-            float ix = cx + r * 0.42f;
-            float iy = cy - r * 0.14f;
-            float ir = r * 0.78f;
-            const float inStartDeg = 278f;
-            const float inEndDeg = 76f;
-            for (int i = 0; i <= segs; i++)
+            for (int i = segs; i >= 0; i--)
             {
-                float a = (inStartDeg + (inEndDeg - inStartDeg) * (i / (float)segs)) * MathF.PI / 180f;
-                sink.AddLine(new Vector2(ix + MathF.Cos(a) * ir, iy + MathF.Sin(a) * ir));
+                float t = i / (float)segs;
+                float a = (-65f + t * 255f) * MathF.PI / 180f;
+                float innerR = r * (0.48f + 0.52f * MathF.Abs(t - 0.5f) * 2f);
+                pts.Add(new Vector2(cx + r * 0.36f + MathF.Cos(a) * (r * 0.72f), cy - r * 0.22f + MathF.Sin(a) * (r * 0.72f)));
+                _ = innerR;
+            }
+            sink.BeginFigure(pts[0], FigureBegin.Filled);
+            for (int i = 1; i <= segs; i++) sink.AddLine(pts[i]);
+            for (int i = segs; i >= 0; i--)
+            {
+                float a = (-55f + (i / (float)segs) * 235f) * MathF.PI / 180f;
+                sink.AddLine(new Vector2(cx + r * 0.38f + MathF.Cos(a) * (r * 0.78f), cy - r * 0.18f + MathF.Sin(a) * (r * 0.78f)));
             }
             sink.EndFigure(FigureEnd.Closed);
             sink.Close();
         }
-        bool isWarmTint = color.R >= color.B * 1.15f;
-        Color4 topTint = isWarmTint ? LiftColor(color, 0.24f, color.A) : new Color4(1f, 1f, 1f, 0.96f);
-        Color4 botTint = isWarmTint ? ShiftColor(color, 0.78f, color.A) : color;
-        DrawWithLinear2(d2d, topTint, botTint, 0f, 1f,
+        DrawWithLinear2(d2d, new Color4(1f, 1f, 1f, 0.96f), color, 0f, 1f,
             new Vector2(cx - r, cy - r), new Vector2(cx + r, cy + r),
             brush => d2d.FillGeometry(path, brush));
     }
@@ -1809,63 +1577,17 @@ public static class CrystalUIHelpers
         float h = size * 0.58f;
         float x = cx - w * 0.5f;
         float y = cy - h * 0.45f;
-        FillRoundedRectLinearGradient(d2d, x, y - h * 0.16f, w * 0.44f, h * 0.36f, 2f, color, ShiftColor(color, 0.75f, color.A));
-        FillRoundedRectLinearGradient(d2d, x, y, w, h, 3.5f, color, ShiftColor(color, 0.72f, color.A));
+        FillRoundedRectLinearGradient(d2d, x, y - h * 0.16f, w * 0.44f, h * 0.36f, 2f, color, new Color4(color.R * 0.7f, color.G * 0.7f, color.B * 0.8f, color.A));
+        FillRoundedRectLinearGradient(d2d, x, y, w, h, 3.5f, color, new Color4(color.R * 0.65f, color.G * 0.72f, color.B * 0.90f, color.A));
         DrawRoundedRectBevelBorder(d2d, x, y, w, h, 3.5f, new Color4(1f, 1f, 1f, 0.55f), new Color4(1f, 1f, 1f, 0.10f), 0.7f);
     }
 
     public static void DrawRefreshIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
     {
-        float r = size * 0.34f;
-        float sw = Math.Max(1.4f, size * 0.068f);
         var brush = GetCache(d2d).GetSolid(d2d, color);
-
-        // Dual opposing circular arcs with arrowheads (matches Restart icon in Figure 2)
-        DrawArcSegments(d2d, cx, cy, r, -2.55f, -0.35f, color, sw, 18);
-        DrawArcSegments(d2d, cx, cy, r, 0.60f, 2.80f, color, sw, 18);
-
-        void DrawHead(float tipX, float tipY, float dx, float dy)
-        {
-            float ah = sw * 2.15f;
-            float px = -dy, py = dx;
-            using var tri = d2d.Factory.CreatePathGeometry();
-            using (var sink = tri.Open())
-            {
-                sink.BeginFigure(new Vector2(tipX + dx * ah * 0.75f, tipY + dy * ah * 0.75f), FigureBegin.Filled);
-                sink.AddLine(new Vector2(tipX - dx * ah * 0.45f + px * ah * 0.75f, tipY - dy * ah * 0.45f + py * ah * 0.75f));
-                sink.AddLine(new Vector2(tipX - dx * ah * 0.45f - px * ah * 0.75f, tipY - dy * ah * 0.45f - py * ah * 0.75f));
-                sink.EndFigure(FigureEnd.Closed);
-                sink.Close();
-            }
-            d2d.FillGeometry(tri, brush);
-        }
-
-        DrawHead(cx + MathF.Cos(-0.32f) * r, cy + MathF.Sin(-0.32f) * r, 0.34f, 0.94f);
-        DrawHead(cx + MathF.Cos(2.82f) * r, cy + MathF.Sin(2.82f) * r, -0.34f, -0.94f);
-    }
-
-    public static void DrawExitDoorIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)
-    {
-        var cache = GetCache(d2d);
-        var brush = cache.GetSolid(d2d, color);
-        var cap = cache.GetRoundCap(d2d.Factory);
-        float u = size / 24f;
-        float sw = Math.Max(1.4f, 1.85f * u);
-        float xL = cx - 8.5f * u;
-        float xRim = cx + 2.0f * u;
-        float yT = cy - 8.0f * u;
-        float yB = cy + 8.0f * u;
-
-        d2d.DrawLine(new Vector2(xRim, yT), new Vector2(xL + 2f * u, yT), brush, sw, cap);
-        d2d.DrawLine(new Vector2(xL + 2f * u, yT), new Vector2(xL, yT + 2f * u), brush, sw, cap);
-        d2d.DrawLine(new Vector2(xL, yT + 2f * u), new Vector2(xL, yB - 2f * u), brush, sw, cap);
-        d2d.DrawLine(new Vector2(xL, yB - 2f * u), new Vector2(xL + 2f * u, yB), brush, sw, cap);
-        d2d.DrawLine(new Vector2(xL + 2f * u, yB), new Vector2(xRim, yB), brush, sw, cap);
-
-        float arrTipX = cx + 8.5f * u;
-        d2d.DrawLine(new Vector2(cx - 2.2f * u, cy), new Vector2(arrTipX, cy), brush, sw, cap);
-        d2d.DrawLine(new Vector2(arrTipX - 4.2f * u, cy - 4.2f * u), new Vector2(arrTipX, cy), brush, sw, cap);
-        d2d.DrawLine(new Vector2(arrTipX - 4.2f * u, cy + 4.2f * u), new Vector2(arrTipX, cy), brush, sw, cap);
+        float r = size * 0.34f;
+        DrawArcSegments(d2d, cx, cy, r, -2.4f, 2.2f, color, 1.55f, 16);
+        d2d.DrawLine(new Vector2(cx + r * 0.35f, cy - r * 1.10f), new Vector2(cx + r * 1.05f, cy - r * 0.45f), brush, 1.6f);
     }
 
     public static void DrawCloseXIcon(ID2D1DeviceContext d2d, float cx, float cy, float size, Color4 color)

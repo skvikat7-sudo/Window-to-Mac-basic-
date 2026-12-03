@@ -134,8 +134,7 @@ public sealed class DockStackPopoverWindow : GlassWindowBase
     protected override void DrawForeground2D(ID2D1DeviceContext d2d)
     {
         _clickZones.Clear();
-        var pal = GetSurfacePalette();
-        Color4 goldOrAccent = IsRoyalModeActive() ? CrystalUIHelpers.RoyalTokens.AntiqueGold : pal.Accent;
+        var pal = CrystalUIHelpers.GetPalette(IsDarkModeActive(), Config.Appearance.AccentColorHex);
 
         // Header
         CrystalUIHelpers.DrawFolderIcon(d2d, 28f, 30f, 18f, pal.Accent);
@@ -145,7 +144,7 @@ public sealed class DockStackPopoverWindow : GlassWindowBase
         bool hovOpen = _hoverKey == "z:0";
         CrystalUIHelpers.DrawRoundedRect(d2d, openBtn.X, openBtn.Y, openBtn.Width, openBtn.Height, 10f,
             hovOpen ? pal.AccentSoft : pal.ControlSurface, pal.HairlineStroke, 0.8f);
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Open Explorer ↗", openBtn.X, openBtn.Y, openBtn.Width, openBtn.Height, 10f, goldOrAccent, FontWeight.SemiBold, TextAlignment.Center, ParagraphAlignment.Center, false);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Open Explorer ↗", openBtn.X, openBtn.Y, openBtn.Width, openBtn.Height, 10f, pal.Accent, FontWeight.SemiBold, TextAlignment.Center, ParagraphAlignment.Center, false);
         _clickZones.Add((openBtn, () =>
         {
             HideAnimated(12f);

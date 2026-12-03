@@ -214,16 +214,13 @@ public sealed class ColorPickerOverlayWindow : GlassWindowBase
         ColorCopyFormat format,
         Func<int, int, Color4> pixelLookup)
     {
-        var pal = CrystalUIHelpers.GetPalette(cfg, isDark);
-        bool royal = CrystalUIHelpers.IsRoyalPalette(pal);
+        var pal = CrystalUIHelpers.GetPalette(isDark, cfg.Appearance.AccentColorHex);
 
         CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, cardX, cardY, cardW, cardH, 20f,
-            royal ? new Color4(0.988f, 0.982f, 0.972f, 0.94f)
-                  : (isDark ? new Color4(0.06f, 0.09f, 0.14f, 0.88f) : new Color4(0.95f, 0.97f, 1f, 0.90f)),
-            royal ? new Color4(0.929f, 0.906f, 0.862f, 0.95f)
-                  : (isDark ? new Color4(0.04f, 0.06f, 0.10f, 0.92f) : new Color4(0.88f, 0.92f, 0.98f, 0.94f)));
+            isDark ? new Color4(0.06f, 0.09f, 0.14f, 0.88f) : new Color4(0.95f, 0.97f, 1f, 0.90f),
+            isDark ? new Color4(0.04f, 0.06f, 0.10f, 0.92f) : new Color4(0.88f, 0.92f, 0.98f, 0.94f));
         CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, cardX, cardY, cardW, cardH, 20f,
-            new Color4(1f, 1f, 1f, royal ? 0.94f : 0.55f), pal.HairlineStroke, 1.1f);
+            new Color4(1f, 1f, 1f, 0.55f), new Color4(1f, 1f, 1f, 0.12f), 1.1f);
 
         // 11x11 Zoomed Pixel Grid (cells 10x10 = 110x110)
         const int half = 5;

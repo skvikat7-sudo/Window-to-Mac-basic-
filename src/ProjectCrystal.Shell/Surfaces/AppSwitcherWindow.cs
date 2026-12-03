@@ -245,7 +245,7 @@ public sealed class AppSwitcherWindow : GlassWindowBase
         List<(int Index, RectangleF Rect)> cardRects)
     {
         cardRects.Clear();
-        var pal = CrystalUIHelpers.GetPalette(cfg, isDark);
+        var pal = CrystalUIHelpers.GetPalette(isDark, cfg.Appearance.AccentColorHex);
 
         if (entries.Count == 0)
         {
@@ -291,7 +291,7 @@ public sealed class AppSwitcherWindow : GlassWindowBase
             }
             else
             {
-                CrystalUIHelpers.DrawGlassOrbButton(d2d, x + tileW * 0.5f, iy + 24f, 22f, pal.Accent, true, false, !isDark);
+                CrystalUIHelpers.DrawGlassOrbButton(d2d, x + tileW * 0.5f, iy + 24f, 22f, pal.Accent, true);
                 CrystalUIHelpers.DrawTextCrisp(d2d, dw, e.DisplayName[..Math.Min(2, e.DisplayName.Length)].ToUpperInvariant(),
                     ix, iy, 48f, 48f, 15f, new Color4(1f, 1f, 1f, 0.98f), FontWeight.Bold, TextAlignment.Center, ParagraphAlignment.Center, false);
             }

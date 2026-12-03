@@ -119,9 +119,8 @@ public sealed class SnapBarOverlayWindow : GlassWindowBase
     protected override void DrawForeground2D(ID2D1DeviceContext d2d)
     {
         ComputeLayout();
-        var pal = GetSurfacePalette();
-        bool royal = IsRoyalModeActive();
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "RELEASE TO SNAP WINDOW", 14f, 5f, Width - 28f, 13f, 8.8f, royal ? CrystalUIHelpers.RoyalTokens.AntiqueGold : pal.Accent, FontWeight.Bold, TextAlignment.Center);
+        var pal = CrystalUIHelpers.GetPalette(IsDarkModeActive(), Config.Appearance.AccentColorHex);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "RELEASE TO SNAP WINDOW", 14f, 5f, Width - 28f, 13f, 8.8f, pal.Accent, FontWeight.Bold, TextAlignment.Center);
 
         for (int i = 0; i < _tileRects.Count; i++)
         {
@@ -131,8 +130,8 @@ public sealed class SnapBarOverlayWindow : GlassWindowBase
             if (hov)
             {
                 CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, rect.X + 1, rect.Y + 1, rect.Width - 2, rect.Height - 2, 11f,
-                    new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, royal ? 0.56f : 0.34f),
-                    new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, royal ? 0.32f : 0.12f));
+                    new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.34f),
+                    new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.12f));
             }
             CrystalUIHelpers.DrawSnapTileGlyph(d2d, rect.X + rect.Width * 0.5f, rect.Y + 22f, 22f, hov ? new Color4(1f, 1f, 1f, 0.98f) : pal.PrimaryText, Tiles[i].GlyphMode);
             CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, Tiles[i].Label, rect.X, rect.Bottom - 20f, rect.Width, 16f, 10f, hov ? new Color4(1f, 1f, 1f, 1f) : pal.SecondaryText, hov ? FontWeight.Bold : FontWeight.SemiBold, TextAlignment.Center);

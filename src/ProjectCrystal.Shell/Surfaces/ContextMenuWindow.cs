@@ -134,18 +134,16 @@ public sealed class ContextMenuWindow : GlassWindowBase
 
     protected override void DrawForeground2D(ID2D1DeviceContext d2d)
     {
-        var pal = GetSurfacePalette();
-        bool royal = IsRoyalModeActive();
+        var pal = CrystalUIHelpers.GetPalette(IsDarkModeActive(), Config.Appearance.AccentColorHex);
 
         if (_hoverHighlightAlpha.Value > 0.02f)
         {
             float a = _hoverHighlightAlpha.Value;
             CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, 8f, _hoverHighlightY.Value + 2f, Width - 16f, ItemH - 4f, 8.5f,
-                new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, (royal ? 0.22f : 0.30f) * a),
-                new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, (royal ? 0.10f : 0.14f) * a));
+                new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.30f * a),
+                new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.14f * a));
             CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, 8f, _hoverHighlightY.Value + 2f, Width - 16f, ItemH - 4f, 8.5f,
-                new Color4(1f, 1f, 1f, (royal ? 0.78f : 0.36f) * a),
-                new Color4(pal.HairlineStroke.R, pal.HairlineStroke.G, pal.HairlineStroke.B, 0.32f * a), 0.85f);
+                new Color4(1f, 1f, 1f, 0.36f * a), new Color4(1f, 1f, 1f, 0.08f * a), 0.85f);
             CrystalUIHelpers.DrawRoundedRect(d2d, 10f, _hoverHighlightY.Value + 7f, 2.6f, ItemH - 14f, 1.3f,
                 new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.95f * a));
         }
@@ -161,7 +159,7 @@ public sealed class ContextMenuWindow : GlassWindowBase
                 continue;
             }
 
-            Color4 textCol = entry.Enabled ? pal.PrimaryText : (royal ? CrystalUIHelpers.RoyalTokens.AntiqueGold : pal.Accent);
+            Color4 textCol = entry.Enabled ? pal.PrimaryText : pal.Accent;
             float hintW = string.IsNullOrEmpty(entry.ShortcutHint) ? 0f : 86f;
             CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, entry.Label, 19f, y, Width - 38f - hintW, ItemH,
                 entry.Enabled ? 12.5f : 10.5f, textCol, entry.Enabled ? FontWeight.Medium : FontWeight.Bold);

@@ -222,13 +222,13 @@ public sealed class ClipboardHistoryWindow : GlassWindowBase
     {
         rows.Clear();
         buttons.Clear();
-        var pal = CrystalUIHelpers.GetPalette(cfg, isDark);
+        var pal = CrystalUIHelpers.GetPalette(isDark, cfg.Appearance.AccentColorHex);
 
         // Top Search Header
         float hx = 18f, hy = 16f, hw = width - 36f, hh = 52f;
         CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, hx, hy, hw, hh, 16f,
-            new Color4(1f, 1f, 1f, isDark ? 0.45f : 0.90f), pal.HairlineStroke, 1.0f);
-        CrystalUIHelpers.DrawGlassOrbButton(d2d, hx + 28f, hy + hh * 0.5f, 15.5f, pal.Accent, true, false, !isDark);
+            new Color4(1f, 1f, 1f, 0.45f), new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.25f), 1.0f);
+        CrystalUIHelpers.DrawGlassOrbButton(d2d, hx + 28f, hy + hh * 0.5f, 15.5f, pal.Accent, true);
         CrystalUIHelpers.DrawClipboardIcon(d2d, hx + 28f, hy + hh * 0.5f, 16f, new Color4(1f, 1f, 1f, 0.98f));
 
         string prompt = string.IsNullOrEmpty(query) ? "Search clipboard history..." : query;

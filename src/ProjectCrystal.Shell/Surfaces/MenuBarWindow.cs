@@ -355,17 +355,14 @@ public sealed class MenuBarWindow : GlassWindowBase
         float barTop = 4f + yOff;
         if (barTop + barH < 1f) return;
 
-        var pal = GetSurfacePalette();
-        bool royal = IsRoyalModeActive();
+        var pal = CrystalUIHelpers.GetPalette(IsDarkModeActive(), Config.Appearance.AccentColorHex);
 
         // Animated gliding pill highlight under hovered menu item with top specular highlight
         if (_hoverPillAlpha.Value > 0.02f && _hoverPillW.Value > 4f)
         {
             float a = _hoverPillAlpha.Value;
             var pillCol = new Color4(pal.ControlHover.R, pal.ControlHover.G, pal.ControlHover.B, pal.ControlHover.A * a);
-            var pillEdge = royal
-                ? new Color4(CrystalUIHelpers.RoyalTokens.RoyalGold.R, CrystalUIHelpers.RoyalTokens.RoyalGold.G, CrystalUIHelpers.RoyalTokens.RoyalGold.B, 0.36f * a)
-                : new Color4(1f, 1f, 1f, 0.24f * a);
+            var pillEdge = new Color4(1f, 1f, 1f, 0.24f * a);
             CrystalUIHelpers.DrawRoundedRect(d2d, _hoverPillX.Value, barTop + 3f, _hoverPillW.Value, barH - 6f, 7f, pillCol, pillEdge, 0.7f);
         }
 
@@ -373,8 +370,8 @@ public sealed class MenuBarWindow : GlassWindowBase
         float lx = 18f;
         var crystalRect = new RectangleF(lx, barTop + 3f, 34f, barH - 6f);
         CrystalUIHelpers.FillEllipseRadialGradient(d2d, crystalRect.X + 17f, barTop + barH * 0.5f, 13f, 10f,
-            new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, royal ? 0.26f : 0.22f), new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0f));
-        CrystalUIHelpers.DrawCrystalEmblem(d2d, crystalRect.X + 17f, barTop + barH * 0.5f, 16f, royal ? CrystalUIHelpers.RoyalTokens.AntiqueGold : pal.PrimaryText);
+            new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.22f), new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0f));
+        CrystalUIHelpers.DrawCrystalEmblem(d2d, crystalRect.X + 17f, barTop + barH * 0.5f, 16f, pal.PrimaryText);
         _hitZones.Add(("crystal", crystalRect, () => _onOpenCrystalMenu(new Point(Left + (int)crystalRect.X, Top + (int)(barTop + barH + 6)))));
         lx += 36f;
 

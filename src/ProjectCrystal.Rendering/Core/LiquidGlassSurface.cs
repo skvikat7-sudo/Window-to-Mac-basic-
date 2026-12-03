@@ -345,8 +345,7 @@ public sealed class LiquidGlassSurface : IDisposable
             GlobalTintColor = GpuDeviceContext.ParseHexColor(g.GlassTintHex, 1f),
             ShapeCount = Math.Min(shapes.Count, 16),
             HighVisibilityEdges = config.Accessibility.HighVisibilityEdges ? 1f : 0f,
-            HasLiveDesktopTexture = hasLiveDesktopTex ? 1f : 0f,
-            IsRoyalEdition = (!isDarkAppearance && (config.Appearance.Theme == ThemeAppearance.Royal || g.Preset == GlassMaterialPreset.RoyalEdition)) ? 1f : 0f
+            HasLiveDesktopTexture = hasLiveDesktopTex ? 1f : 0f
         };
 
         for (int i = 0; i < cb.ShapeCount; i++)

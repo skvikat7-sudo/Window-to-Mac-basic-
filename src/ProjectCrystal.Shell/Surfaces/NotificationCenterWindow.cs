@@ -205,16 +205,15 @@ public sealed class NotificationCenterWindow : GlassWindowBase
         Action<DeskMinderTask>? onToggleTask = null)
     {
         clickZones.Clear();
-        var pal = CrystalUIHelpers.GetPalette(cfg, isDark);
-        bool royal = CrystalUIHelpers.IsRoyalPalette(pal);
+        var pal = CrystalUIHelpers.GetPalette(isDark, cfg.Appearance.AccentColorHex);
 
         // 1. Editorial Hero Date & Mini-Calendar Card
         CrystalUIHelpers.DrawHairlineCard(d2d, 18, 16, width - 36, 158, 16, pal);
         var now = DateTime.Now;
         CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, 28, 24, 46, 46, 12,
-            pal.Accent, CrystalUIHelpers.ShiftColor(pal.Accent, 0.72f, 0.96f));
+            pal.Accent, new Color4(pal.Accent.R * 0.72f, pal.Accent.G * 0.72f, pal.Accent.B * 0.90f, 0.96f));
         CrystalUIHelpers.DrawTextCrisp(d2d, dw, now.ToString("dd"), 28, 24, 46, 46, 21f, new Color4(1f, 1f, 1f, 1f), FontWeight.Bold, TextAlignment.Center);
-        CrystalUIHelpers.DrawTextCrisp(d2d, dw, now.ToString("dddd").ToUpperInvariant(), 84, 27, 180, 14, 9.5f, royal ? CrystalUIHelpers.RoyalTokens.AntiqueGold : pal.Accent, FontWeight.Bold);
+        CrystalUIHelpers.DrawTextCrisp(d2d, dw, now.ToString("dddd").ToUpperInvariant(), 84, 27, 180, 14, 9.5f, pal.Accent, FontWeight.Bold);
         CrystalUIHelpers.DrawTextCrisp(d2d, dw, now.ToString("MMMM yyyy"), 84, 42, 220, 22, 15f, pal.PrimaryText, FontWeight.SemiBold);
         DrawMiniCalendar(d2d, dw, pal, 28, 76, width - 56);
 
@@ -224,7 +223,7 @@ public sealed class NotificationCenterWindow : GlassWindowBase
         CrystalUIHelpers.DrawHairlineCard(d2d, 18, dmY, width - 36, dmH, 16, pal);
         CrystalUIHelpers.FillEllipseRadialGradient(d2d, 64f, dmY + 34f, 44f, 36f,
             new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, focusRunning ? 0.24f : 0.12f), new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0f));
-        CrystalUIHelpers.DrawTextCrisp(d2d, dw, "DESKMINDER FOCUS", 30, dmY + 10, 150, 14, 9.2f, royal ? CrystalUIHelpers.RoyalTokens.AntiqueGold : pal.Accent, FontWeight.Bold);
+        CrystalUIHelpers.DrawTextCrisp(d2d, dw, "DESKMINDER FOCUS", 30, dmY + 10, 150, 14, 9.2f, pal.Accent, FontWeight.Bold);
 
         // Timer Preset Pills (5m / 15m / 25m)
         int[] presets = { 5, 15, 25 };
@@ -248,14 +247,13 @@ public sealed class NotificationCenterWindow : GlassWindowBase
         // Countdown readout + Circular Play/Pause Crystal Orb
         var remTs = TimeSpan.FromSeconds(Math.Ceiling(focusRemSec));
         float pct = focusDurSec > 0 ? Math.Clamp(focusRemSec / focusDurSec, 0f, 1f) : 0f;
-        CrystalUIHelpers.DrawAnalogGaugeArc(d2d, dw, 54f, dmY + 56f, 22f, pct, pal.Accent,
-            royal ? CrystalUIHelpers.RoyalTokens.AntiqueGold : new Color4(0.32f, 0.96f, 0.76f, 1f),
+        CrystalUIHelpers.DrawAnalogGaugeArc(d2d, dw, 54f, dmY + 56f, 22f, pct, pal.Accent, new Color4(0.32f, 0.96f, 0.76f, 1f),
             $"{(int)remTs.TotalMinutes:00}", $"{remTs.Seconds:00}s", pal);
         CrystalUIHelpers.DrawTextCrisp(d2d, dw, focusRunning ? "Focus Timer Active" : "Ready for Reminder Sprint", 88f, dmY + 38f, 190f, 18f, 12.2f, pal.PrimaryText, FontWeight.SemiBold);
         CrystalUIHelpers.DrawTextCrisp(d2d, dw, $"{tasks.Count(t => !t.Completed)} pending tasks • Quick floating reminder", 88f, dmY + 57f, 200f, 15f, 10f, pal.SecondaryText);
 
         var timerOrbR = new RectangleF(width - 60f, dmY + 39f, 30f, 30f);
-        CrystalUIHelpers.DrawGlassOrbButton(d2d, timerOrbR.X + 15f, timerOrbR.Y + 15f, 15f, pal.Accent, true, hoverId == "dmTimer", !isDark);
+        CrystalUIHelpers.DrawGlassOrbButton(d2d, timerOrbR.X + 15f, timerOrbR.Y + 15f, 15f, pal.Accent, true, hoverId == "dmTimer");
         if (focusRunning)
             CrystalUIHelpers.DrawPauseIcon(d2d, timerOrbR.X + 15f, timerOrbR.Y + 15f, 13f, new Color4(1f, 1f, 1f, 1f));
         else

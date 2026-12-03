@@ -166,7 +166,7 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
     protected override void DrawForeground2D(ID2D1DeviceContext d2d)
     {
         _buttons.Clear();
-        var pal = GetSurfacePalette();
+        var pal = CrystalUIHelpers.GetPalette(IsDarkModeActive(), Config.Appearance.AccentColorHex);
 
         switch (_placement.Kind)
         {
@@ -276,25 +276,16 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
 
         // Left Precision Chronometer Analog Dial
         float dialCx = 62f, dialCy = height * 0.5f, dialR = 44f;
-        bool royal = CrystalUIHelpers.IsRoyalPalette(pal);
-        bool light = CrystalUIHelpers.IsLightPalette(pal);
         CrystalUIHelpers.FillEllipseRadialGradient(d2d, dialCx, dialCy, dialR, dialR,
-            royal ? new Color4(0.992f, 0.986f, 0.976f, 0.94f)
-                  : (light ? new Color4(0.95f, 0.97f, 1f, 0.92f) : new Color4(0.06f, 0.08f, 0.14f, 0.52f)),
-            royal ? new Color4(0.925f, 0.896f, 0.845f, 0.94f)
-                  : (light ? new Color4(0.86f, 0.90f, 0.95f, 0.92f) : new Color4(0.02f, 0.04f, 0.08f, 0.72f)),
-            -10f, -12f);
-        d2d.DrawEllipse(new Ellipse(new System.Numerics.Vector2(dialCx, dialCy), dialR, dialR),
-            CrystalUIHelpers.GetSolidBrush(d2d, royal ? CrystalUIHelpers.RoyalTokens.RoyalGold : new Color4(1f, 1f, 1f, 0.24f)), 1.05f);
+            new Color4(0.06f, 0.08f, 0.14f, 0.52f), new Color4(0.02f, 0.04f, 0.08f, 0.72f), -10f, -12f);
+        d2d.DrawEllipse(new Ellipse(new System.Numerics.Vector2(dialCx, dialCy), dialR, dialR), CrystalUIHelpers.GetSolidBrush(d2d, new Color4(1f, 1f, 1f, 0.24f)), 1.0f);
 
         // 12 Hour Index Ticks
         for (int i = 0; i < 12; i++)
         {
             float a = (i * 30f - 90f) * MathF.PI / 180f;
             float rIn = (i % 3 == 0) ? dialR - 8f : dialR - 5f;
-            var tickB = CrystalUIHelpers.GetSolidBrush(d2d, royal
-                ? new Color4(CrystalUIHelpers.RoyalTokens.AntiqueGold.R, CrystalUIHelpers.RoyalTokens.AntiqueGold.G, CrystalUIHelpers.RoyalTokens.AntiqueGold.B, i % 3 == 0 ? 0.90f : 0.40f)
-                : new Color4(1f, 1f, 1f, i % 3 == 0 ? 0.85f : 0.34f));
+            var tickB = CrystalUIHelpers.GetSolidBrush(d2d, new Color4(1f, 1f, 1f, i % 3 == 0 ? 0.85f : 0.34f));
             d2d.DrawLine(new System.Numerics.Vector2(dialCx + MathF.Cos(a) * rIn, dialCy + MathF.Sin(a) * rIn),
                          new System.Numerics.Vector2(dialCx + MathF.Cos(a) * (dialR - 2.2f), dialCy + MathF.Sin(a) * (dialR - 2.2f)),
                          tickB, i % 3 == 0 ? 1.6f : 1.0f);
@@ -308,7 +299,7 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
 
         var capStyle = CrystalUIHelpers.GetRoundCapStyle(d2d);
         d2d.DrawLine(new System.Numerics.Vector2(dialCx, dialCy), new System.Numerics.Vector2(dialCx + MathF.Cos(hrAng) * (dialR * 0.52f), dialCy + MathF.Sin(hrAng) * (dialR * 0.52f)), CrystalUIHelpers.GetSolidBrush(d2d, pal.PrimaryText), 2.8f, capStyle);
-        d2d.DrawLine(new System.Numerics.Vector2(dialCx, dialCy), new System.Numerics.Vector2(dialCx + MathF.Cos(minAng) * (dialR * 0.74f), dialCy + MathF.Sin(minAng) * (dialR * 0.74f)), CrystalUIHelpers.GetSolidBrush(d2d, light ? pal.SecondaryText : new Color4(1f, 1f, 1f, 0.92f)), 2.0f, capStyle);
+        d2d.DrawLine(new System.Numerics.Vector2(dialCx, dialCy), new System.Numerics.Vector2(dialCx + MathF.Cos(minAng) * (dialR * 0.74f), dialCy + MathF.Sin(minAng) * (dialR * 0.74f)), CrystalUIHelpers.GetSolidBrush(d2d, new Color4(1f, 1f, 1f, 0.92f)), 2.0f, capStyle);
         d2d.DrawLine(new System.Numerics.Vector2(dialCx - MathF.Cos(secAng) * 7f, dialCy - MathF.Sin(secAng) * 7f), new System.Numerics.Vector2(dialCx + MathF.Cos(secAng) * (dialR * 0.84f), dialCy + MathF.Sin(secAng) * (dialR * 0.84f)), CrystalUIHelpers.GetSolidBrush(d2d, pal.Accent), 1.3f, capStyle);
         d2d.FillEllipse(new Ellipse(new System.Numerics.Vector2(dialCx, dialCy), 2.8f, 2.8f), CrystalUIHelpers.GetSolidBrush(d2d, pal.Accent));
 
@@ -374,12 +365,10 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
         CrystalUIHelpers.DrawTextCrisp(d2d, dw, $"{m.ProcessCount} PROCS", width - 92f, 13f, 74f, 16f, 9.2f, pal.SubtleText, FontWeight.Bold, TextAlignment.Trailing);
 
         // Left Dual Arc Gauges (CPU + RAM) & Right CPU Sparkline Trough
-        bool royal = CrystalUIHelpers.IsRoyalPalette(pal);
         CrystalUIHelpers.DrawAnalogGaugeArc(d2d, dw, 50f, 68f, 27f, (float)(m.CpuPercent / 100.0),
-            pal.Accent, royal ? CrystalUIHelpers.RoyalTokens.Success : new Color4(0.32f, 0.96f, 0.76f, 1f), $"{m.CpuPercent:0}%", "CPU", pal);
+            pal.Accent, new Color4(0.32f, 0.96f, 0.76f, 1f), $"{m.CpuPercent:0}%", "CPU", pal);
         CrystalUIHelpers.DrawAnalogGaugeArc(d2d, dw, 114f, 68f, 27f, (float)(m.RamPercent / 100.0),
-            royal ? CrystalUIHelpers.RoyalTokens.Champagne : new Color4(0.56f, 0.48f, 1f, 1f),
-            royal ? CrystalUIHelpers.RoyalTokens.AntiqueGold : pal.Accent, $"{m.RamPercent:0}%", "RAM", pal);
+            new Color4(0.56f, 0.48f, 1f, 1f), pal.Accent, $"{m.RamPercent:0}%", "RAM", pal);
 
         CrystalUIHelpers.DrawHairlineCard(d2d, 150f, 36f, width - 166f, 62f, 10f, pal);
         CrystalUIHelpers.DrawSparklineWithArea(d2d, 156f, 44f, width - 178f, 46f, cpuHistory, pal.Accent);
@@ -405,14 +394,11 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
     {
         // Left Rotating Studio Crystal-Vinyl Turntable
         float discCx = 50f, discCy = height * 0.5f, discR = 35f;
-        bool royal = CrystalUIHelpers.IsRoyalPalette(pal);
-        bool light = CrystalUIHelpers.IsLightPalette(pal);
         CrystalUIHelpers.FillEllipseRadialGradient(d2d, discCx, discCy, discR + 10f, discR + 10f,
             new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, m.IsPlaying ? 0.30f : 0.12f), new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0f));
         CrystalUIHelpers.FillEllipseRadialGradient(d2d, discCx, discCy, discR, discR,
-            royal ? new Color4(0.32f, 0.28f, 0.24f, 0.96f) : new Color4(0.18f, 0.22f, 0.32f, 0.96f),
-            royal ? new Color4(0.16f, 0.13f, 0.10f, 0.98f) : new Color4(0.05f, 0.06f, 0.10f, 0.98f), -6f, -8f);
-        var groove = CrystalUIHelpers.GetSolidBrush(d2d, royal ? new Color4(CrystalUIHelpers.RoyalTokens.Champagne.R, CrystalUIHelpers.RoyalTokens.Champagne.G, CrystalUIHelpers.RoyalTokens.Champagne.B, 0.22f) : new Color4(1f, 1f, 1f, 0.14f));
+            new Color4(0.18f, 0.22f, 0.32f, 0.96f), new Color4(0.05f, 0.06f, 0.10f, 0.98f), -6f, -8f);
+        var groove = CrystalUIHelpers.GetSolidBrush(d2d, new Color4(1f, 1f, 1f, 0.14f));
         d2d.DrawEllipse(new Ellipse(new System.Numerics.Vector2(discCx, discCy), discR, discR), groove, 1.0f);
         d2d.DrawEllipse(new Ellipse(new System.Numerics.Vector2(discCx, discCy), discR * 0.72f, discR * 0.72f), groove, 0.8f);
         d2d.DrawEllipse(new Ellipse(new System.Numerics.Vector2(discCx, discCy), discR * 0.48f, discR * 0.48f), groove, 0.8f);
@@ -422,11 +408,11 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
             new System.Numerics.Vector2(discCx + MathF.Cos(spinAng) * (discR * 0.34f), discCy + MathF.Sin(spinAng) * (discR * 0.34f)),
             new System.Numerics.Vector2(discCx + MathF.Cos(spinAng) * (discR * 0.88f), discCy + MathF.Sin(spinAng) * (discR * 0.88f)),
             CrystalUIHelpers.GetSolidBrush(d2d, new Color4(1f, 1f, 1f, 0.42f)), 1.8f);
-        CrystalUIHelpers.FillEllipseRadialGradient(d2d, discCx, discCy, 11f, 11f, pal.Accent, CrystalUIHelpers.ShiftColor(pal.Accent, 0.65f, 1f));
+        CrystalUIHelpers.FillEllipseRadialGradient(d2d, discCx, discCy, 11f, 11f, pal.Accent, new Color4(pal.Accent.R * 0.5f, pal.Accent.G * 0.5f, pal.Accent.B * 0.8f, 1f));
         d2d.FillEllipse(new Ellipse(new System.Numerics.Vector2(discCx, discCy), 3f, 3f), CrystalUIHelpers.GetSolidBrush(d2d, new Color4(1f, 1f, 1f, 0.96f)));
 
         float rx = 98f, rw = width - 114f;
-        CrystalUIHelpers.DrawTextCrisp(d2d, dw, "NOW PLAYING", rx, 14f, 84f, 14f, 9f, royal ? CrystalUIHelpers.RoyalTokens.AntiqueGold : pal.Accent, FontWeight.Bold);
+        CrystalUIHelpers.DrawTextCrisp(d2d, dw, "NOW PLAYING", rx, 14f, 84f, 14f, 9f, pal.Accent, FontWeight.Bold);
         CrystalUIHelpers.DrawAcousticWaveform(d2d, rx + 82f, 21f, pulseSec, pal.Accent, m.HasSession && m.IsPlaying, 7);
         CrystalUIHelpers.DrawTextCrisp(d2d, dw, m.HasSession ? m.Title : "Nothing Playing", rx, 30f, rw, 20f, 13f, pal.PrimaryText, FontWeight.SemiBold);
         CrystalUIHelpers.DrawTextCrisp(d2d, dw, m.HasSession ? m.Artist : "No active audio stream", rx, 50f, rw, 16f, 10.8f, pal.SecondaryText);
@@ -435,9 +421,9 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
         var prevR = new RectangleF(rx, by + 2f, 28f, 28f);
         var playR = new RectangleF(rx + 36f, by - 1f, 34f, 34f);
         var nextR = new RectangleF(rx + 78f, by + 2f, 28f, 28f);
-        CrystalUIHelpers.DrawGlassOrbButton(d2d, prevR.X + 14f, prevR.Y + 14f, 14f, pal.Accent, false, false, light);
-        CrystalUIHelpers.DrawGlassOrbButton(d2d, playR.X + 17f, playR.Y + 17f, 17f, pal.Accent, true, false, light);
-        CrystalUIHelpers.DrawGlassOrbButton(d2d, nextR.X + 14f, nextR.Y + 14f, 14f, pal.Accent, false, false, light);
+        CrystalUIHelpers.DrawGlassOrbButton(d2d, prevR.X + 14f, prevR.Y + 14f, 14f, pal.Accent, false);
+        CrystalUIHelpers.DrawGlassOrbButton(d2d, playR.X + 17f, playR.Y + 17f, 17f, pal.Accent, true);
+        CrystalUIHelpers.DrawGlassOrbButton(d2d, nextR.X + 14f, nextR.Y + 14f, 14f, pal.Accent, false);
 
         CrystalUIHelpers.DrawSkipIcon(d2d, prevR.X + 14f, prevR.Y + 14f, 13f, pal.PrimaryText, false);
         if (m.IsPlaying) CrystalUIHelpers.DrawPauseIcon(d2d, playR.X + 17f, playR.Y + 17f, 14f, new Color4(1f, 1f, 1f, 1f));

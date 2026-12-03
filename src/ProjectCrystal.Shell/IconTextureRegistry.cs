@@ -5,7 +5,7 @@ using Vortice.Direct2D1;
 
 namespace ProjectCrystal.Shell;
 
-public sealed record CachedAppIcon(ID2D1Bitmap Bitmap, bool HasOpaqueCorners, bool IsLightMonochrome = false);
+public sealed record CachedAppIcon(ID2D1Bitmap Bitmap, bool HasOpaqueCorners);
 
 public sealed class IconTextureRegistry : IDisposable
 {
@@ -72,7 +72,7 @@ public sealed class IconTextureRegistry : IDisposable
                 return null;
             }
             var bmpReady = CrystalUIHelpers.CreateBitmapFromBgra(d2d, cachedRaw.Width, cachedRaw.Height, cachedRaw.BgraPixels);
-            var wrappedReady = bmpReady != null ? new CachedAppIcon(bmpReady, cachedRaw.HasOpaqueCorners, DetectLightMonochrome(cachedRaw)) : null;
+            var wrappedReady = bmpReady != null ? new CachedAppIcon(bmpReady, cachedRaw.HasOpaqueCorners) : null;
             _d2dCache[lookup] = wrappedReady;
             if (wrappedReady != null)
                 _rawCache.TryRemove(key, out _);
@@ -156,40 +156,11 @@ public sealed class IconTextureRegistry : IDisposable
         }
 
         var bmp = CrystalUIHelpers.CreateBitmapFromBgra(d2d, raw.Width, raw.Height, raw.BgraPixels);
-        var wrapped = bmp != null ? new CachedAppIcon(bmp, raw.HasOpaqueCorners, DetectLightMonochrome(raw)) : null;
+        var wrapped = bmp != null ? new CachedAppIcon(bmp, raw.HasOpaqueCorners) : null;
         _d2dCache[lookup] = wrapped;
         if (wrapped != null && !string.IsNullOrWhiteSpace(key))
             _rawCache.TryRemove(key, out _);
         return wrapped;
-    }
-
-    private static bool DetectLightMonochrome(AppIconBitmap raw)
-    {
-        if (raw.HasOpaqueCorners) return false;
-        byte[] px = raw.BgraPixels;
-        if (px == null || px.Length < 16) return false;
-
-        int opaqueCount = 0;
-        int lightLowChromaCount = 0;
-        for (int i = 0; i <= px.Length - 4; i += 16)
-        {
-            byte b = px[i];
-            byte g = px[i + 1];
-            byte r = px[i + 2];
-            byte a = px[i + 3];
-            if (a < 80) continue;
-            opaqueCount++;
-
-            float invA = 255f / a;
-            float rn = Math.Clamp(r * invA, 0f, 255f);
-            float gn = Math.Clamp(g * invA, 0f, 255f);
-            float bn = Math.Clamp(b * invA, 0f, 255f);
-            float maxC = MathF.Max(rn, MathF.Max(gn, bn));
-            float minC = MathF.Min(rn, MathF.Min(gn, bn));
-            if (minC >= 198f && (maxC - minC) <= 45f)
-                lightLowChromaCount++;
-        }
-        return opaqueCount >= 12 && (lightLowChromaCount * 1.0f / opaqueCount) >= 0.78f;
     }
 
     public void Dispose()

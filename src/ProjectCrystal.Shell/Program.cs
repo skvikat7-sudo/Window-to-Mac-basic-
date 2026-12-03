@@ -23,26 +23,6 @@ internal static class Program
             return 0;
         }
 
-        // CLI Royal Edition Theme Opt-In (preserves user pins, startup preferences, and privacy toggles)
-        if (args.Length >= 1 && string.Equals(args[0], "--apply-royal-edition", StringComparison.OrdinalIgnoreCase))
-        {
-            var royalCfgMgr = new ConfigManager();
-            royalCfgMgr.Update(ConfigManager.ApplyRoyalEditionTheme, saveNow: true);
-            Native.System.DisplayBrightnessService.SetWindowsDarkMode(false);
-            CrystalLogger.Info("Theme", "Applied Royal Edition aesthetic via CLI (--apply-royal-edition).");
-            return 0;
-        }
-
-        // CLI Explicit Opt-In Royal Pearl & Gold Wallpaper (only executed when user explicitly opts in during setup)
-        if (args.Length >= 1 && string.Equals(args[0], "--apply-royal-wallpaper", StringComparison.OrdinalIgnoreCase))
-        {
-            string wpPath = Path.Combine(Native.Apps.WallpaperService.WallpapersDirectory, "royal-pearl-ribbon.png");
-            Native.Apps.WallpaperService.SaveRoyalRibbonWallpaperPng(wpPath, 1920, 1080);
-            Native.Apps.WallpaperService.ApplyWallpaperAndGetAccentHex(wpPath);
-            CrystalLogger.Info("Theme", "Applied opt-in Royal Pearl & Gold wallpaper via CLI.");
-            return 0;
-        }
-
         // CLI Hardware Auto-Tune Mode (runs quick GPU shader + CPU/RAM benchmark & writes optimal config.json)
         if (args.Length >= 1 && string.Equals(args[0], "--auto-tune", StringComparison.OrdinalIgnoreCase))
         {

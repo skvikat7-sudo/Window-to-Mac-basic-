@@ -210,7 +210,7 @@ public sealed class CrystalHudWindow : GlassWindowBase
 
     protected override void DrawForeground2D(ID2D1DeviceContext d2d)
     {
-        var pal = GetSurfacePalette();
+        var pal = CrystalUIHelpers.GetPalette(IsDarkModeActive(), Config.Appearance.AccentColorHex);
         var hudAccent = _customAccent ?? pal.Accent;
 
         float orbCx = 36f;
@@ -218,12 +218,12 @@ public sealed class CrystalHudWindow : GlassWindowBase
         CrystalUIHelpers.FillEllipseRadialGradient(d2d, orbCx, orbCy, 22f, 22f,
             new Color4(hudAccent.R, hudAccent.G, hudAccent.B, 0.28f),
             new Color4(hudAccent.R, hudAccent.G, hudAccent.B, 0f));
-        CrystalUIHelpers.DrawGlassOrbButton(d2d, orbCx, orbCy, 16f, hudAccent, true, IsMouseInside, !IsDarkModeActive());
+        CrystalUIHelpers.DrawGlassOrbButton(d2d, orbCx, orbCy, 16f, hudAccent, true, IsMouseInside);
         DrawHudGlyph(d2d, orbCx, orbCy, 16f, _glyph, _progressSpring.Value, pal);
 
         float textX = 64f;
         float textW = Width - textX - (_isInteractiveBanner ? 34f : 18f);
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, _category, textX, 11f, textW, 13f, 8.8f, IsRoyalModeActive() ? CrystalUIHelpers.RoyalTokens.AntiqueGold : hudAccent, FontWeight.Bold);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, _category, textX, 11f, textW, 13f, 8.8f, hudAccent, FontWeight.Bold);
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, _title, textX, 24f, textW, 19f, 13f, pal.PrimaryText, FontWeight.SemiBold);
 
         if (_progress01.HasValue)
@@ -232,7 +232,7 @@ public sealed class CrystalHudWindow : GlassWindowBase
             float barW = Width - textX - 20f;
             CrystalUIHelpers.DrawRoundedRect(d2d, textX, barY, barW, 5.5f, 2.75f, pal.ControlTrack);
             CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, textX, barY, Math.Max(6f, barW * _progressSpring.Value), 5.5f, 2.75f,
-                CrystalUIHelpers.LiftColor(hudAccent, 0.18f, 1f),
+                new Color4(Math.Min(1f, hudAccent.R + 0.18f), Math.Min(1f, hudAccent.G + 0.18f), Math.Min(1f, hudAccent.B + 0.18f), 1f),
                 hudAccent, vertical: false);
             if (!string.IsNullOrEmpty(_subtitle))
                 CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, _subtitle, Width - 74f, 11f, 54f, 16f, 10.5f, pal.SecondaryText, FontWeight.Bold, TextAlignment.Trailing);

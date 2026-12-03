@@ -34,24 +34,15 @@ internal static class Program
         bool silent = args.Any(a => a.Equals("--silent", StringComparison.OrdinalIgnoreCase));
         bool uninstall = args.Any(a => a.Equals("--uninstall", StringComparison.OrdinalIgnoreCase));
         string? customDir = GetArgValue(args, "--dir");
-        string? previewPng = GetArgValue(args, "--preview-setup");
         bool createStartup = args.Any(a => a.Equals("--startup", StringComparison.OrdinalIgnoreCase));
         bool runAutoTune = !args.Any(a => a.Equals("--no-auto-tune", StringComparison.OrdinalIgnoreCase));
-        bool applyRoyalTheme = args.Any(a => a.Equals("--apply-royal-edition", StringComparison.OrdinalIgnoreCase));
-        bool applyRoyalWallpaper = args.Any(a => a.Equals("--apply-royal-wallpaper", StringComparison.OrdinalIgnoreCase));
-
-        if (!string.IsNullOrWhiteSpace(previewPng))
-        {
-            SetupForm.CapturePreviewPng(previewPng);
-            return 0;
-        }
 
         if (silent)
         {
             if (uninstall)
                 return PerformUninstall(customDir ?? DefaultInstallDir, out _) ? 0 : 1;
             else
-                return PerformInstall(customDir ?? DefaultInstallDir, createStartup, runAutoTune, applyRoyalTheme, applyRoyalWallpaper, out _) ? 0 : 1;
+                return PerformInstall(customDir ?? DefaultInstallDir, createStartup, runAutoTune, out _) ? 0 : 1;
         }
 
         Application.Run(new SetupForm(uninstall, customDir ?? DefaultInstallDir));
@@ -69,71 +60,32 @@ internal static class Program
     }
 
     public static bool PerformInstall(string installDir, bool enableStartup, out string summary) =>
-        PerformInstall(installDir, enableStartup, runAutoTune: true, applyRoyalTheme: true, applyRoyalWallpaper: false, out summary);
+        PerformInstall(installDir, enableStartup, runAutoTune: true, out summary);
 
-    public static bool PerformInstall(
-        string installDir,
-        bool enableStartup,
-        bool runAutoTune,
-        out string summary) =>
-        PerformInstall(installDir, enableStartup, runAutoTune, applyRoyalTheme: false, applyRoyalWallpaper: false, out summary);
-
-    public static bool PerformInstall(
-        string installDir,
-        bool enableStartup,
-        bool runAutoTune,
-        bool applyRoyalTheme,
-        bool applyRoyalWallpaper,
-        out string summary)
+    public static bool PerformInstall(string installDir, bool enableStartup, bool runAutoTune, out string summary)
     {
-        string? stageDir = null;
-        string? backupDir = null;
-        bool movedOriginalToBackup = false;
-
         try
         {
             installDir = ValidateInstallDirectory(installDir);
             StopRunningCrystal(installDir);
+            Directory.CreateDirectory(installDir);
 
             using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ProjectCrystal.Installer.payload.zip")
                 ?? throw new InvalidOperationException("Embedded installer payload is missing.");
             using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
-
-            stageDir = $"{installDir}.stage_{Environment.ProcessId}";
-            if (Directory.Exists(stageDir)) Directory.Delete(stageDir, recursive: true);
-            Directory.CreateDirectory(stageDir);
-
-            // Validate payload entries against traversal, symlinks/roots, duplicates, and decompression size bounds before writing
-            var stagedFiles = GetPayloadFiles(archive, stageDir);
-            if (!stagedFiles.Any(p => string.Equals(p, Path.Combine(stageDir, "ProjectCrystal.exe"), StringComparison.OrdinalIgnoreCase)))
+            var files = GetPayloadFiles(archive, installDir);
+            if (!files.Any(p => string.Equals(p, Path.Combine(installDir, "ProjectCrystal.exe"), StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException("Application executable missing from payload.");
-            archive.ExtractToDirectory(stageDir, overwriteFiles: true);
+            archive.ExtractToDirectory(installDir, overwriteFiles: true);
 
             string selfExe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "ProjectCrystalSetup.exe");
-            string stagedUninstaller = Path.Combine(stageDir, "Uninstall.exe");
-            if (File.Exists(selfExe))
-                File.Copy(selfExe, stagedUninstaller, overwrite: true);
-
-            // Transactional swap with automatic backup rollback on partial failure
-            string parentDir = Path.GetDirectoryName(installDir) ?? throw new InvalidOperationException("Missing parent directory.");
-            Directory.CreateDirectory(parentDir);
-
-            if (Directory.Exists(installDir))
-            {
-                backupDir = $"{installDir}.backup_{Environment.ProcessId}";
-                if (Directory.Exists(backupDir)) Directory.Delete(backupDir, recursive: true);
-                Directory.Move(installDir, backupDir);
-                movedOriginalToBackup = true;
-            }
-
-            Directory.Move(stageDir, installDir);
-            stageDir = null;
+            string uninstallerPath = Path.Combine(installDir, "Uninstall.exe");
+            if (!string.Equals(selfExe, uninstallerPath, StringComparison.OrdinalIgnoreCase) && File.Exists(selfExe))
+                File.Copy(selfExe, uninstallerPath, overwrite: true);
 
             string appExe = Path.Combine(installDir, "ProjectCrystal.exe");
-            string uninstallerPath = Path.Combine(installDir, "Uninstall.exe");
-
             Directory.CreateDirectory(StartMenuFolder);
-            CreateShortcut(Path.Combine(StartMenuFolder, "Project Crystal.lnk"), appExe, "", installDir, "Project Crystal Royal Edition");
+            CreateShortcut(Path.Combine(StartMenuFolder, "Project Crystal.lnk"), appExe, "", installDir, "Project Crystal Liquid Glass Desktop");
             CreateShortcut(Path.Combine(StartMenuFolder, "Project Crystal (Safe Mode).lnk"), appExe, "--safe-mode", installDir, "Start Project Crystal in Safe Recovery Mode");
             CreateShortcut(Path.Combine(StartMenuFolder, "Restore Windows Desktop.lnk"), appExe, "--restore-desktop", installDir, "Restore Windows Taskbar and Desktop Work Area");
             CreateShortcut(Path.Combine(StartMenuFolder, "Uninstall Project Crystal.lnk"), uninstallerPath, "--uninstall", installDir, "Uninstall Project Crystal");
@@ -158,66 +110,20 @@ internal static class Program
                 reg.SetValue("EstimatedSize", 28000, RegistryValueKind.DWord);
             }
 
-            if (movedOriginalToBackup && backupDir != null && Directory.Exists(backupDir))
-            {
-                try { Directory.Delete(backupDir, recursive: true); } catch { }
-            }
-
-            if (applyRoyalTheme && File.Exists(appExe))
-                RunQuickHelperCli(appExe, "--apply-royal-edition", installDir, timeoutMs: 8000);
-
-            if (applyRoyalWallpaper && File.Exists(appExe))
-                RunQuickHelperCli(appExe, "--apply-royal-wallpaper", installDir, timeoutMs: 10000);
-
             string tuneNote = "";
             if (runAutoTune && File.Exists(appExe))
                 tuneNote = RunHardwareAutoTune(appExe, installDir);
 
             summary = string.IsNullOrWhiteSpace(tuneNote)
-                ? $"Installed Royal Edition successfully to {installDir}"
+                ? $"Installed successfully to {installDir}"
                 : $"Installed to {installDir}\n{tuneNote}";
             return true;
         }
         catch (Exception ex)
         {
-            // Rollback transactional backup if failure occurred after moving existing install
-            try
-            {
-                if (movedOriginalToBackup && backupDir != null && Directory.Exists(backupDir))
-                {
-                    if (Directory.Exists(installDir)) Directory.Delete(installDir, recursive: true);
-                    Directory.Move(backupDir, installDir);
-                }
-            }
-            catch { }
-
-            try
-            {
-                if (stageDir != null && Directory.Exists(stageDir))
-                    Directory.Delete(stageDir, recursive: true);
-            }
-            catch { }
-
-            summary = $"Installation failed (rolled back cleanly): {ex.Message}";
+            summary = $"Installation failed: {ex.Message}";
             return false;
         }
-    }
-
-    private static void RunQuickHelperCli(string appExe, string args, string workDir, int timeoutMs)
-    {
-        try
-        {
-            using var proc = Process.Start(new ProcessStartInfo
-            {
-                FileName = appExe,
-                Arguments = args,
-                WorkingDirectory = workDir,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            });
-            proc?.WaitForExit(timeoutMs);
-        }
-        catch { }
     }
 
     private static string RunHardwareAutoTune(string appExe, string workDir)
@@ -308,7 +214,7 @@ internal static class Program
     }
 
     // Limit destructive operations to the dedicated per-user application directory.
-    internal static string ValidateInstallDirectory(string directory)
+    private static string ValidateInstallDirectory(string directory)
     {
         string expected = Path.TrimEndingDirectorySeparator(Path.GetFullPath(DefaultInstallDir));
         string actual = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
@@ -372,7 +278,7 @@ internal static class Program
     }
 
     // Inventory is derived from the embedded release payload, not editable disk metadata.
-    internal static List<string> GetPayloadFiles(ZipArchive archive, string root)
+    private static List<string> GetPayloadFiles(ZipArchive archive, string root)
     {
         var files = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -531,7 +437,7 @@ internal static class Program
                 : "LOW SPEC / FALLBACK — Setup will auto-tune to Eco + Wallpaper glass";
 
         string heatTip = isHighPower
-            ? $"\nHeat Tip: Power Plan is '{powerName}'. Switch to 'Balanced' to cut idle laptop heat."
+            ? $"\nHeat Tip: Windows Power Plan is '{powerName}'. Switch Windows to 'Balanced' to reduce idle laptop heat."
             : "";
         string rtTip = hasDotNet8 ? ".NET 8 Desktop: OK" : ".NET 8 Desktop: Missing (use Install-ProjectCrystal.bat)";
 
@@ -610,180 +516,106 @@ internal static class Program
 
 internal sealed class SetupForm : Form
 {
-    private static readonly Color PearlBg = Color.FromArgb(248, 246, 243);       // #F8F6F3
-    private static readonly Color PorcelainCard = Color.FromArgb(237, 232, 224); // #EDE8E0
-    private static readonly Color CharcoalInk = Color.FromArgb(52, 49, 46);      // #34312E
-    private static readonly Color WarmStoneInk = Color.FromArgb(110, 101, 91);   // #6E655B
-    private static readonly Color RoyalGold = Color.FromArgb(196, 154, 73);      // #C49A49
-    private static readonly Color AntiqueGold = Color.FromArgb(137, 99, 46);     // #89632E
-    private static readonly Color SageGreen = Color.FromArgb(45, 138, 87);       // #2D8A57
-    private static readonly Color DangerCrimson = Color.FromArgb(181, 61, 59);   // #B53D3B
-
     private readonly bool _isUninstall;
     private readonly TextBox _dirBox;
     private readonly CheckBox _chkStartup;
     private readonly CheckBox _chkAutoTune;
-    private readonly CheckBox _chkRoyalTheme;
-    private readonly CheckBox _chkRoyalWallpaper;
     private readonly CheckBox _chkLaunch;
     private readonly Label _statusLabel;
     private readonly Button _actionBtn;
 
-    internal bool ApplyRoyalThemeChecked => _chkRoyalTheme.Checked;
-    internal bool ApplyRoyalWallpaperChecked => _chkRoyalWallpaper.Checked;
-
-    public static void CapturePreviewPng(string outPngPath)
-    {
-        using var form = new SetupForm(isUninstall: false, Program.DefaultInstallDir);
-        form.StartPosition = FormStartPosition.Manual;
-        form.Location = new Point(-32000, -32000);
-        form.ShowInTaskbar = false;
-        form.Show();
-        Application.DoEvents();
-        using var bmp = new Bitmap(form.Width, form.Height);
-        form.DrawToBitmap(bmp, new Rectangle(0, 0, form.Width, form.Height));
-        form.Close();
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPngPath))!);
-        bmp.Save(outPngPath, System.Drawing.Imaging.ImageFormat.Png);
-    }
-
     public SetupForm(bool isUninstall, string defaultDir)
     {
-        _ = defaultDir;
         _isUninstall = isUninstall;
-        Text = isUninstall ? "Uninstall Project Crystal" : "Project Crystal — Royal Edition Setup";
-        ClientSize = isUninstall ? new Size(580, 396) : new Size(734, 702);
+        Text = isUninstall ? "Uninstall Project Crystal" : "Project Crystal Setup & PC Check";
+        Size = isUninstall ? new Size(560, 390) : new Size(650, 595);
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
-        BackColor = PearlBg;
-        ForeColor = CharcoalInk;
-
-        var headerBand = new Panel
-        {
-            Location = new Point(0, 0),
-            Size = new Size(ClientSize.Width, 92),
-            BackColor = PorcelainCard
-        };
-        headerBand.Paint += (_, pe) =>
-        {
-            using var goldPen = new Pen(RoyalGold, 1.5f);
-            pe.Graphics.DrawLine(goldPen, 28, headerBand.Height - 1, headerBand.Width - 28, headerBand.Height - 1);
-            var g = pe.Graphics;
-            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            int cx = headerBand.Width - 46, cy = 46;
-            Point[] left = { new(cx, cy - 20), new(cx - 14, cy), new(cx, cy + 20) };
-            Point[] right = { new(cx, cy - 20), new(cx + 14, cy), new(cx, cy + 20) };
-            using var bLeft = new SolidBrush(Color.FromArgb(255, 250, 240));
-            using var bRight = new SolidBrush(RoyalGold);
-            g.FillPolygon(bLeft, left);
-            g.FillPolygon(bRight, right);
-            using var rim = new Pen(AntiqueGold, 1.2f);
-            g.DrawPolygon(rim, new[] { new Point(cx, cy - 20), new Point(cx + 14, cy), new Point(cx, cy + 20), new Point(cx - 14, cy) });
-        };
+        BackColor = Color.FromArgb(18, 22, 32);
+        ForeColor = Color.White;
 
         var title = new Label
         {
-            Text = isUninstall ? "Uninstall Project Crystal" : "Project Crystal  •  Royal Edition",
-            Font = new Font("Georgia", 18.5f, FontStyle.Bold),
-            ForeColor = CharcoalInk,
-            BackColor = PorcelainCard,
-            Location = new Point(28, 16),
-            AutoSize = true,
-            UseMnemonic = false
+            Text = isUninstall ? "Uninstall Project Crystal" : "Install Project Crystal 1.0",
+            Font = new Font("Segoe UI", 18, FontStyle.Bold),
+            Location = new Point(28, 18),
+            AutoSize = true
         };
         var subtitle = new Label
         {
             Text = isUninstall
-                ? "Safely restore your original Windows desktop and remove user-scoped files."
-                : "Translucent Pearl & Satin-Gold Liquid Glass Desktop with adaptive PC tuning.",
-            Font = new Font("Segoe UI", 9.4f),
-            ForeColor = WarmStoneInk,
-            BackColor = PorcelainCard,
-            Location = new Point(30, 54),
-            Size = new Size(isUninstall ? 490 : 620, 26),
-            UseMnemonic = false
+                ? "Safely remove Project Crystal and restore original Windows desktop & taskbar settings."
+                : "macOS-inspired Liquid Glass Desktop Environment with automatic per-PC GPU calibration.",
+            Font = new Font("Segoe UI", 9.8f),
+            ForeColor = Color.FromArgb(190, 205, 225),
+            Location = new Point(30, 56),
+            Size = new Size(isUninstall ? 490 : 585, 36)
         };
-        headerBand.Controls.AddRange(new Control[] { title, subtitle });
-        Controls.Add(headerBand);
 
-        int yNext = 106;
+        int yNext = 104;
         if (!isUninstall)
         {
             var pc = Program.InspectThisPc();
             var reqCard = new Panel
             {
-                Location = new Point(28, 106),
-                Size = new Size(678, 212),
-                BackColor = Color.FromArgb(253, 251, 247)
-            };
-            reqCard.Paint += (_, pe) =>
-            {
-                using var border = new Pen(Color.FromArgb(165, 196, 154, 73), 1.2f);
-                pe.Graphics.DrawRectangle(border, 0, 0, reqCard.Width - 1, reqCard.Height - 1);
+                Location = new Point(28, 98),
+                Size = new Size(580, 174),
+                BackColor = Color.FromArgb(25, 31, 46),
+                BorderStyle = BorderStyle.FixedSingle
             };
 
             var reqHeader = new Label
             {
-                Text = "MINIMUM & RECOMMENDED PC REQUIREMENTS",
-                Font = new Font("Segoe UI", 8.8f, FontStyle.Bold),
-                ForeColor = AntiqueGold,
-                Location = new Point(16, 10),
-                AutoSize = true,
-                UseMnemonic = false
+                Text = "Minimum & Recommended PC Requirements",
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(135, 200, 255),
+                Location = new Point(12, 8),
+                AutoSize = true
             };
             var reqSpecs = new Label
             {
                 Text =
-                    "• Minimum:     Win 10 2004+ / Win 11 x64  |  4+ threads  |  8 GB RAM  |  Direct3D 11 GPU  |  .NET 8\n" +
-                    "• Recommended: Win 11 x64  |  8+ threads  |  16 GB RAM  |  2+ GB D3D11 GPU  |  Balanced Power",
-                Font = new Font("Segoe UI", 8.4f),
-                ForeColor = WarmStoneInk,
-                Location = new Point(16, 31),
-                Size = new Size(646, 38),
-                UseMnemonic = false
+                    "• Minimum:     Win 10 2004+ / Win 11 x64  |  4+ CPU threads  |  8 GB RAM  |  Direct3D 11 GPU  |  .NET 8 Desktop\n" +
+                    "• Recommended: Win 11 x64  |  8+ CPU threads  |  16 GB RAM  |  2+ GB D3D11 GPU  |  Balanced Power Plan",
+                Font = new Font("Segoe UI", 8.6f),
+                ForeColor = Color.FromArgb(205, 215, 230),
+                Location = new Point(12, 29),
+                Size = new Size(556, 36)
             };
 
             var pcVerdict = new Label
             {
                 Text = pc.VerdictHeadline,
-                Font = new Font("Segoe UI", 9.1f, FontStyle.Bold),
-                ForeColor = pc.MeetsMinimum && !pc.IsHighPowerPlan ? SageGreen : Color.FromArgb(184, 122, 30),
-                Location = new Point(16, 74),
-                Size = new Size(646, 22),
-                UseMnemonic = false
+                Font = new Font("Segoe UI", 9.4f, FontStyle.Bold),
+                ForeColor = pc.MeetsMinimum && !pc.IsHighPowerPlan
+                    ? Color.FromArgb(120, 235, 165)
+                    : Color.FromArgb(255, 205, 110),
+                Location = new Point(12, 70),
+                Size = new Size(556, 20)
             };
             var pcDetails = new Label
             {
                 Text = pc.DetailsText,
-                Font = new Font("Segoe UI", 8.5f),
-                ForeColor = CharcoalInk,
-                Location = new Point(16, 98),
-                Size = new Size(646, 104),
-                UseMnemonic = false
+                Font = new Font("Segoe UI", 8.7f),
+                ForeColor = Color.FromArgb(185, 200, 220),
+                Location = new Point(12, 94),
+                Size = new Size(556, 72)
             };
 
             reqCard.Controls.AddRange(new Control[] { reqHeader, reqSpecs, pcVerdict, pcDetails });
             Controls.Add(reqCard);
-            yNext = 330;
+            yNext = 286;
         }
 
-        var dirLabel = new Label
-        {
-            Text = "Dedicated User-Scoped Installation Folder:",
-            Font = new Font("Segoe UI", 9.2f, FontStyle.Bold),
-            ForeColor = CharcoalInk,
-            Location = new Point(30, yNext),
-            AutoSize = true,
-            UseMnemonic = false
-        };
+        var dirLabel = new Label { Text = "Installation Directory:", Location = new Point(30, yNext), AutoSize = true };
         _dirBox = new TextBox
         {
             Text = Program.DefaultInstallDir,
-            Location = new Point(30, yNext + 23),
-            Width = isUninstall ? 520 : 676,
-            BackColor = PorcelainCard,
-            ForeColor = CharcoalInk,
+            Location = new Point(30, yNext + 24),
+            Width = isUninstall ? 480 : 576,
+            BackColor = Color.FromArgb(30, 36, 50),
+            ForeColor = Color.White,
             BorderStyle = BorderStyle.FixedSingle,
             ReadOnly = true
         };
@@ -791,105 +623,63 @@ internal sealed class SetupForm : Form
         _chkStartup = new CheckBox
         {
             Text = "Launch Project Crystal automatically when signing in to Windows",
-            Location = new Point(30, yNext + 58),
+            Location = new Point(30, yNext + 62),
             AutoSize = true,
-            ForeColor = CharcoalInk,
-            Visible = !isUninstall,
-            UseMnemonic = false
+            Visible = !isUninstall
         };
         _chkAutoTune = new CheckBox
         {
-            Text = "Run mini PC & GPU calibration during setup so glass & FPS fit cleanly",
-            Location = new Point(30, yNext + 86),
+            Text = "Run mini PC & GPU calibration during setup so glass & FPS fit this laptop cleanly",
+            Location = new Point(30, yNext + 88),
             AutoSize = true,
-            ForeColor = CharcoalInk,
             Checked = true,
-            Visible = !isUninstall,
-            UseMnemonic = false
-        };
-        _chkRoyalTheme = new CheckBox
-        {
-            Text = "Apply Royal Edition aesthetic (Pearl & Gold — keeps your pins & custom settings)",
-            Location = new Point(30, yNext + 114),
-            AutoSize = true,
-            ForeColor = CharcoalInk,
-            Checked = true,
-            Visible = !isUninstall,
-            UseMnemonic = false
-        };
-        _chkRoyalWallpaper = new CheckBox
-        {
-            Text = "Set matching Royal Pearl & Satin-Gold wallpaper (optional; keeps current if unchecked)",
-            Location = new Point(30, yNext + 142),
-            AutoSize = true,
-            ForeColor = WarmStoneInk,
-            Checked = false,
-            Visible = !isUninstall,
-            UseMnemonic = false
+            Visible = !isUninstall
         };
         _chkLaunch = new CheckBox
         {
             Text = "Launch Project Crystal after installation finishes",
-            Location = new Point(30, yNext + 170),
+            Location = new Point(30, yNext + 114),
             AutoSize = true,
-            ForeColor = CharcoalInk,
             Checked = true,
-            Visible = !isUninstall,
-            UseMnemonic = false
+            Visible = !isUninstall
         };
 
-        int statusY = isUninstall ? yNext + 106 : yNext + 206;
+        int statusY = isUninstall ? yNext + 134 : yNext + 148;
         _statusLabel = new Label
         {
             Text = isUninstall
-                ? "No administrator privileges required (user-scoped uninstall & desktop recovery)."
-                : "Installs user-scoped (~35 MB), keeps live notifications/clipboard history opt-in only.",
+                ? "No administrator privileges required (user-scoped install)."
+                : "Setup installs user-scoped (~28 MB) and tunes config.json for cool, lag-free rendering.",
             Location = new Point(30, statusY),
-            Size = new Size(isUninstall ? 520 : 676, 44),
-            ForeColor = AntiqueGold,
-            Font = new Font("Segoe UI", 9.0f, FontStyle.Regular),
-            UseMnemonic = false
+            Size = new Size(isUninstall ? 480 : 576, 46),
+            ForeColor = Color.FromArgb(130, 200, 255)
         };
 
-        int btnY = statusY + 52;
-        int btnW = isUninstall ? 140 : 196;
-        int btnX = ClientSize.Width - 28 - btnW;
+        int btnY = statusY + 54;
+        int btnX = isUninstall ? 370 : 466;
         _actionBtn = new Button
         {
-            Text = isUninstall ? "Uninstall" : "Install Royal Edition",
+            Text = isUninstall ? "Uninstall" : "Install & Tune",
             Location = new Point(btnX, btnY),
-            Size = new Size(btnW, 40),
-            BackColor = isUninstall ? DangerCrimson : RoyalGold,
+            Size = new Size(140, 36),
+            BackColor = isUninstall ? Color.FromArgb(195, 58, 64) : Color.FromArgb(46, 150, 240),
             ForeColor = Color.White,
-            Font = new Font("Segoe UI", 9.6f, FontStyle.Bold),
-            FlatStyle = FlatStyle.Flat,
-            UseMnemonic = false
+            FlatStyle = FlatStyle.Flat
         };
-        _actionBtn.FlatAppearance.BorderColor = isUninstall ? DangerCrimson : AntiqueGold;
-        _actionBtn.FlatAppearance.BorderSize = 1;
         _actionBtn.Click += OnActionClick;
 
         var cancelBtn = new Button
         {
             Text = "Close",
-            Location = new Point(btnX - 118, btnY),
-            Size = new Size(106, 40),
-            BackColor = PorcelainCard,
-            ForeColor = CharcoalInk,
-            Font = new Font("Segoe UI", 9.5f, FontStyle.Regular),
-            FlatStyle = FlatStyle.Flat,
-            UseMnemonic = false
+            Location = new Point(btnX - 114, btnY),
+            Size = new Size(100, 36),
+            BackColor = Color.FromArgb(42, 48, 64),
+            ForeColor = Color.White,
+            FlatStyle = FlatStyle.Flat
         };
-        cancelBtn.FlatAppearance.BorderColor = RoyalGold;
-        cancelBtn.FlatAppearance.BorderSize = 1;
         cancelBtn.Click += (_, __) => Close();
 
-        Controls.AddRange(new Control[]
-        {
-            dirLabel, _dirBox,
-            _chkStartup, _chkAutoTune, _chkRoyalTheme, _chkRoyalWallpaper, _chkLaunch,
-            _statusLabel, _actionBtn, cancelBtn
-        });
+        Controls.AddRange(new Control[] { title, subtitle, dirLabel, _dirBox, _chkStartup, _chkAutoTune, _chkLaunch, _statusLabel, _actionBtn, cancelBtn });
     }
 
     private void OnActionClick(object? sender, EventArgs e)
@@ -907,17 +697,11 @@ internal sealed class SetupForm : Form
         {
             if (_chkAutoTune.Checked)
             {
-                _statusLabel.Text = "Staging verified Royal Edition payload & running GPU calibration...";
-                _statusLabel.ForeColor = AntiqueGold;
+                _statusLabel.Text = "Installing files and running live GPU benchmark calibration for this PC...";
+                _statusLabel.ForeColor = Color.FromArgb(130, 200, 255);
                 Application.DoEvents();
             }
-            ok = Program.PerformInstall(
-                targetDir,
-                _chkStartup.Checked,
-                _chkAutoTune.Checked,
-                _chkRoyalTheme.Checked,
-                _chkRoyalWallpaper.Checked,
-                out msg);
+            ok = Program.PerformInstall(targetDir, _chkStartup.Checked, _chkAutoTune.Checked, out msg);
             if (ok && _chkLaunch.Checked)
             {
                 string exe = Path.Combine(targetDir, "ProjectCrystal.exe");
@@ -927,7 +711,7 @@ internal sealed class SetupForm : Form
         }
 
         _statusLabel.Text = msg;
-        _statusLabel.ForeColor = ok ? SageGreen : DangerCrimson;
+        _statusLabel.ForeColor = ok ? Color.LightGreen : Color.OrangeRed;
         if (ok) _actionBtn.Text = "Done";
         else _actionBtn.Enabled = true;
     }
