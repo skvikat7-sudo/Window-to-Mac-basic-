@@ -241,18 +241,14 @@ float4 PS(VSOut input) : SV_TARGET
     float2 shapeHalf = max(shape.Rect.zw * 0.5, float2(1.0, 1.0));
     float2 rel = (px - shapeCenter) / shapeHalf;
 
-    // Subtle interior convex crystal curvature + interactive Liquid-Motion droplet ripple near hovered cursor
+    // Subtle interior convex crystal curvature
     float domeFalloff = saturate(1.0 - 0.30 * dot(rel, rel));
     float2 domeSlope = -rel * 0.20 * domeFalloff;
 
     float edgeTaper = smoothstep(0.0, bevelWidth * 1.25, -minD);
-    float2 cursorVec = px - MousePos;
-    float cursorDist = length(cursorVec);
-    float cursorMask = exp(-(cursorDist * cursorDist) / (58.0 * 58.0)) * saturate(shape.Params.z * 2.2) * edgeTaper;
-    float2 cursorLensSlope = (cursorDist > 0.5) ? (-(cursorVec / cursorDist) * (cursorDist / 58.0) * cursorMask * 0.55) : float2(0.0, 0.0);
 
     float distStrength = DistortionStrength * (0.65 + 0.35 * Depth);
-    float2 rawN = bevelSlope * (1.20 * distStrength) + (domeSlope + cursorLensSlope) * (0.42 * distStrength);
+    float2 rawN = bevelSlope * (1.20 * distStrength) + domeSlope * (0.42 * distStrength);
     float rawMag = length(rawN);
     float2 nXY = (rawMag > 1.85) ? (rawN * (1.85 / rawMag)) : rawN;
     float3 N = normalize(float3(-nXY.x, -nXY.y, 1.0));
@@ -332,13 +328,6 @@ float4 PS(VSOut input) : SV_TARGET
     float fillSpec = pow(saturate(dot(N, normalize(fillLight + V))), 44.0);
 
     float glossSweep = smoothstep(0.45, -0.85, rel.y) * smoothstep(bevelWidth * 0.85, 0.0, -minD) * 0.20;
-    float shimmerWave = 0.5 + 0.5 * sin(TimeSeconds * 0.72 + (px.x * 0.008) - (px.y * 0.012));
-    float causticShimmer = pow(shimmerWave, 5.0) * smoothstep(bevelWidth * 0.9, 0.0, -minD) * 0.14;
-
-    float2 mouseDelta = px - MousePos;
-    float mouseProximity = exp(-length(mouseDelta) * 0.016);
-    float3 mouseDir = normalize(float3(-mouseDelta.x * 0.02, -mouseDelta.y * 0.02, 1.0));
-    float mouseRimSpec = pow(saturate(dot(N, normalize(mouseDir + V))), 32.0) * mouseProximity * curvatureMag * (0.45 + 0.55 * shape.Params.z);
 
     float outerLip = smoothstep(1.35, 0.0, -minD) * (0.68 + 0.28 * HighVisibilityEdges);
     float innerRim = smoothstep(2.0, 3.2, -minD) * smoothstep(5.0, 3.2, -minD) * 0.20;
@@ -346,7 +335,7 @@ float4 PS(VSOut input) : SV_TARGET
     float bottomLip = saturate(N.y * 0.72 + 0.26) * outerLip * 0.40;
 
     float3 specularHighlights =
-        float3(1.0, 1.0, 1.0) * ((keySpec * 0.72 + fillSpec * 0.26 + mouseRimSpec * 0.72 + glossSweep + causticShimmer) * ReflectionIntensity) +
+        float3(1.0, 1.0, 1.0) * ((keySpec * 0.72 + fillSpec * 0.26 + glossSweep) * ReflectionIntensity) +
         float3(0.95, 0.98, 1.0) * ((fresnel * 0.44 * ReflectionIntensity) + (outerLip * 0.34 + topLip * 0.42 + bottomLip + innerRim) * EdgeLighting);
 
     float hoverLift = shape.Params.z * 0.055;

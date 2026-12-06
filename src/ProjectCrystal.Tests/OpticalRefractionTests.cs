@@ -89,6 +89,34 @@ public sealed class OpticalRefractionTests
     }
 
     [Fact]
+    public void LiquidGlassShader_EdgesRemainStaticAcrossTimeAndPointerMotion()
+    {
+        using var gpu = new GpuDeviceContext();
+        using var surface = new LiquidGlassSurface(gpu, 0, 600, 220);
+        var shape = new[]
+        {
+            new GlassShapeItem { X = 40, Y = 30, Width = 520, Height = 160, CornerRadius = 30, SquirclePower = 3.2f, HoverGlow = 0.35f, BevelScale = 1.25f }
+        };
+
+        var cfg = ConfigManager.CreateDefaults();
+        cfg.Glass.CaptureBackend = CaptureBackendMode.WallpaperComposited;
+        cfg.Glass.EdgeLighting = 2.3f;
+        cfg.Glass.ReflectionIntensity = 1.5f;
+
+        byte[] bg = MakeHighContrastPattern(600, 220, textShiftX: 0);
+        gpu.UpdateFallbackBackdrop(bg, 600, 220);
+
+        surface.RenderFrame(null, cfg, new Point(0, 0), new PointF(48, 110), shape, 0.0f, true, null);
+        byte[] frameA = surface.CaptureOffscreenBgra();
+
+        surface.RenderFrame(null, cfg, new Point(0, 0), new PointF(548, 110), shape, 3.85f, true, null);
+        byte[] frameB = surface.CaptureOffscreenBgra();
+
+        double edgeDelta = MeanAbsDiff(frameA, frameB, 600, 220, new Rectangle(32, 22, 536, 176));
+        Assert.Equal(0.0, edgeDelta, precision: 4);
+    }
+
+    [Fact]
     public void GenieShader_CompilesAndBindsCleanly_OnGpuDevice()
     {
         using var gpu = new GpuDeviceContext();

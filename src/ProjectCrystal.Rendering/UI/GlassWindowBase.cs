@@ -316,10 +316,10 @@ public abstract class GlassWindowBase : Form
         {
             PointF local = new(pt.X - Left, pt.Y - Top);
             bool inside = local.X >= 0 && local.Y >= 0 && local.X <= Width && local.Y <= Height;
-            if (inside != _isMouseInside || (inside && (Math.Abs(local.X - _mouseLocal.X) > 0.9f || Math.Abs(local.Y - _mouseLocal.Y) > 0.9f)))
+            _mouseLocal = local;
+            if (inside != _isMouseInside)
             {
                 _isMouseInside = inside;
-                _mouseLocal = local;
                 _needsRender = true;
             }
         }
