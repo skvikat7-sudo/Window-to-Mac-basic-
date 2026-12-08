@@ -341,7 +341,7 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
                 else if ((now - _lastBlankCheckUtc).TotalMilliseconds >= 15000)
                 {
                     _lastBlankCheckUtc = now;
-                    if (IsFrameBlankBlack(srcTex, (int)srcDesc.Width, (int)srcDesc.Height, checkAlphaOnlyZero: true))
+                    if (IsFrameBlankBlack(srcTex, (int)srcDesc.Width, (int)srcDesc.Height, checkAlphaOnlyZero: false))
                         return;
                 }
 
@@ -391,9 +391,15 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
     private unsafe bool IsFrameBlankBlack(ID3D11Texture2D srcTex, int w, int h, bool checkAlphaOnlyZero = false)
     {
         if (w < 16 || h < 16) return true;
+        const int probeCount = 16;
+        if (_probeStagingTex != null && _probeStagingTex.Description.Width != probeCount)
+        {
+            _probeStagingTex.Dispose();
+            _probeStagingTex = null;
+        }
         _probeStagingTex ??= _device.CreateTexture2D(new Texture2DDescription
         {
-            Width = 9,
+            Width = probeCount,
             Height = 1,
             MipLevels = 1,
             ArraySize = 1,
@@ -404,30 +410,23 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
             CPUAccessFlags = CpuAccessFlags.Read
         });
 
-        ReadOnlySpan<(int x, int y)> pts = stackalloc (int, int)[]
+        int idx = 0;
+        for (int row = 1; row <= 7; row += 2)
         {
-            (w / 6, h / 6),
-            (w / 2, h / 6),
-            ((w * 5) / 6, h / 6),
-            (w / 6, h / 2),
-            (w / 2, h / 2),
-            ((w * 5) / 6, h / 2),
-            (w / 6, (h * 5) / 6),
-            (w / 2, (h * 5) / 6),
-            ((w * 5) / 6, (h * 5) / 6)
-        };
-
-        for (int i = 0; i < pts.Length; i++)
-        {
-            var box = new Vortice.Mathematics.Box(pts[i].x, pts[i].y, 0, pts[i].x + 1, pts[i].y + 1, 1);
-            _context.CopySubresourceRegion(_probeStagingTex, 0, i, 0, 0, srcTex, 0, box);
+            int py = (h * row) / 8;
+            for (int col = 1; col <= 7; col += 2)
+            {
+                int px = (w * col) / 8;
+                var box = new Vortice.Mathematics.Box(px, py, 0, px + 1, py + 1, 1);
+                _context.CopySubresourceRegion(_probeStagingTex, 0, idx++, 0, 0, srcTex, 0, box);
+            }
         }
 
         var map = _context.Map(_probeStagingTex, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None);
         try
         {
             byte* p = (byte*)map.DataPointer;
-            for (int i = 0; i < 9; i++)
+            for (int i = 0; i < probeCount; i++)
             {
                 byte b = p[i * 4];
                 byte g = p[i * 4 + 1];

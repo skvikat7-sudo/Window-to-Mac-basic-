@@ -517,11 +517,10 @@ public sealed class DockWindow : GlassWindowBase
                 _ = Handle;
             Backdrop?.RequestRefreshIfStale(120);
             RebuildItems(_windowMgr.GetOpenWindows());
-            _autoHideSlide.Value = 64f;
+            _autoHideSlide.Value = Config.Dock.AutoHide ? 26f : 0f;
             _autoHideSlide.Target = 0f;
             ComputeLayoutAndSlots();
-            MarkDirty();
-            TickAndRenderIfNeeded(commitDComp: true);
+            RenderFrameBeforeShow(commitDComp: true);
             Show();
             Win32Interop.SetWindowPos(Handle, Win32Interop.HWND_TOPMOST, Left, Top, Width, Height,
                 Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_SHOWWINDOW);

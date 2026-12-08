@@ -704,4 +704,73 @@ public sealed class DockAndGlassRegressionTests
             try { Directory.Delete(tempDir, true); } catch { }
         }
     }
+
+    [Fact]
+    public void WallpaperService_EnsureVisibleBackdropBgra_RejectsPitchBlackAndZeroAlpha()
+    {
+        const int w = 64, h = 64;
+        byte[] blackBgra = new byte[w * h * 4];
+        for (int i = 3; i < blackBgra.Length; i += 4)
+            blackBgra[i] = 255;
+
+        byte[] repairedFromBlack = WallpaperService.EnsureVisibleBackdropBgra(blackBgra, w, h);
+        double lumaSum = 0;
+        for (int i = 0; i < repairedFromBlack.Length; i += 4)
+        {
+            Assert.Equal(255, repairedFromBlack[i + 3]);
+            lumaSum += (0.114 * repairedFromBlack[i] + 0.587 * repairedFromBlack[i + 1] + 0.299 * repairedFromBlack[i + 2]) / 255.0;
+        }
+        double avgLuma = lumaSum / (w * h);
+        Assert.True(avgLuma > 0.12, $"Expected luminous gradient replacement for pure-black wallpaper, got avgLuma={avgLuma:F3}");
+
+        byte[] zeroAlphaColor = new byte[w * h * 4];
+        for (int i = 0; i < zeroAlphaColor.Length; i += 4)
+        {
+            zeroAlphaColor[i] = 210;     // B
+            zeroAlphaColor[i + 1] = 150; // G
+            zeroAlphaColor[i + 2] = 90;  // R
+            zeroAlphaColor[i + 3] = 0;   // corrupted zero alpha
+        }
+
+        byte[] repairedAlpha = WallpaperService.EnsureVisibleBackdropBgra(zeroAlphaColor, w, h);
+        Assert.Equal(255, repairedAlpha[3]);
+        Assert.Equal(210, repairedAlpha[0]);
+        Assert.Equal(150, repairedAlpha[1]);
+        Assert.Equal(90, repairedAlpha[2]);
+    }
+
+    [Fact]
+    public void PreShowAndInitialOpenMotion_AreImmediatelyVisibleWithoutBlankFrame()
+    {
+        var motion = new AnimatedPanelMotion();
+        motion.SetPreset(PanelMotionPreset.MacPopover);
+        motion.BeginOpen(-12f);
+        Assert.True(motion.Opacity >= 0.50f, $"Initial popup opacity must be immediately visible (>= 0.50), got {motion.Opacity:F2}");
+
+        string tempDir = Path.Combine(Path.GetTempPath(), $"pc_preshow_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var cfgMgr = new ConfigManager(tempDir);
+            using var gpu = new GpuDeviceContext();
+            var apps = new InstalledAppsService();
+            var icons = new IconTextureRegistry(apps);
+            var winMgr = new WindowManagerService();
+
+            using var dock = new DockWindow(
+                gpu, cfgMgr, null, new Rectangle(0, 0, 1920, 1080),
+                icons, apps, winMgr,
+                () => false, _ => false, (_, __) => { }, (_, __) => { }, () => { }, () => { });
+
+            dock.RebuildItems(Array.Empty<WindowInfo>());
+            dock.RenderFrameBeforeShow(commitDComp: true);
+
+            Assert.True(dock.IsHandleCreated);
+            Assert.False(dock.Visible);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, true); } catch { }
+        }
+    }
 }

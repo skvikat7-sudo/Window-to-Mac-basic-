@@ -602,6 +602,7 @@ public sealed class DesktopWidgetsHost : IDisposable
         foreach (var item in Config.Widgets.Items.Where(i => i.Enabled))
         {
             var win = new DesktopWidgetWindow(_gpu, _configMgr, _backdrop, item, this);
+            win.RenderFrameBeforeShow(commitDComp: true);
             win.Show();
             _windows.Add(win);
         }

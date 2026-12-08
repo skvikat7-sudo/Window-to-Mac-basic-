@@ -93,7 +93,6 @@ public sealed class LiquidGlassSurface : IDisposable
         _dcompVisual = _gpu.DCompDevice.CreateVisual();
         _dcompVisual.SetContent(_swapChain);
         _dcompTarget.SetRoot(_dcompVisual);
-        _gpu.DCompDevice.Commit();
     }
 
     public void Resize(int width, int height)

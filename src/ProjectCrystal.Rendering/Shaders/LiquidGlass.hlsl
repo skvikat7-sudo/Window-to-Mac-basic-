@@ -305,17 +305,18 @@ float4 PS(VSOut input) : SV_TARGET
     float3 tintedAdaptive = activeTint * lerp(1.0, 0.28, IsDarkAppearance * darkFactor);
     float3 glassTint = lerp(adaptiveBase, tintedAdaptive, 0.42);
 
-    float bodyTintMix = clamp(TintOpacity * 0.42 + (1.0 - Transparency) * 0.38, 0.012, 0.36);
+    float bodyTintMix = clamp(TintOpacity * 0.42 + (1.0 - Transparency) * 0.38 + deepBlackMask * 0.09, 0.012, 0.38);
     float3 crystalBody = lerp(refractedColor, glassTint, bodyTintMix);
 
-    // Focused curved-meniscus studio sheen & deep-black floor guard (keeps interior glassy & ultra-transparent)
+    // Focused curved-meniscus studio sheen & deep-black floor guard (keeps interior glassy & prevents black slabs)
     float darkAmbient = darkFactor * (0.042 + 0.042 * ReflectionIntensity);
     float skySlope = saturate(0.50 - rel.y * 0.85);
     float bottomBounce = smoothstep(0.05, 0.95, rel.y) * 0.82;
     float3 studioGlaze = lerp(float3(0.68, 0.84, 1.0), float3(0.95, 0.98, 1.0), 0.55)
         * ((skySlope * skySlope * 0.65 + bottomBounce * bottomBounce * 0.95) * darkAmbient);
-    float edgeCurveWeight = 0.50 + 0.68 * abs(rel.y);
-    float3 zeroFloorGlow = deepBlackMask * lerp(float3(0.055, 0.072, 0.104), tintedAdaptive * 0.18, 0.24) * edgeCurveWeight;
+    float edgeCurveWeight = 0.68 + 0.46 * abs(rel.y);
+    float3 blackFloorSlate = lerp(float3(0.115, 0.145, 0.195), float3(0.088, 0.110, 0.152), IsDarkAppearance);
+    float3 zeroFloorGlow = deepBlackMask * lerp(blackFloorSlate, tintedAdaptive * 0.22, 0.24) * edgeCurveWeight;
     crystalBody += studioGlaze + zeroFloorGlow;
 
     // 6. Glossy Liquid Specular Coat & Razor-Sharp Dual Cut-Crystal Catchlights

@@ -217,7 +217,15 @@ public sealed class MenuBarWindow : GlassWindowBase
         if (!Config.MenuBar.AutoHide)
         {
             _wantVisible = true;
-            if (!Visible) { Show(); _revealSlide.Target = 0f; MarkDirty(); Revealed?.Invoke(); }
+            if (!Visible)
+            {
+                _revealSlide.Value = 0f;
+                _revealSlide.Target = 0f;
+                RenderFrameBeforeShow(commitDComp: true);
+                Show();
+                MarkDirty();
+                Revealed?.Invoke();
+            }
             return;
         }
 
@@ -239,10 +247,9 @@ public sealed class MenuBarWindow : GlassWindowBase
             {
                 if (!IsHandleCreated) _ = Handle;
                 Backdrop?.RequestRefreshIfStale(120);
-                _revealSlide.Value = -(Config.MenuBar.Height + 10f);
+                _revealSlide.Value = -(Config.MenuBar.Height * 0.45f);
                 _revealSlide.Target = 0f;
-                MarkDirty();
-                TickAndRenderIfNeeded(commitDComp: true);
+                RenderFrameBeforeShow(commitDComp: true);
                 Show();
                 Win32Interop.SetWindowPos(Handle, Win32Interop.HWND_TOPMOST, Left, Top, Width, Height,
                     Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_SHOWWINDOW);

@@ -256,6 +256,8 @@ public sealed class ShellCoordinator : IDisposable
             bool liveWgc = _configMgr.Current.Glass.CaptureBackend == CaptureBackendMode.LiveDesktopWgc;
             var wp = await WallpaperService.LoadWallpaperOrFallbackAsync(liveWgc ? 960 : 1920, liveWgc ? 540 : 1080);
             _gpu.UpdateFallbackBackdrop(wp.BgraPixels, wp.Width, wp.Height);
+            if (!_disposed && !_uiMarshaler.IsDisposed)
+                _uiMarshaler.BeginInvoke(MarkAllSurfacesDirty);
         });
 
         if (!_safeMode && _configMgr.Current.Glass.CaptureBackend == CaptureBackendMode.LiveDesktopWgc)
@@ -545,7 +547,10 @@ public sealed class ShellCoordinator : IDisposable
                     OpenAppSwitcher);
 
                 if (!cfg.MenuBar.AutoHide)
+                {
+                    mb.RenderFrameBeforeShow(commitDComp: true);
                     mb.Show();
+                }
                 mb.Revealed += () =>
                 {
                     _forceTelemetryPoll = true;
@@ -582,7 +587,10 @@ public sealed class ShellCoordinator : IDisposable
                 dock.GenieRestoreRequested += (hwnd, iconRect) => RestoreWindowWithGenie(hwnd, iconRect);
                 dock.RebuildItems(openWins);
                 if (!cfg.Dock.AutoHide)
+                {
+                    dock.RenderFrameBeforeShow(commitDComp: true);
                     dock.Show();
+                }
                 else if (peekDock)
                     dock.PeekTemporarily(1800);
                 _docks.Add(dock);
@@ -729,15 +737,28 @@ public sealed class ShellCoordinator : IDisposable
         _backdrop.SetMaxCaptureFps(GetEffectiveCaptureFps());
 
         foreach (var mb in _menuBars)
-        {
             mb.UpdateGeometry();
-            mb.MarkDirty();
-        }
+        MarkAllSurfacesDirty();
+    }
+
+    private void MarkAllSurfacesDirty()
+    {
+        foreach (var mb in _menuBars) mb.MarkDirty();
         foreach (var d in _docks) d.MarkDirty();
         _controlCenter?.MarkDirty();
         _notificationCenter?.MarkDirty();
         _launcher?.MarkDirty();
         _settingsLab?.MarkDirty();
+        _expose?.MarkDirty();
+        _contextMenu?.MarkDirty();
+        _shutdownVibe?.MarkDirty();
+        _hud?.MarkDirty();
+        _clipboardWin?.MarkDirty();
+        _snipOverlay?.MarkDirty();
+        _snapBar?.MarkDirty();
+        _stackPopover?.MarkDirty();
+        _appSwitcher?.MarkDirty();
+        _colorPicker?.MarkDirty();
         _widgetsHost?.MarkAllDirty();
     }
 
