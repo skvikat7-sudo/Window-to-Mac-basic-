@@ -1082,107 +1082,108 @@ public static class CrystalUIHelpers
         d2d.DrawBitmap(bmp, dst, 1f, Vortice.Direct2D1.InterpolationMode.HighQualityCubic, src, null);
     }
 
-    private static readonly Color4 KeptButtonAntiqueGold = new(0.537f, 0.388f, 0.180f, 1f);
-    private static readonly Color4 KeptButtonWarmIvory = new(0.992f, 0.980f, 0.945f, 1f);
-    private static readonly Color4 KeptButtonPorcelain = new(0.929f, 0.910f, 0.878f, 1f);
-    private static readonly Color4 KeptButtonPearl = new(0.973f, 0.965f, 0.953f, 1f);
-
-    private static void DrawKeptDockButtonPlate(ID2D1DeviceContext d2d, float x, float y, float s)
+    private static void DrawGlassIconPlate(ID2D1DeviceContext d2d, float x, float y, float s)
     {
         float r = s * 0.24f;
-        DrawRoundedRect(d2d, x, y + s * 0.035f, s, s, r, new Color4(0.30f, 0.22f, 0.11f, 0.14f));
+        // Soft crystal drop shadow grounding the glass button inside the dock
+        DrawRoundedRect(d2d, x + 0.5f, y + s * 0.032f, s - 1f, s, r, new Color4(0f, 0f, 0f, 0.20f));
+        // Clear frosted crystal glaze letting live GPU optical refraction shine right through
         FillRoundedRectLinearGradient(d2d, x, y, s, s, r,
-            new Color4(1f, 0.996f, 0.988f, 0.99f), new Color4(0.925f, 0.896f, 0.842f, 0.97f));
+            new Color4(1f, 1f, 1f, 0.16f), new Color4(0.82f, 0.90f, 1f, 0.05f));
+        // Delicate top-edge crystal meniscus highlight
+        FillRoundedRectLinearGradient(d2d, x + 1.5f, y + 1.2f, s - 3f, s * 0.38f, r * 0.88f,
+            new Color4(1f, 1f, 1f, 0.18f), new Color4(1f, 1f, 1f, 0f));
+        // Machined glass bevel border
         DrawRoundedRectBevelBorder(d2d, x, y, s, s, r,
-            new Color4(1f, 1f, 1f, 1f), new Color4(0.769f, 0.604f, 0.286f, 0.82f), Math.Max(1f, s * 0.018f));
+            new Color4(1f, 1f, 1f, 0.72f), new Color4(0.78f, 0.88f, 1f, 0.22f), Math.Max(1f, s * 0.016f));
     }
 
     public static void DrawLuxuryFileManagerIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "files-btn-v3", x, y, size, (ctx, px, py, s) =>
+        => DrawCachedLuxuryIcon(d2d, "files-btn-v4", x, y, size, (ctx, px, py, s) =>
         {
-            DrawKeptDockButtonPlate(ctx, px, py, s);
-            float pad = s * 0.14f;
+            DrawGlassIconPlate(ctx, px, py, s);
+            float pad = s * 0.15f;
             float ix = px + pad, iy = py + pad, iw = s - pad * 2f, ih = s - pad * 2f;
             float r = iw * 0.18f;
-            FillRoundedRectLinearGradient(ctx, ix, iy, iw * 0.50f, ih, r,
-                new Color4(0.84f, 0.66f, 0.31f, 1f), KeptButtonAntiqueGold);
-            FillRoundedRectLinearGradient(ctx, ix + iw * 0.48f, iy, iw * 0.52f, ih, r,
-                KeptButtonWarmIvory, KeptButtonPorcelain);
+            FillRoundedRectLinearGradient(ctx, ix, iy, iw * 0.48f, ih, r,
+                new Color4(0.92f, 0.97f, 1f, 0.34f), new Color4(0.72f, 0.86f, 1f, 0.15f));
+            FillRoundedRectLinearGradient(ctx, ix + iw * 0.46f, iy, iw * 0.54f, ih, r,
+                new Color4(1f, 1f, 1f, 0.18f), new Color4(0.84f, 0.92f, 1f, 0.06f));
             var cap = GetCache(ctx).GetRoundCap(ctx.Factory);
-            ctx.DrawLine(new Vector2(ix + iw * 0.49f, iy + ih * 0.14f), new Vector2(ix + iw * 0.49f, iy + ih * 0.86f),
-                GetCache(ctx).GetSolid(ctx, KeptButtonPearl), Math.Max(1.5f, s * 0.025f), cap);
-            DrawRoundedRect(ctx, ix, iy, iw, ih, r, new Color4(0f, 0f, 0f, 0f), KeptButtonAntiqueGold, Math.Max(1.2f, s * 0.032f));
-            DrawRoundedRect(ctx, ix + iw * 0.14f, iy + ih * 0.26f, iw * 0.22f, ih * 0.14f, iw * 0.05f, KeptButtonWarmIvory);
-            ctx.DrawLine(new Vector2(ix + iw * 0.60f, iy + ih * 0.36f), new Vector2(ix + iw * 0.84f, iy + ih * 0.36f),
-                GetCache(ctx).GetSolid(ctx, KeptButtonAntiqueGold), Math.Max(1.2f, s * 0.034f), cap);
-            ctx.DrawLine(new Vector2(ix + iw * 0.60f, iy + ih * 0.52f), new Vector2(ix + iw * 0.80f, iy + ih * 0.52f),
-                GetCache(ctx).GetSolid(ctx, KeptButtonAntiqueGold), Math.Max(1.2f, s * 0.034f), cap);
-            ctx.DrawLine(new Vector2(ix + iw * 0.60f, iy + ih * 0.68f), new Vector2(ix + iw * 0.76f, iy + ih * 0.68f),
-                GetCache(ctx).GetSolid(ctx, KeptButtonAntiqueGold), Math.Max(1.2f, s * 0.034f), cap);
+            ctx.DrawLine(new Vector2(ix + iw * 0.48f, iy + ih * 0.12f), new Vector2(ix + iw * 0.48f, iy + ih * 0.88f),
+                GetCache(ctx).GetSolid(ctx, new Color4(1f, 1f, 1f, 0.78f)), Math.Max(1.3f, s * 0.022f), cap);
+            DrawRoundedRect(ctx, ix, iy, iw, ih, r, new Color4(0f, 0f, 0f, 0f), new Color4(1f, 1f, 1f, 0.84f), Math.Max(1.2f, s * 0.028f));
+            DrawRoundedRect(ctx, ix + iw * 0.13f, iy + ih * 0.26f, iw * 0.21f, ih * 0.14f, iw * 0.05f, new Color4(1f, 1f, 1f, 0.66f));
+            var lineBrush = GetCache(ctx).GetSolid(ctx, new Color4(1f, 1f, 1f, 0.80f));
+            ctx.DrawLine(new Vector2(ix + iw * 0.59f, iy + ih * 0.36f), new Vector2(ix + iw * 0.83f, iy + ih * 0.36f),
+                lineBrush, Math.Max(1.2f, s * 0.030f), cap);
+            ctx.DrawLine(new Vector2(ix + iw * 0.59f, iy + ih * 0.52f), new Vector2(ix + iw * 0.79f, iy + ih * 0.52f),
+                lineBrush, Math.Max(1.2f, s * 0.030f), cap);
+            ctx.DrawLine(new Vector2(ix + iw * 0.59f, iy + ih * 0.68f), new Vector2(ix + iw * 0.75f, iy + ih * 0.68f),
+                lineBrush, Math.Max(1.2f, s * 0.030f), cap);
         });
 
     public static void DrawLuxuryDesktopIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "desktop-btn-v2", x, y, size, (ctx, px, py, s) =>
+        => DrawCachedLuxuryIcon(d2d, "desktop-btn-v3", x, y, size, (ctx, px, py, s) =>
         {
-            DrawKeptDockButtonPlate(ctx, px, py, s);
-            DrawDesktopHomeIcon(ctx, px + s * 0.5f, py + s * 0.51f, s * 0.66f, KeptButtonAntiqueGold);
+            DrawGlassIconPlate(ctx, px, py, s);
+            float cx = px + s * 0.5f, cy = py + s * 0.51f;
+            float iconSize = s * 0.66f;
+            float u = iconSize / 24f;
+            FillRoundedRectLinearGradient(ctx, cx - 9f * u, cy - 8f * u, 18f * u, 12f * u, 2f * u,
+                new Color4(1f, 1f, 1f, 0.22f), new Color4(0.84f, 0.92f, 1f, 0.08f));
+            DrawDesktopHomeIcon(ctx, cx, cy, iconSize, new Color4(1f, 1f, 1f, 0.94f));
         });
 
     public static void DrawLuxuryExposeIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "expose", x, y, size, DrawLuxuryExposeIconCore);
+        => DrawCachedLuxuryIcon(d2d, "expose-glass-v2", x, y, size, DrawLuxuryExposeIconCore);
 
     private static void DrawLuxuryExposeIconCore(ID2D1DeviceContext d2d, float x, float y, float size)
     {
-        DrawLuxurySquirclePlate(
-            d2d, x, y, size,
-            new Color4(0.18f, 0.36f, 0.88f, 0.98f),
-            new Color4(0.12f, 0.20f, 0.56f, 0.98f),
-            new Color4(0.08f, 0.10f, 0.30f, 0.99f),
-            new Color4(0.45f, 0.78f, 1.0f, 0.28f));
+        DrawGlassIconPlate(d2d, x, y, size);
 
-        // 1. Back-left slate window
+        // 1. Back-left frosted glass window
         float w1 = size * 0.36f, h1 = size * 0.30f;
         float x1 = x + size * 0.14f, y1 = y + size * 0.18f;
-        DrawRoundedRect(d2d, x1, y1 + 1.5f, w1, h1, size * 0.06f, new Color4(0f, 0f, 0f, 0.32f));
+        DrawRoundedRect(d2d, x1, y1 + 1.5f, w1, h1, size * 0.06f, new Color4(0f, 0f, 0f, 0.22f));
         FillRoundedRectLinearGradient(d2d, x1, y1, w1, h1, size * 0.06f,
-            new Color4(0.54f, 0.82f, 0.98f, 0.78f), new Color4(0.28f, 0.46f, 0.76f, 0.82f));
-        DrawRoundedRectBevelBorder(d2d, x1, y1, w1, h1, size * 0.06f, new Color4(1f, 1f, 1f, 0.65f), new Color4(1f, 1f, 1f, 0.15f), 0.8f);
+            new Color4(1f, 1f, 1f, 0.18f), new Color4(0.84f, 0.92f, 1f, 0.07f));
+        DrawRoundedRectBevelBorder(d2d, x1, y1, w1, h1, size * 0.06f, new Color4(1f, 1f, 1f, 0.65f), new Color4(1f, 1f, 1f, 0.16f), 0.85f);
 
-        // 2. Back-right violet window
+        // 2. Back-right frosted glass window
         float w2 = size * 0.36f, h2 = size * 0.30f;
         float x2 = x + size * 0.50f, y2 = y + size * 0.22f;
-        DrawRoundedRect(d2d, x2, y2 + 1.5f, w2, h2, size * 0.06f, new Color4(0f, 0f, 0f, 0.32f));
+        DrawRoundedRect(d2d, x2, y2 + 1.5f, w2, h2, size * 0.06f, new Color4(0f, 0f, 0f, 0.22f));
         FillRoundedRectLinearGradient(d2d, x2, y2, w2, h2, size * 0.06f,
-            new Color4(0.76f, 0.62f, 1.00f, 0.82f), new Color4(0.40f, 0.28f, 0.70f, 0.86f));
-        DrawRoundedRectBevelBorder(d2d, x2, y2, w2, h2, size * 0.06f, new Color4(1f, 1f, 1f, 0.68f), new Color4(1f, 1f, 1f, 0.16f), 0.8f);
+            new Color4(1f, 1f, 1f, 0.20f), new Color4(0.84f, 0.92f, 1f, 0.08f));
+        DrawRoundedRectBevelBorder(d2d, x2, y2, w2, h2, size * 0.06f, new Color4(1f, 1f, 1f, 0.68f), new Color4(1f, 1f, 1f, 0.18f), 0.85f);
 
-        // 3. Hero foreground active glass pane with ambient halo & traffic-light chrome
+        // 3. Hero foreground optical glass pane with etched window details
         float w3 = size * 0.56f, h3 = size * 0.44f;
         float x3 = x + size * 0.22f, y3 = y + size * 0.40f;
-        FillEllipseRadialGradient(d2d, x3 + w3 * 0.5f, y3 + h3 * 0.5f, w3 * 0.7f, h3 * 0.7f,
-            new Color4(0.30f, 0.86f, 1.0f, 0.34f), new Color4(0.30f, 0.86f, 1.0f, 0f));
-        DrawRoundedRect(d2d, x3, y3 + 2.2f, w3, h3, size * 0.075f, new Color4(0f, 0f, 0f, 0.44f));
+        DrawRoundedRect(d2d, x3, y3 + 2.0f, w3, h3, size * 0.075f, new Color4(0f, 0f, 0f, 0.28f));
         FillRoundedRectLinearGradient(d2d, x3, y3, w3, h3, size * 0.075f,
-            new Color4(0.96f, 0.99f, 1.00f, 0.95f), new Color4(0.68f, 0.86f, 0.98f, 0.88f));
-        DrawRoundedRectBevelBorder(d2d, x3, y3, w3, h3, size * 0.075f, new Color4(1f, 1f, 1f, 0.95f), new Color4(0.30f, 0.86f, 1f, 0.6f), 1.1f);
+            new Color4(1f, 1f, 1f, 0.36f), new Color4(0.86f, 0.94f, 1f, 0.14f));
+        DrawRoundedRectBevelBorder(d2d, x3, y3, w3, h3, size * 0.075f, new Color4(1f, 1f, 1f, 0.92f), new Color4(1f, 1f, 1f, 0.28f), 1.05f);
 
-        // Micro traffic lights + miniature content skeleton inside Hero Window
-        float dotR = Math.Max(1.1f, size * 0.024f);
+        // Etched glass window dots + frosted skeleton sections
+        float dotR = Math.Max(1.1f, size * 0.022f);
         float dy = y3 + size * 0.068f;
         var luxCache = GetCache(d2d);
-        d2d.FillEllipse(new Ellipse(new Vector2(x3 + size * 0.07f, dy), dotR, dotR), luxCache.GetSolid(d2d, new Color4(1f, 0.37f, 0.34f, 0.95f)));
-        d2d.FillEllipse(new Ellipse(new Vector2(x3 + size * 0.13f, dy), dotR, dotR), luxCache.GetSolid(d2d, new Color4(1f, 0.74f, 0.18f, 0.95f)));
-        d2d.FillEllipse(new Ellipse(new Vector2(x3 + size * 0.19f, dy), dotR, dotR), luxCache.GetSolid(d2d, new Color4(0.18f, 0.82f, 0.44f, 0.95f)));
+        var dotBrush = luxCache.GetSolid(d2d, new Color4(1f, 1f, 1f, 0.72f));
+        d2d.FillEllipse(new Ellipse(new Vector2(x3 + size * 0.07f, dy), dotR, dotR), dotBrush);
+        d2d.FillEllipse(new Ellipse(new Vector2(x3 + size * 0.13f, dy), dotR, dotR), dotBrush);
+        d2d.FillEllipse(new Ellipse(new Vector2(x3 + size * 0.19f, dy), dotR, dotR), dotBrush);
 
-        DrawRoundedRect(d2d, x3 + size * 0.07f, y3 + h3 * 0.34f, w3 * 0.36f, h3 * 0.48f, 2f, new Color4(0.16f, 0.42f, 0.84f, 0.28f));
-        DrawRoundedRect(d2d, x3 + w3 * 0.50f, y3 + h3 * 0.34f, w3 * 0.38f, h3 * 0.18f, 1.5f, new Color4(0.12f, 0.24f, 0.48f, 0.32f));
-        DrawRoundedRect(d2d, x3 + w3 * 0.50f, y3 + h3 * 0.60f, w3 * 0.28f, h3 * 0.18f, 1.5f, new Color4(0.12f, 0.24f, 0.48f, 0.24f));
+        DrawRoundedRect(d2d, x3 + size * 0.07f, y3 + h3 * 0.34f, w3 * 0.36f, h3 * 0.48f, 2f, new Color4(1f, 1f, 1f, 0.22f));
+        DrawRoundedRect(d2d, x3 + w3 * 0.50f, y3 + h3 * 0.34f, w3 * 0.38f, h3 * 0.18f, 1.5f, new Color4(1f, 1f, 1f, 0.26f));
+        DrawRoundedRect(d2d, x3 + w3 * 0.50f, y3 + h3 * 0.60f, w3 * 0.28f, h3 * 0.18f, 1.5f, new Color4(1f, 1f, 1f, 0.18f));
     }
 
     public static void DrawLuxuryGlassLabIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "glasslab-btn-v3", x, y, size, (ctx, px, py, s) =>
+        => DrawCachedLuxuryIcon(d2d, "glasslab-btn-v4", x, y, size, (ctx, px, py, s) =>
         {
-            DrawKeptDockButtonPlate(ctx, px, py, s);
+            DrawGlassIconPlate(ctx, px, py, s);
             float cx = px + s * 0.5f, cy = py + s * 0.5f;
             float rOuter = s * 0.33f;
             float rRoot = s * 0.235f;
@@ -1215,56 +1216,53 @@ public static class CrystalUIHelpers
                 sink.Close();
             }
 
-            DrawWithLinear2(ctx, new Color4(0.84f, 0.66f, 0.32f, 1f), KeptButtonAntiqueGold, 0f, 1f,
+            DrawWithLinear2(ctx, new Color4(1f, 1f, 1f, 0.38f), new Color4(0.78f, 0.90f, 1f, 0.14f), 0f, 1f,
                 new Vector2(cx - rOuter, cy - rOuter), new Vector2(cx + rOuter, cy + rOuter),
                 brush => ctx.FillGeometry(gearPath, brush));
+            ctx.DrawGeometry(gearPath, GetCache(ctx).GetSolid(ctx, new Color4(1f, 1f, 1f, 0.90f)), Math.Max(1.3f, s * 0.022f));
 
-            ctx.FillEllipse(new Ellipse(new Vector2(cx, cy), s * 0.145f, s * 0.145f), GetCache(ctx).GetSolid(ctx, KeptButtonWarmIvory));
-            ctx.DrawEllipse(new Ellipse(new Vector2(cx, cy), s * 0.095f, s * 0.095f), GetCache(ctx).GetSolid(ctx, KeptButtonAntiqueGold), Math.Max(1.6f, s * 0.044f));
-            ctx.FillEllipse(new Ellipse(new Vector2(cx, cy), s * 0.056f, s * 0.056f), GetCache(ctx).GetSolid(ctx, KeptButtonWarmIvory));
+            ctx.FillEllipse(new Ellipse(new Vector2(cx, cy), s * 0.145f, s * 0.145f), GetCache(ctx).GetSolid(ctx, new Color4(1f, 1f, 1f, 0.18f)));
+            ctx.DrawEllipse(new Ellipse(new Vector2(cx, cy), s * 0.100f, s * 0.100f), GetCache(ctx).GetSolid(ctx, new Color4(1f, 1f, 1f, 0.90f)), Math.Max(1.5f, s * 0.036f));
         });
 
     public static void DrawLuxuryFolderStackIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "folderstack", x, y, size, DrawLuxuryFolderStackIconCore);
+        => DrawCachedLuxuryIcon(d2d, "folderstack-glass-v2", x, y, size, DrawLuxuryFolderStackIconCore);
 
     private static void DrawLuxuryFolderStackIconCore(ID2D1DeviceContext d2d, float x, float y, float size)
     {
-        DrawLuxurySquirclePlate(
-            d2d, x, y, size,
-            new Color4(0.18f, 0.52f, 0.96f, 0.98f),
-            new Color4(0.11f, 0.34f, 0.78f, 0.98f),
-            new Color4(0.08f, 0.18f, 0.48f, 0.99f),
-            new Color4(0.55f, 0.88f, 1f, 0.25f));
+        DrawGlassIconPlate(d2d, x, y, size);
 
         float fx = x + size * 0.16f;
         float fy = y + size * 0.24f;
         float fw = size * 0.68f;
         float fh = size * 0.54f;
 
-        // Back folder plate with sculpted tab
+        // Back frosted glass folder plate with sculpted tab
         FillRoundedRectLinearGradient(d2d, fx, fy, fw * 0.42f, fh * 0.26f, size * 0.05f,
-            new Color4(0.45f, 0.82f, 1f, 0.95f), new Color4(0.22f, 0.58f, 0.94f, 0.95f));
+            new Color4(1f, 1f, 1f, 0.28f), new Color4(0.84f, 0.92f, 1f, 0.12f));
         FillRoundedRectLinearGradient(d2d, fx, fy + fh * 0.12f, fw, fh * 0.84f, size * 0.07f,
-            new Color4(0.42f, 0.78f, 1f, 0.92f), new Color4(0.18f, 0.46f, 0.86f, 0.96f));
+            new Color4(1f, 1f, 1f, 0.22f), new Color4(0.84f, 0.92f, 1f, 0.08f));
+        DrawRoundedRectBevelBorder(d2d, fx, fy + fh * 0.12f, fw, fh * 0.84f, size * 0.07f,
+            new Color4(1f, 1f, 1f, 0.55f), new Color4(1f, 1f, 1f, 0.15f), 0.8f);
 
-        // Peeking frosted document sheets fanned at top edge
+        // Peeking frosted crystal document sheets fanned at top edge
         DrawRoundedRect(d2d, fx + fw * 0.10f, fy + fh * 0.06f, fw * 0.80f, fh * 0.34f, size * 0.04f,
-            new Color4(1f, 1f, 1f, 0.85f), new Color4(1f, 1f, 1f, 0.95f), 0.7f);
+            new Color4(1f, 1f, 1f, 0.30f), new Color4(1f, 1f, 1f, 0.65f), 0.7f);
         DrawRoundedRect(d2d, fx + fw * 0.16f, fy + fh * 0.12f, fw * 0.72f, fh * 0.34f, size * 0.04f,
-            new Color4(0.92f, 0.97f, 1f, 0.96f));
+            new Color4(1f, 1f, 1f, 0.42f));
 
-        // Glossy glass front folder pocket with drop shadow and bevel highlight
+        // Glossy frosted glass front folder pocket with crisp specular bevel
         float pY = fy + fh * 0.24f;
         float pH = fh * 0.74f;
-        DrawRoundedRect(d2d, fx, pY + 2f, fw, pH, size * 0.075f, new Color4(0f, 0f, 0f, 0.30f));
+        DrawRoundedRect(d2d, fx, pY + 2f, fw, pH, size * 0.075f, new Color4(0f, 0f, 0f, 0.20f));
         FillRoundedRectLinearGradient(d2d, fx, pY, fw, pH, size * 0.075f,
-            new Color4(0.62f, 0.92f, 1f, 0.94f), new Color4(0.22f, 0.58f, 0.96f, 0.96f));
+            new Color4(1f, 1f, 1f, 0.36f), new Color4(0.86f, 0.94f, 1f, 0.14f));
         DrawRoundedRectBevelBorder(d2d, fx, pY, fw, pH, size * 0.075f,
-            new Color4(1f, 1f, 1f, 0.90f), new Color4(1f, 1f, 1f, 0.22f), 0.95f);
+            new Color4(1f, 1f, 1f, 0.88f), new Color4(1f, 1f, 1f, 0.24f), 0.95f);
 
-        // Engraved subtle lines on front pocket
+        // Etched crystal highlight bar on front pocket
         DrawRoundedRect(d2d, fx + fw * 0.28f, pY + pH * 0.45f, fw * 0.44f, Math.Max(1.6f, size * 0.036f), 1.5f,
-            new Color4(1f, 1f, 1f, 0.42f));
+            new Color4(1f, 1f, 1f, 0.56f));
     }
 
     // ---- Upgraded Precision Direct2D Vector Iconography ----

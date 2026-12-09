@@ -2649,7 +2649,24 @@ public sealed class ShellCoordinator : IDisposable
             int specialCount = 4; // Stacks, Desktop, Exposé, Glass Lab
             float totalW = pad * 2f + apps.Count * baseSz + (apps.Count - 1) * gap + 20f + specialCount * baseSz + (specialCount - 1) * gap + 14f;
             float startX = (960f - totalW) * 0.5f;
-            var dockShapes = new[] { new GlassShapeItem { X = startX, Y = 30, Width = totalW, Height = 74, CornerRadius = 23, SquirclePower = 3.2f, HoverGlow = 0.24f, BevelScale = 1.0f } };
+            var dockShapes = new List<GlassShapeItem> { new GlassShapeItem { X = startX, Y = 30, Width = totalW, Height = 74, CornerRadius = 23, SquirclePower = 3.2f, HoverGlow = 0.24f, BevelScale = 1.0f } };
+            float layoutX = startX + pad;
+            for (int i = 0; i < apps.Count; i++)
+            {
+                float sz = (i == 2) ? 58f : (i == 1 || i == 3 ? 52f : baseSz);
+                float y = 67f - sz * 0.5f - (sz - baseSz) * 0.5f;
+                bool isFileMgr = apps[i].Id.Equals("file-explorer", StringComparison.OrdinalIgnoreCase)
+                    || Path.GetFileNameWithoutExtension(apps[i].Target).Equals("explorer", StringComparison.OrdinalIgnoreCase);
+                if (isFileMgr && dockShapes.Count < 16)
+                    dockShapes.Add(DockWindow.CreateGlassModuleLensShape(layoutX, y, sz));
+                layoutX += sz + gap;
+            }
+            layoutX += 18f;
+            for (int s = 0; s < 4 && dockShapes.Count < 16; s++)
+            {
+                dockShapes.Add(DockWindow.CreateGlassModuleLensShape(layoutX, 67f - baseSz * 0.5f, baseSz));
+                layoutX += baseSz + gap;
+            }
             dockSurf.RenderFrame(null, cfgMgr.Current, new Point(480, 940), new PointF(480, 68), dockShapes, 0.5f, true, d2d =>
             {
                 var pal = CrystalUIHelpers.GetPalette(true, cfgMgr.Current.Appearance.AccentColorHex);
