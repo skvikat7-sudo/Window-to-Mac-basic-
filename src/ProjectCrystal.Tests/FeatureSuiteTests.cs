@@ -177,7 +177,7 @@ public sealed class FeatureSuiteTests
         Assert.Equal("Capture Region Screenshot (Ctrl+Alt+S)", LauncherWindow.TryEvaluateQuickCommand("shot"));
         Assert.Equal("Capture Region Screenshot (Ctrl+Alt+S)", LauncherWindow.TryEvaluateQuickCommand("snip"));
         Assert.Equal("Toggle Do Not Disturb Mode", LauncherWindow.TryEvaluateQuickCommand("dnd"));
-        Assert.Equal("Open Interactive Power Vibes Menu", LauncherWindow.TryEvaluateQuickCommand("power"));
+        Assert.Equal("Open power options", LauncherWindow.TryEvaluateQuickCommand("power"));
         Assert.Equal("Lock Windows Workstation", LauncherWindow.TryEvaluateQuickCommand("lock"));
         Assert.Equal("Start DeskMinder 25-Minute Focus Sprint", LauncherWindow.TryEvaluateQuickCommand("timer 25m"));
         Assert.Equal("Start DeskMinder 5-Minute Focus Sprint", LauncherWindow.TryEvaluateQuickCommand("timer 5m"));

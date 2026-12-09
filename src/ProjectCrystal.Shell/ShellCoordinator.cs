@@ -111,7 +111,7 @@ public sealed class ShellCoordinator : IDisposable
     private bool _isPollingStatus;
     private volatile bool _forceTelemetryPoll;
     private int _pollCycleCount;
-    private int _activeRenderIntervalMs = 8;
+    private int _activeRenderIntervalMs;
     private NetworkStatusInfo _lastNetStatus = new(false, false, false, false, "Checking...", "Offline", "-", 0, 0);
     private BluetoothStatusInfo _lastBtStatus = new(false, false, "Unavailable", 0);
     private BatteryStatusInfo _lastBatStatus = new(false, true, 100, -1, "AC Desktop");
@@ -143,10 +143,18 @@ public sealed class ShellCoordinator : IDisposable
         var bootPerf = _configMgr.Current.Performance;
         if ((bootPerf.AutoTuneOnFirstRun && !bootPerf.HasCompletedAutoTune) || bootPerf.Quality == QualityPreset.Auto)
         {
-            AutoTuneReport? bootReport = null;
-            _configMgr.Update(c => bootReport = HardwareAutoTuner.CalibrateAndApply(_gpu, _hardware, c, forceRetune: false), saveNow: true);
-            if (bootReport != null)
+            try
+            {
+                var bootReport = HardwareAutoTuner.CalibrateAndApply(_gpu, _hardware, _configMgr.Current.Clone());
+                if (!bootReport.Result.Accepted) throw new NotSupportedException(bootReport.Result.Summary);
+                _configMgr.Update(bootReport.Result.ApplyTo, saveNow: true);
                 HardwareAutoTuner.SaveReportFile(bootReport, _configMgr.ConfigDirectory);
+            }
+            catch
+            {
+                _gpu.Dispose();
+                throw;
+            }
         }
 
         nint hMon = Win32Interop.MonitorFromPoint(new Win32Interop.POINT { X = primary.Bounds.X + 20, Y = primary.Bounds.Y + 20 }, 2);
@@ -158,8 +166,7 @@ public sealed class ShellCoordinator : IDisposable
 
         _trayIcon = BuildTrayIcon();
 
-        int targetFps = Math.Clamp(_configMgr.Current.Performance.TargetFps, 24, 90);
-        _activeRenderIntervalMs = targetFps >= 55 ? 8 : Math.Max(12, 1000 / targetFps);
+        _activeRenderIntervalMs = DeviceCalibration.FrameInterval(_configMgr.Current.Performance.TargetFps, _hardware.RefreshRateHz);
         _renderTimer = new System.Windows.Forms.Timer { Interval = _activeRenderIntervalMs };
         _renderTimer.Tick += (_, __) => TickRenderLoop();
 
@@ -312,7 +319,7 @@ public sealed class ShellCoordinator : IDisposable
         _controlCenter.ThemeChanged += dark => _hud?.ShowSystemOsd("APPEARANCE", dark ? "Dark Mode Enabled" : "Light Mode Enabled", "Synchronized across Windows 11", null, dark ? HudGlyph.ThemeDark : HudGlyph.ThemeLight, 1650);
         _controlCenter.DndChanged += dnd => _hud?.ShowSystemOsd("FOCUS & ALERTS", dnd ? "Do Not Disturb On" : "Notifications Active", dnd ? "Live banners paused" : "Showing floating alerts", null, HudGlyph.Dnd, 1650);
 
-        _shutdownVibe = new ShutdownVibeWindow(_gpu, _configMgr, _backdrop, ExecutePowerAction);
+        _shutdownVibe = new ShutdownVibeWindow(ExecutePowerAction);
 
         _hud = new CrystalHudWindow(
             _gpu, _configMgr, _backdrop,
@@ -436,24 +443,18 @@ public sealed class ShellCoordinator : IDisposable
 
     private string RunManualAutoTuneCalibration()
     {
-        AutoTuneReport? report = null;
-        _configMgr.Update(c => report = HardwareAutoTuner.CalibrateAndApply(_gpu, _hardware, c, forceRetune: true), saveNow: true);
-        if (report == null)
-            return "Calibration skipped.";
-
-        HardwareAutoTuner.SaveReportFile(report, _configMgr.ConfigDirectory);
-        _gpu.TrimGraphicsMemory();
-        _hud?.ShowSystemOsd(
-            "PC AUTO-TUNED",
-            $"{report.SelectedQuality}  •  GPU p50 {report.MedianGlassFrameMs:F2} ms",
-            $"{report.SelectedTargetFps} FPS UI / {report.SelectedCaptureFps} FPS capture",
-            null,
-            HudGlyph.Awake,
-            2600);
-
-        return report.Requirements.IsHighPerformancePowerPlan
-            ? $"Calibrated: {report.SelectedQuality} (GPU p50={report.MedianGlassFrameMs:F2}ms). Tip: set Windows Power Plan to Balanced to cut idle heat."
-            : $"Calibrated for this PC: {report.SelectedQuality} ({report.SelectedTargetFps}fps/{report.SelectedCaptureFps}cap, GPU p50={report.MedianGlassFrameMs:F2}ms).";
+        try
+        {
+            var report = HardwareAutoTuner.CalibrateAndApply(_gpu, _hardware, _configMgr.Current.Clone(), forceRetune: true);
+            if (report.Result.Accepted) _configMgr.Update(report.Result.ApplyTo, saveNow: true);
+            HardwareAutoTuner.SaveReportFile(report, _configMgr.ConfigDirectory);
+            return report.Result.Summary;
+        }
+        catch (Exception ex)
+        {
+            CrystalLogger.Warn("AutoTuner", ex.Message);
+            return "The graphics check could not complete. Your settings were kept.";
+        }
     }
 
     private void SyncTaskbarPinsFromWindows()
@@ -725,8 +726,7 @@ public sealed class ShellCoordinator : IDisposable
         if (!clipboardEnabled && _clipboardWin?.Visible == true) _clipboardWin.Hide();
         _ = _notifSvc.SetEnabledAsync(!_safeMode && cfg.Notifications.Enabled);
         RegisterGlobalHotkeys();
-        int targetFps = Math.Clamp(cfg.Performance.TargetFps, 24, 90);
-        _activeRenderIntervalMs = targetFps >= 55 ? 8 : Math.Max(12, 1000 / targetFps);
+        _activeRenderIntervalMs = DeviceCalibration.FrameInterval(cfg.Performance.TargetFps, _hardware.RefreshRateHz);
         if (!(_genieOverlay?.HasActiveAnimations ?? false))
             _renderTimer.Interval = _activeRenderIntervalMs;
         _statusTimer.Interval = Math.Clamp(cfg.Performance.MetricsPollIntervalMs, 500, 5000);
@@ -747,7 +747,6 @@ public sealed class ShellCoordinator : IDisposable
         _settingsLab?.MarkDirty();
         _expose?.MarkDirty();
         _contextMenu?.MarkDirty();
-        _shutdownVibe?.MarkDirty();
         _hud?.MarkDirty();
         _clipboardWin?.MarkDirty();
         _snipOverlay?.MarkDirty();
@@ -812,7 +811,6 @@ public sealed class ShellCoordinator : IDisposable
         TickPopupSurface(_expose, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
         TickPopupSurface(_settingsLab, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
         TickPopupSurface(_contextMenu, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
-        TickPopupSurface(_shutdownVibe, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
         TickPopupSurface(_hud, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
         TickPopupSurface(_clipboardWin, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
         TickPopupSurface(_snipOverlay, ref anyRendered, ref popupVisible, ref anyAnimating, ref anyPointer);
@@ -851,6 +849,7 @@ public sealed class ShellCoordinator : IDisposable
         int nextInterval = (anyAnimating || anyPointer || interactivePopupOpen)
             ? _activeRenderIntervalMs
             : (popupVisible ? 32 : ((barVisible || unoccludedWidget) ? 48 : 120));
+        nextInterval = Math.Max(nextInterval, _activeRenderIntervalMs);
         if (_renderTimer.Enabled && _renderTimer.Interval != nextInterval)
             _renderTimer.Interval = nextInterval;
     }
@@ -1160,7 +1159,11 @@ public sealed class ShellCoordinator : IDisposable
         CrystalLogger.Info("Power", $"Executing '{action}' after safe desktop restore.");
         RestoreAllHiddenWindows();
         _shellSvc.UnregisterAppBar();
-        _shellSvc.RestoreTaskbarIfBackedUp();
+        if (!_shellSvc.RestoreTaskbarIfBackedUp())
+        {
+            MessageBox.Show("Windows desktop restoration could not be confirmed. The power action was canceled.", "Project Crystal");
+            return;
+        }
         foreach (nint h in _transitionsDisabledHwnds)
         {
             if (Win32Interop.IsWindow(h))
@@ -1416,7 +1419,7 @@ public sealed class ShellCoordinator : IDisposable
                 () => _shellSvc.TogglePeekOriginalTaskbar(_configMgr.Current.ShellMode)),
             new("Sync Dock Pins from Windows", SyncTaskbarPinsFromWindows),
             new("", IsSeparator: true),
-            new("Pull the Plug / Power Vibes...", ShowShutdownVibe, ShortcutHint: "Power"),
+            new("Power options…", ShowShutdownVibe, ShortcutHint: "Power"),
             new("Safe Exit & Restore Windows Desktop", SafeExitApplication)
         }, 306);
     }
@@ -2847,7 +2850,7 @@ public sealed class ShellCoordinator : IDisposable
                 }
                 TranslateAndDraw(14, 14, () => DesktopWidgetWindow.DrawClockWidget(d2d, gpu.DWriteFactory, pal, cfgMgr.Current, 280, 128));
                 TranslateAndDraw(308, 14, () => DesktopWidgetWindow.DrawWeatherWidget(d2d, gpu.DWriteFactory, pal, cfgMgr.Current,
-                    new WeatherInfo(true, "Cupertino", 22.4, 58, 12, "Partly Cloudy", 2, 0, DateTimeOffset.Now, "Open-Meteo"), 280, 144, null));
+                    new WeatherInfo(true, "Cupertino", 22.4, 58, 12, "Partly Cloudy", 2, 0, DateTimeOffset.Now, "MET Norway"), 280, 144, null));
                 var metrics = new SystemMetricsSnapshot(32.5, 9.4, 16.0, 58.8, 14200, 3100, new[] { new DriveUsageInfo("C:", "System", 184, 512, 36.0) }, 142, TimeSpan.FromHours(4));
                 var cpuHist = Enumerable.Range(0, 20).Select(i => 0.25f + 0.45f * MathF.Abs(MathF.Sin(i * 0.4f))).ToArray();
                 TranslateAndDraw(602, 14, () => DesktopWidgetWindow.DrawTelemetryWidget(d2d, gpu.DWriteFactory, pal, metrics, cpuHist, 280, 184));

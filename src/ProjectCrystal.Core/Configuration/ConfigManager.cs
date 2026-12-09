@@ -169,6 +169,15 @@ public sealed class ConfigManager
             ScheduleDebouncedSave();
     }
 
+    public void SaveChecked()
+    {
+        lock (_lock)
+        {
+            _saveDebounceCts?.Cancel();
+            WriteConfig(Current, keepBackup: false);
+        }
+    }
+
     public void SaveImmediate(CrystalConfig? target = null)
     {
         lock (_lock)

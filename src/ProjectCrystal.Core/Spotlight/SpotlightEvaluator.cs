@@ -112,7 +112,7 @@ public static partial class SpotlightEvaluator
             "split" or "tile" => new SpotlightEvaluation(SpotlightResultKind.Command, "Arrange Top 2 Windows Side-by-Side", "split"),
             "switch" or "apps" or "switcher" => new SpotlightEvaluation(SpotlightResultKind.Command, "Open Liquid Glass App Switcher (Ctrl+Alt+Tab)", "switch"),
             "dnd" or "silent" or "mute" => new SpotlightEvaluation(SpotlightResultKind.Command, "Toggle Do Not Disturb Mode", "dnd"),
-            "power" or "shutdown" or "restart" or "sleep" => new SpotlightEvaluation(SpotlightResultKind.Command, "Open Interactive Power Vibes Menu", "power"),
+            "power" or "shutdown" or "restart" or "sleep" => new SpotlightEvaluation(SpotlightResultKind.Command, "Open power options", "power"),
             "lock" => new SpotlightEvaluation(SpotlightResultKind.Command, "Lock Windows Workstation", "lock"),
             "bin" or "trash" or "recycle" => new SpotlightEvaluation(SpotlightResultKind.Command, "Open Windows Recycle Bin", "bin"),
             _ => null

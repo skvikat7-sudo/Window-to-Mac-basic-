@@ -242,7 +242,7 @@ public sealed class ControlCenterWindow : GlassWindowBase
         CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, pwrRect.X, pwrRect.Y, pwrRect.Width, pwrRect.Height, 13f,
             new Color4(1f, 0.56f, 0.64f, pwrHov ? 0.68f : 0.36f), new Color4(1f, 1f, 1f, 0.08f), 0.9f);
         CrystalUIHelpers.DrawPowerIcon(d2d, pwrRect.X + 20f, pwrRect.Y + 19f, 14.5f, new Color4(1f, 0.48f, 0.56f, 1f));
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Power Vibes...", pwrRect.X + 36f, pwrRect.Y, pwrRect.Width - 44f, pwrRect.Height, 11.8f,
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Power options…", pwrRect.X + 36f, pwrRect.Y, pwrRect.Width - 44f, pwrRect.Height, 11.8f,
             pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Leading, ParagraphAlignment.Center, false);
         _controls.Add(("powerVibe", pwrRect, _ => { HideAnimated(-10f); PowerMenuRequested?.Invoke(); }));
 

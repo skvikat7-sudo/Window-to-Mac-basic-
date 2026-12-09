@@ -5,9 +5,9 @@ title Project Crystal - Installer & Launcher
 echo ============================================================
 echo   PROJECT CRYSTAL - Liquid Glass Desktop for Windows 11
 echo ============================================================
-echo   Minimum PC: Win 10 2004+ / Win 11 x64, 4+ threads,
-echo               8 GB RAM, Direct3D 11 GPU, .NET 8 Desktop x64
-echo   Recommended: 8+ threads, 16 GB RAM, Balanced Power Plan
+echo   Windows 10 build 19041+ or Windows 11 x64
+echo   Direct3D 11 hardware graphics and .NET 8 Desktop x64
+echo   Use a freshly packaged installer for measured setup.
 echo ============================================================
 echo.
 

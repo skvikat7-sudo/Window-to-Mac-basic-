@@ -838,7 +838,7 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
         HotCornerAction.ShowDesktop => "Show Desktop",
         HotCornerAction.ClipboardHistory => "Clipboard Vault",
         HotCornerAction.Screenshot => "Screenshot Snip",
-        HotCornerAction.PowerVibes => "Power Vibes",
+        HotCornerAction.PowerVibes => "Power options",
         HotCornerAction.ToggleTheme => "Dark / Light",
         HotCornerAction.GlassLab => "Glass Studio",
         HotCornerAction.AppSwitcher => "App Switcher",
@@ -868,32 +868,26 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
             }, true);
             _statusToast = $"Quality profile set to {q}.";
         });
-        y = AddToggleRow(d2d, pal, "pfIdle", "Zero-Overhead Idle Rendering Pause", cx, y, cw, Config.Performance.PauseWhenIdle, v => ConfigMgr.Update(c => c.Performance.PauseWhenIdle = v));
+        y = AddToggleRow(d2d, pal, "pfIdle", "Pause rendering when idle", cx, y, cw, Config.Performance.PauseWhenIdle, v => ConfigMgr.Update(c => c.Performance.PauseWhenIdle = v));
 
-        // Precision Gauge Strip + Sliders
-        CrystalUIHelpers.DrawHairlineCard(d2d, cx, y + 2f, cw, 118f, 14f, pal);
-        CrystalUIHelpers.DrawAnalogGaugeArc(d2d, Gpu.DWriteFactory, cx + 68f, y + 60f, 36f, Config.Performance.TargetFps / 120f,
-            pal.Accent, new Color4(0.32f, 0.96f, 0.76f, 1f), $"{Config.Performance.TargetFps}", "FPS CAP", pal);
-        CrystalUIHelpers.DrawAnalogGaugeArc(d2d, Gpu.DWriteFactory, cx + 162f, y + 60f, 36f, Math.Clamp((float)_hardware.TotalRamGb / 32f, 0.1f, 1f),
-            new Color4(0.56f, 0.48f, 1f, 1f), pal.Accent, $"{_hardware.TotalRamGb:0}GB", "SYSTEM RAM", pal);
+        y = AddSliderRow(d2d, pal, "pfFps", "Frame-rate limit", cx, y, cw, 24f, 120f,
+            () => Config.Performance.TargetFps, v => ConfigMgr.Update(c => c.Performance.TargetFps = (int)v),
+            $"{Config.Performance.TargetFps} FPS", 42f);
+        y = AddSliderRow(d2d, pal, "pfPoll", "System metrics refresh", cx, y, cw, 500f, 5000f,
+            () => Config.Performance.MetricsPollIntervalMs, v => ConfigMgr.Update(c => c.Performance.MetricsPollIntervalMs = (int)v),
+            $"{Config.Performance.MetricsPollIntervalMs} ms", 42f) + 8f;
 
-        float sx = cx + 224f, sw = cw - 240f;
-        float sy = AddSliderRow(d2d, pal, "pfFps", "Render Refresh Rate Cap", sx, y + 14f, sw, 24f, 120f, () => Config.Performance.TargetFps, v => ConfigMgr.Update(c => c.Performance.TargetFps = (int)v), $"{Config.Performance.TargetFps} FPS", 42f, showTicks: true);
-        AddSliderRow(d2d, pal, "pfPoll", "Metrics Poll Interval", sx, sy, sw, 500f, 5000f, () => Config.Performance.MetricsPollIntervalMs, v => ConfigMgr.Update(c => c.Performance.MetricsPollIntervalMs = (int)v), $"{Config.Performance.MetricsPollIntervalMs} ms", 42f);
-        y += 128f;
-
-        // Mini Hardware Benchmark & Auto-Tuner Strip
         CrystalUIHelpers.DrawHairlineCard(d2d, cx, y, cw, 50f, 12f, pal);
         string tuneSummary = string.IsNullOrWhiteSpace(Config.Performance.LastAutoTuneSummary)
-            ? "Run GPU & thermal calibration to tailor settings for this PC."
+            ? "Measure the dock and panel on this display."
             : Config.Performance.LastAutoTuneSummary;
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "PC Benchmark & Auto-Tune Agent", cx + 14f, y + 7f, cw - 220f, 17f, 11.5f, pal.Accent, FontWeight.Bold);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Graphics calibration", cx + 14f, y + 7f, cw - 220f, 17f, 11.5f, pal.Accent, FontWeight.Bold);
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, tuneSummary, cx + 14f, y + 25f, cw - 220f, 18f, 10.5f, pal.SecondaryText, FontWeight.Regular);
 
         var tuneBtn = new RectangleF(cx + cw - 196f, y + 9f, 182f, 32f);
         CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, tuneBtn.X, tuneBtn.Y, tuneBtn.Width, tuneBtn.Height, 9f,
             pal.Accent, new Color4(pal.Accent.R * 0.72f, pal.Accent.G * 0.72f, pal.Accent.B * 0.90f, 0.95f));
-        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Re-Run GPU Calibration", tuneBtn.X, tuneBtn.Y, tuneBtn.Width, tuneBtn.Height, 10.8f, new Color4(1f, 1f, 1f, 1f), FontWeight.Bold, TextAlignment.Center);
+        CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Check this PC", tuneBtn.X, tuneBtn.Y, tuneBtn.Width, tuneBtn.Height, 10.8f, new Color4(1f, 1f, 1f, 1f), FontWeight.Bold, TextAlignment.Center);
         _controls.Add(("runAutoTune", tuneBtn, _ =>
         {
             if (_onRunAutoTune != null)
@@ -902,21 +896,10 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
         }));
         y += 58f;
 
-        var reqs = HardwareInspector.EvaluateRequirements(_hardware, Gpu.DedicatedVideoMemoryMb, Gpu.IsSoftwareAdapter);
-        string readinessText = reqs.MeetsRecommendedRequirements
-            ? "Meets Recommended (Smooth Ultra / Balanced)"
-            : reqs.MeetsMinimumRequirements
-                ? "Meets Minimum (Smooth Balanced / Eco)"
-                : "Below Minimum (Safe Eco Fallback)";
-        string powerNote = reqs.IsHighPerformancePowerPlan
-            ? $"{reqs.PowerPlanName} (High idle heat - switch Windows to Balanced)"
-            : reqs.PowerPlanName;
-
-        y = AddInfoBox(d2d, pal, cx, y, cw, "Detected PC Profile & Requirements Check",
-            $"CPU: {_hardware.CpuName} ({_hardware.LogicalProcessors} threads)  |  GPU: {_hardware.GpuName}\n" +
-            $"RAM: {_hardware.TotalRamGb:0.0} GB  |  Power Plan: {powerNote}\n" +
-            $"Readiness: {readinessText}  |  Recommended Tier: {reqs.Tier}\n" +
-            $"Minimum Req: {HardwareInspector.MinimumRequirementsText}");
+        y = AddInfoBox(d2d, pal, cx, y, cw, "This PC",
+            $"{_hardware.CpuName} · {_hardware.LogicalProcessors} logical processors\n" +
+            $"{_hardware.GpuName} · {_hardware.TotalRamGb:0.0} GB system memory\n" +
+            $"{_hardware.PrimaryWidth} × {_hardware.PrimaryHeight} · {_hardware.RefreshRateHz} Hz");
 
         var mons = _displaySvc.GetMonitors();
         string monText = string.Join("\n", mons.Select(m => $"Display {m.Index + 1} ({m.DeviceName}): {m.Width}x{m.Height} @ {m.Dpi} DPI {(m.IsPrimary ? "[Primary]" : "")}"));

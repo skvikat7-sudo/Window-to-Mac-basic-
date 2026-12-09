@@ -1,4 +1,5 @@
 using System.Windows.Forms;
+using System.Text.Json;
 using ProjectCrystal.Core.Configuration;
 using ProjectCrystal.Core.Diagnostics;
 
@@ -13,6 +14,22 @@ internal static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
 
+        if (args is ["--check-device", var resultPath])
+        {
+            try
+            {
+                CrystalLogger.Initialize(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(resultPath))!, "check-logs"));
+                var report = MeasureDevice(ConfigManager.CreateDefaults());
+                File.WriteAllText(resultPath, JsonSerializer.Serialize(report.Result));
+                return report.Result.Accepted ? 0 : 2;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"Graphics check failed: {ex.Message}");
+                return ex is NotSupportedException || ex.HResult == unchecked((int)0x887A0004) ? 2 : 1;
+            }
+        }
+
         CrystalLogger.Initialize();
 
         // CLI Visual Verification Mode (renders real D3D11+HLSL+D2D1 PNG proofs and exits cleanly)
@@ -26,16 +43,21 @@ internal static class Program
         // CLI Hardware Auto-Tune Mode (runs quick GPU shader + CPU/RAM benchmark & writes optimal config.json)
         if (args.Length >= 1 && string.Equals(args[0], "--auto-tune", StringComparison.OrdinalIgnoreCase))
         {
-            var cfgMgr = new ConfigManager();
-            using var gpu = new Rendering.Core.GpuDeviceContext();
-            var primary = Screen.PrimaryScreen ?? Screen.AllScreens[0];
-            int refreshHz = HardwareInspector.DetectPrimaryRefreshRateHz();
-            var hw = HardwareInspector.Inspect(gpu.AdapterName, gpu.AdapterMemoryMb, primary.Bounds.Width, primary.Bounds.Height, refreshHz);
-            var report = Rendering.Core.HardwareAutoTuner.CalibrateAndApply(gpu, hw, cfgMgr.Current, forceRetune: true);
-            cfgMgr.SaveImmediate();
-            Rendering.Core.HardwareAutoTuner.SaveReportFile(report, cfgMgr.ConfigDirectory);
-            Console.WriteLine(report.FormatReadableSummary());
-            return 0;
+            try
+            {
+                var cfgMgr = new ConfigManager();
+                var report = MeasureDevice(cfgMgr.Current);
+                Console.WriteLine(report.FormatReadableSummary());
+                if (!report.Result.Accepted) return 2;
+                cfgMgr.SaveChecked();
+                Rendering.Core.HardwareAutoTuner.SaveReportFile(report, cfgMgr.ConfigDirectory);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine(ex.Message);
+                return ex is NotSupportedException || ex.HResult == unchecked((int)0x887A0004) ? 2 : 1;
+            }
         }
 
         // CLI Restore Mode (emergency recovery command to restore taskbar/config)
@@ -124,6 +146,12 @@ internal static class Program
             initTimer.Start();
             Application.Run(ctx);
         }
+        catch (Exception ex) when (ex is NotSupportedException || ex.HResult == unchecked((int)0x887A0004))
+        {
+            CrystalLogger.Warn("Startup", ex.Message);
+            MessageBox.Show(ex.Message, "Crystal graphics check", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return 2;
+        }
         finally
         {
             coordinator?.Dispose();
@@ -132,4 +160,13 @@ internal static class Program
 
         return 0;
     }
+    private static Rendering.Core.AutoTuneReport MeasureDevice(CrystalConfig config)
+    {
+        using var gpu = new Rendering.Core.GpuDeviceContext();
+        var display = Screen.PrimaryScreen ?? throw new NotSupportedException("No active display was found.");
+        var hw = HardwareInspector.Inspect(gpu.AdapterName, gpu.AdapterMemoryMb, display.Bounds.Width,
+            display.Bounds.Height, HardwareInspector.DetectPrimaryRefreshRateHz());
+        return Rendering.Core.HardwareAutoTuner.CalibrateAndApply(gpu, hw, config, forceRetune: true);
+    }
+
 }

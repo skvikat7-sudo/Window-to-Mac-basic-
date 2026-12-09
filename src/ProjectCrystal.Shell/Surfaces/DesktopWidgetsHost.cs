@@ -348,7 +348,7 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
         string unit = cfg.Widgets.UseFahrenheit ? "°F" : "°C";
         CrystalUIHelpers.DrawTextCrisp(d2d, dw, $"{Math.Round(temp)}{unit}", 18f, 34f, 134f, 48f, 36f, pal.PrimaryText, FontWeight.Light);
         CrystalUIHelpers.DrawWeatherGlyph(d2d, width - 52f, 56f, 44f, w.WeatherCode, pal);
-        CrystalUIHelpers.DrawTextCrisp(d2d, dw, w.ConditionText, 18f, 82f, width - 36f, 20f, 12.5f, pal.PrimaryText, FontWeight.SemiBold);
+        CrystalUIHelpers.DrawTextCrisp(d2d, dw, $"{w.ConditionText} · MET Norway", 18f, 82f, width - 36f, 20f, 12.5f, pal.PrimaryText, FontWeight.SemiBold);
 
         // Two precision micro-telemetry pills at bottom
         float pillW = (width - 44f) * 0.5f;
@@ -565,7 +565,7 @@ public sealed class DesktopWidgetsHost : IDisposable
     }
 
     public SystemMetricsSnapshot Metrics { get; private set; } = new(0, 0, 16, 0, 0, 0, Array.Empty<DriveUsageInfo>(), 0, TimeSpan.Zero);
-    public WeatherInfo Weather { get; private set; } = new(false, "Local", 0, 0, 0, "Loading...", 0, 0, DateTimeOffset.Now, "Open-Meteo");
+    public WeatherInfo Weather { get; private set; } = new(false, "Local", 0, 0, 0, "Checking weather…", 0, 0, DateTimeOffset.Now, "Unavailable");
     public MediaSessionInfo Media { get; private set; } = new(false, "", "", "", "", false, false, false, false, null);
     public IReadOnlyList<float> CpuHistory => _cpuHistory;
 

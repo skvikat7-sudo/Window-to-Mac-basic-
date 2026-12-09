@@ -155,13 +155,13 @@ public static class CrystalUIHelpers
         {
             return new UiPalette(
                 PrimaryText: new Color4(0.98f, 0.99f, 1.00f, 0.98f),
-                SecondaryText: new Color4(0.88f, 0.92f, 0.98f, 0.84f),
-                SubtleText: new Color4(0.76f, 0.84f, 0.94f, 0.66f),
+                SecondaryText: new Color4(0.88f, 0.89f, 0.90f, 0.92f),
+                SubtleText: new Color4(0.80f, 0.81f, 0.82f, 0.84f),
                 Accent: accent,
                 AccentSoft: accentSoft,
                 Divider: new Color4(1f, 1f, 1f, 0.13f),
                 ControlTrack: new Color4(1f, 1f, 1f, 0.16f),
-                ControlSurface: new Color4(0.06f, 0.08f, 0.12f, 0.26f),
+                ControlSurface: new Color4(0.10f, 0.11f, 0.12f, 0.76f),
                 ControlHover: new Color4(1f, 1f, 1f, 0.14f),
                 HairlineStroke: new Color4(1f, 1f, 1f, 0.16f),
                 Success: new Color4(0.24f, 0.88f, 0.54f, 1f),
@@ -172,12 +172,12 @@ public static class CrystalUIHelpers
         return new UiPalette(
             PrimaryText: new Color4(0.07f, 0.09f, 0.14f, 0.94f),
             SecondaryText: new Color4(0.18f, 0.22f, 0.30f, 0.80f),
-            SubtleText: new Color4(0.26f, 0.32f, 0.40f, 0.62f),
+            SubtleText: new Color4(0.23f, 0.25f, 0.28f, 0.85f),
             Accent: accent,
             AccentSoft: accentSoft,
             Divider: new Color4(0.05f, 0.08f, 0.14f, 0.13f),
             ControlTrack: new Color4(0.08f, 0.12f, 0.20f, 0.16f),
-            ControlSurface: new Color4(1f, 1f, 1f, 0.32f),
+            ControlSurface: new Color4(0.99f, 0.98f, 0.96f, 0.80f),
             ControlHover: new Color4(1f, 1f, 1f, 0.48f),
             HairlineStroke: new Color4(0.10f, 0.15f, 0.24f, 0.14f),
             Success: new Color4(0.10f, 0.66f, 0.36f, 1f),
@@ -503,32 +503,10 @@ public static class CrystalUIHelpers
 
     public static void DrawHairlineCard(ID2D1DeviceContext d2d, float x, float y, float w, float h, float r, UiPalette pal, bool highlighted = false)
     {
+        var rect = new RoundedRectangle(new RawRectF(x, y, x + w, y + h), r, r);
         var cache = GetCache(d2d);
-        if (highlighted)
-        {
-            Color4 topBg = new(pal.ControlHover.R, pal.ControlHover.G, pal.ControlHover.B, Math.Min(0.45f, pal.ControlHover.A + 0.08f));
-            Color4 botBg = new(pal.ControlSurface.R * 0.72f, pal.ControlSurface.G * 0.72f, pal.ControlSurface.B * 0.78f, Math.Max(0.10f, pal.ControlSurface.A * 0.85f));
-            FillRoundedRectLinearGradient(d2d, x, y, w, h, r, topBg, botBg);
-
-            Color4 topRim = new(1f, 1f, 1f, 0.48f);
-            Color4 botRim = new(pal.HairlineStroke.R, pal.HairlineStroke.G, pal.HairlineStroke.B, pal.HairlineStroke.A * 0.35f);
-            DrawRoundedRectBevelBorder(d2d, x, y, w, h, r, topRim, botRim, 1.15f);
-        }
-        else
-        {
-            Color4 bg = new(pal.ControlSurface.R, pal.ControlSurface.G, pal.ControlSurface.B, Math.Max(0.13f, pal.ControlSurface.A));
-            Color4 rim = new(1f, 1f, 1f, Math.Max(0.16f, pal.HairlineStroke.A * 1.15f));
-            var rr = new RoundedRectangle(new RawRectF(x, y, x + w, y + h), r, r);
-            d2d.FillRoundedRectangle(rr, cache.GetSolid(d2d, bg));
-            d2d.DrawRoundedRectangle(rr, cache.GetSolid(d2d, rim), 0.85f);
-        }
-
-        if (w > r * 2.2f)
-        {
-            float inset = Math.Max(8f, r * 0.65f);
-            var sheenColor = new Color4(1f, 1f, 1f, highlighted ? 0.38f : 0.20f);
-            d2d.DrawLine(new Vector2(x + inset, y + 0.85f), new Vector2(x + w - inset, y + 0.85f), cache.GetSolid(d2d, sheenColor), 0.9f);
-        }
+        d2d.FillRoundedRectangle(rect, cache.GetSolid(d2d, highlighted ? pal.ControlHover : pal.ControlSurface));
+        d2d.DrawRoundedRectangle(rect, cache.GetSolid(d2d, highlighted ? pal.Accent : pal.HairlineStroke), highlighted ? 1.5f : 0.8f);
     }
 
     /// <summary>

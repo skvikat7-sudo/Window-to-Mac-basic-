@@ -13,6 +13,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.1" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\ProjectCrystal.Installer\ProjectCrystal.Installer.csproj" />
     <ProjectReference Include="..\ProjectCrystal.Core\ProjectCrystal.Core.csproj" />
     <ProjectReference Include="..\ProjectCrystal.Native\ProjectCrystal.Native.csproj" />
     <ProjectReference Include="..\ProjectCrystal.Rendering\ProjectCrystal.Rendering.csproj" />

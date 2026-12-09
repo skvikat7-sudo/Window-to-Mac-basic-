@@ -39,32 +39,14 @@ if ($SwitchBalancedPowerPlan -and $isHighPerfPlan) {
     $isHighPerfPlan = $false
 }
 
-Write-Host "Minimum Requirements   : Win 10 2004+ (19041) x64 | 4+ threads | 8 GB RAM | Direct3D 11 GPU | .NET 8"
-Write-Host "Recommended Specs      : Win 11 x64 | 8+ threads | 16 GB RAM | 2+ GB D3D11 GPU | Balanced Power Plan"
-Write-Host "------------------------------------------------------------------"
 Write-Host ("This PC OS             : Windows Build {0} (64-bit={1})" -f $osBuild, $is64Bit)
 Write-Host ("This PC CPU            : {0} ({1} threads)" -f $cpu.Name.Trim(), $threads)
 Write-Host ("This PC RAM            : {0:N1} GB" -f $ramGb)
 Write-Host ("This PC GPU            : {0}" -f $gpuName)
 Write-Host ("Windows Power Plan     : {0}" -f $activeScheme)
 
-$meetsMin = $is64Bit -and ($osBuild -ge 19041) -and (-not $isBasicGpu) -and ($threads -ge 2) -and ($ramGb -ge 5.5)
-$meetsRec = $meetsMin -and ($threads -ge 8) -and ($ramGb -ge 12.0)
-
-Write-Host ""
-if (-not $meetsMin) {
-    Write-Host "[CHECK] Below minimum GPU/CPU/RAM threshold -> Eco + Wallpaper Composited mode will be applied." -ForegroundColor Yellow
-} elseif ($meetsRec) {
-    Write-Host "[CHECK] Exceeds Recommended Requirements -> Smooth Ultra / Balanced ready." -ForegroundColor Green
-} else {
-    Write-Host "[CHECK] Meets Minimum Requirements -> Smooth Balanced / Eco ready." -ForegroundColor Green
-}
-
-if ($isHighPerfPlan) {
-    Write-Host "[THERMAL TIP] Windows is using 'High performance' power plan. Laptops often stay warmer/louder" -ForegroundColor Yellow
-    Write-Host "              at idle under High performance. Re-run with -SwitchBalancedPowerPlan or run:" -ForegroundColor Yellow
-    Write-Host "              powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e" -ForegroundColor Yellow
-}
+Write-Host "The local graphics check will measure completed frames before applying a profile."
+if (-not $is64Bit -or $osBuild -lt 19041) { throw "Windows 10 build 19041 or later, x64, is required." }
 
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
     throw ".NET 8 SDK was not found on PATH. Install .NET 8.0 SDK (x64) first: https://dotnet.microsoft.com/en-us/download/dotnet/8.0"

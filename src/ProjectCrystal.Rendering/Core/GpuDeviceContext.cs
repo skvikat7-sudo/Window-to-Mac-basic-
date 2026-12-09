@@ -55,7 +55,7 @@ public sealed class GpuDeviceContext : IDisposable
             DeviceCreationFlags.BgraSupport,
             new[] { Vortice.Direct3D.FeatureLevel.Level_11_1, Vortice.Direct3D.FeatureLevel.Level_11_0 },
             out ID3D11Device d3dDevice,
-            out ID3D11DeviceContext d3dContext);
+            out ID3D11DeviceContext d3dContext).CheckError();
 
         D3DDevice = d3dDevice;
         D3DContext = d3dContext;
@@ -70,7 +70,9 @@ public sealed class GpuDeviceContext : IDisposable
         DedicatedVideoMemoryMb = (ulong)Math.Max(0L, (long)desc.DedicatedVideoMemory) / (1024UL * 1024UL);
         SharedSystemMemoryMb = (ulong)Math.Max(0L, (long)desc.SharedSystemMemory) / (1024UL * 1024UL);
         AdapterMemoryMb = Math.Round((double)desc.DedicatedVideoMemory / (1024 * 1024) + (double)desc.SharedSystemMemory / (1024 * 1024) * 0.25, 0);
-        IsSoftwareAdapter = AdapterName.Contains("Basic Render", StringComparison.OrdinalIgnoreCase)
+        using var adapter1 = adapter.QueryInterfaceOrNull<IDXGIAdapter1>();
+        IsSoftwareAdapter = (adapter1 != null && (adapter1.Description1.Flags & AdapterFlags.Software) != 0)
+            || AdapterName.Contains("Basic Render", StringComparison.OrdinalIgnoreCase)
             || AdapterName.Contains("WARP", StringComparison.OrdinalIgnoreCase)
             || AdapterName.Contains("Software", StringComparison.OrdinalIgnoreCase);
 

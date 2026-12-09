@@ -284,6 +284,7 @@ public sealed class LauncherWindow : GlassWindowBase
             e.Handled = true;
             return;
         }
+        if (_filtered.Count == 0) return;
         if (e.KeyCode == Keys.Right) { _selectedIdx = Math.Min(_filtered.Count - 1, _selectedIdx + 1); MarkDirty(); }
         else if (e.KeyCode == Keys.Left) { _selectedIdx = Math.Max(0, _selectedIdx - 1); MarkDirty(); }
         else if (e.KeyCode == Keys.Down) { _selectedIdx = Math.Min(_filtered.Count - 1, _selectedIdx + GridCols); MarkDirty(); }
@@ -458,25 +459,15 @@ public sealed class LauncherWindow : GlassWindowBase
 
         // 1. Hero Optical Search Well with subtle radial focus aura & crystal trim
         float swX = 18f, swY = 16f, swW = width - 36f, swH = 58f;
-        CrystalUIHelpers.FillEllipseRadialGradient(d2d, swX + 46f, swY + swH * 0.5f, 54f, 34f,
-            new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.34f),
-            new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0f));
-        CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, swX, swY, swW, swH, 18f,
-            new Color4(1f, 1f, 1f, isDark ? 0.10f : 0.44f),
-            new Color4(0.04f, 0.06f, 0.10f, isDark ? 0.38f : 0.14f));
-        CrystalUIHelpers.DrawRoundedRectBevelBorder(d2d, swX, swY, swW, swH, 18f,
-            new Color4(1f, 1f, 1f, 0.52f), new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.32f), 1.1f);
-
-        // Spotlight Emblem 3D Glass Orb + Magnifier on left (inspired by LiquidGlassDesign Day 14 & Search Modal)
-        CrystalUIHelpers.DrawGlassOrbButton(d2d, swX + 30f, swY + 29f, 18.5f, pal.Accent, true);
-        CrystalUIHelpers.DrawSearchIcon(d2d, swX + 30f, swY + 29f, 18f, new Color4(1f, 1f, 1f, 0.98f));
+        CrystalUIHelpers.DrawHairlineCard(d2d, swX, swY, swW, swH, 14f, pal);
+        CrystalUIHelpers.DrawSearchIcon(d2d, swX + 28f, swY + 29f, 18f, pal.SecondaryText);
 
         // Search input typography + blinking precision caret
         bool hasQuery = !string.IsNullOrEmpty(query);
         bool caretVis = ((int)(animTime * 2.2f) % 2) == 0;
-        string displayQuery = hasQuery ? query + (caretVis ? "|" : "") : "Search applications, calculate =math, or run commands...";
+        string displayQuery = hasQuery ? query + (caretVis ? "|" : "") : "Search apps or type a command";
         Color4 qCol = hasQuery ? pal.PrimaryText : pal.SubtleText;
-        CrystalUIHelpers.DrawTextCrisp(d2d, dw, displayQuery, swX + 60f, swY, swW - 246f, swH, 16.5f, qCol, hasQuery ? FontWeight.SemiBold : FontWeight.Normal);
+        CrystalUIHelpers.DrawTextCrisp(d2d, dw, displayQuery, swX + 60f, swY, swW - 148f, swH, 18f, qCol, hasQuery ? FontWeight.SemiBold : FontWeight.Normal);
 
         // Right-side command badges inside Search Well
         float rxSearch = swX + swW - 14f;
@@ -487,16 +478,7 @@ public sealed class LauncherWindow : GlassWindowBase
             CrystalUIHelpers.DrawRoundedRect(d2d, clrR.X, clrR.Y, clrR.Width, clrR.Height, 8f, pal.ControlHover, pal.HairlineStroke, 0.8f);
             CrystalUIHelpers.DrawTextCrisp(d2d, dw, "Clear", clrR.X, clrR.Y, clrR.Width, clrR.Height, 10.5f, pal.PrimaryText, FontWeight.SemiBold, TextAlignment.Center, ParagraphAlignment.Center, false);
             actionRects.Add((clrR, onClearQuery));
-            rxSearch -= cw + 8f;
         }
-        else
-        {
-            float keyW = "Alt+Space".Length * 7.6f + 16f;
-            CrystalUIHelpers.DrawLuxuryKeycap(d2d, dw, "Alt+Space", rxSearch - keyW, swY + 18f, 22f, pal, true);
-            rxSearch -= keyW + 10f;
-        }
-        CrystalUIHelpers.DrawRoundedRect(d2d, rxSearch - 80f, swY + 17f, 76f, 24f, 8f, pal.AccentSoft);
-        CrystalUIHelpers.DrawTextCrisp(d2d, dw, $"{allApps.Count} Indexed", rxSearch - 80f, swY + 17f, 76f, 24f, 10.5f, pal.Accent, FontWeight.SemiBold, TextAlignment.Center, ParagraphAlignment.Center, false);
 
         float bodyTopY = 84f;
 
@@ -583,11 +565,7 @@ public sealed class LauncherWindow : GlassWindowBase
             bool isRunning = FindRunningWindowStatic(app, openWindows) != null;
 
             CrystalUIHelpers.DrawHairlineCard(d2d, cardR.X, cardR.Y, cardR.Width, cardR.Height, 14f, pal, selected);
-            if (selected)
-            {
-                CrystalUIHelpers.FillEllipseRadialGradient(d2d, cardR.X + cardR.Width * 0.5f, cardR.Y + 30f, 42f, 28f,
-                    new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0.24f), new Color4(pal.Accent.R, pal.Accent.G, pal.Accent.B, 0f));
-            }
+
 
             if (isRunning)
             {
@@ -716,28 +694,10 @@ public sealed class LauncherWindow : GlassWindowBase
             }
         }
 
-        // 5. Recessed Action Footer Bar with machined keycaps
         float fy = height - 38f;
-        CrystalUIHelpers.FillRoundedRectLinearGradient(d2d, 14f, fy, width - 28f, 28f, 12f,
-            new Color4(0f, 0f, 0f, isDark ? 0.24f : 0.05f),
-            new Color4(0f, 0f, 0f, isDark ? 0.34f : 0.08f));
-        float kx = 26f;
-        kx += CrystalUIHelpers.DrawLuxuryKeycap(d2d, dw, "Arrows", kx, fy + 4.5f, 19f, pal) + 6f;
-        CrystalUIHelpers.DrawTextCrisp(d2d, dw, "Navigate", kx, fy, 56f, 28f, 10f, pal.SecondaryText);
-        kx += 58f;
-        kx += CrystalUIHelpers.DrawLuxuryKeycap(d2d, dw, "Enter", kx, fy + 4.5f, 19f, pal, true) + 6f;
-        CrystalUIHelpers.DrawTextCrisp(d2d, dw, "Launch", kx, fy, 46f, 28f, 10f, pal.SecondaryText);
-        kx += 50f;
-        kx += CrystalUIHelpers.DrawLuxuryKeycap(d2d, dw, "Tab", kx, fy + 4.5f, 19f, pal) + 6f;
-        CrystalUIHelpers.DrawTextCrisp(d2d, dw, "Category", kx, fy, 54f, 28f, 10f, pal.SecondaryText);
-        kx += 58f;
-        kx += CrystalUIHelpers.DrawLuxuryKeycap(d2d, dw, "=", kx, fy + 4.5f, 19f, pal) + 6f;
-        CrystalUIHelpers.DrawTextCrisp(d2d, dw, "Calculate", kx, fy, 58f, 28f, 10f, pal.SecondaryText);
-        kx += 62f;
-        kx += CrystalUIHelpers.DrawLuxuryKeycap(d2d, dw, "Esc", kx, fy + 4.5f, 19f, pal) + 6f;
-        CrystalUIHelpers.DrawTextCrisp(d2d, dw, "Close", kx, fy, 42f, 28f, 10f, pal.SecondaryText);
+        CrystalUIHelpers.DrawTextCrisp(d2d, dw, "Arrow keys to browse     Enter to open     Esc to close", 24f, fy, width - 48f, 28f,
+            11f, pal.SecondaryText, FontWeight.Regular);
 
-        CrystalUIHelpers.DrawTextCrisp(d2d, dw, $"Showing {filtered.Count} • Crystal Spotlight", width - 210f, fy, 186f, 28f, 10f, pal.SubtleText, FontWeight.Medium, TextAlignment.Trailing);
     }
 
     private static WindowInfo? FindRunningWindowStatic(AppEntry app, IReadOnlyList<WindowInfo> openWindows)

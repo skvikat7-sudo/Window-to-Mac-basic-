@@ -19,7 +19,8 @@ jobs:
       - name: Build and package with tests for a hosted Windows desktop
         shell: pwsh
         env:
-          VSTestTestCaseFilter: FullyQualifiedName~ConfigManager|FullyQualifiedName~RecoveryGuard|FullyQualifiedName~GenieMathTests|FullyQualifiedName~ShutdownVibeTests|FullyQualifiedName~WeatherTests|FullyQualifiedName~PrivacyAndRecoveryTests|FullyQualifiedName~ColorMath|FullyQualifiedName~SpotlightEvaluator|FullyQualifiedName~HotCornersTracker|FullyQualifiedName~ClipboardHistoryStore
+          CRYSTAL_UI_PROOFS: ${{ runner.temp }}/crystal-ui
+          VSTestTestCaseFilter: FullyQualifiedName~ConfigManager|FullyQualifiedName~RecoveryGuard|FullyQualifiedName~GenieMathTests|FullyQualifiedName~ShutdownVibeTests|FullyQualifiedName~WeatherTests|FullyQualifiedName~DeviceCalibrationTests|FullyQualifiedName~DesktopDialogTests|FullyQualifiedName~PrivacyAndRecoveryTests|FullyQualifiedName~ColorMath|FullyQualifiedName~SpotlightEvaluator|FullyQualifiedName~HotCornersTracker|FullyQualifiedName~ClipboardHistoryStore
         run: ./package.ps1
 
       - name: Exercise install, repair, and uninstall
@@ -34,7 +35,20 @@ jobs:
             $process = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru
             if ($process.ExitCode -ne 0) { throw "Setup exited with code $($process.ExitCode)" }
           }
-          Invoke-Setup @('--silent','--no-auto-tune','--startup')
+          $diagnostic = Join-Path $env:RUNNER_TEMP 'crystal-check.txt'
+          $first = Start-Process -FilePath $setup -ArgumentList '--silent','--startup' -Wait -PassThru -RedirectStandardError $diagnostic
+          if ($first.ExitCode -eq 2) {
+            $detail = Get-Content $diagnostic -Raw
+            Write-Host "Hosted Windows could not qualify this adapter: $detail"
+            if (!$detail -or $detail -notmatch 'hardware|adapter|887A0004|DXGI_ERROR_UNSUPPORTED|frame budget') { throw "Unexpected refusal: $detail" }
+            $config = Join-Path $env:LOCALAPPDATA 'ProjectCrystal/config.json'
+            if ((Test-Path $target) -or (Test-Path $registry) -or (Test-Path $shortcuts) -or (Test-Path $config)) { throw 'Failed preflight changed the install' }
+            if (Get-ItemPropertyValue $runKey ProjectCrystal -ErrorAction SilentlyContinue) { throw 'Failed preflight changed startup' }
+            return
+          }
+          if ($first.ExitCode -ne 0) { throw "Setup failed: $(Get-Content $diagnostic -Raw)" }
+          $saved = Get-Content (Join-Path $env:LOCALAPPDATA 'ProjectCrystal/config.json') -Raw | ConvertFrom-Json
+          if (!$saved.Performance.HasCompletedAutoTune -or $saved.Performance.TargetFps -notin 30,60,90) { throw 'Missing measured profile' }
           foreach ($file in 'ProjectCrystal.exe','Uninstall.exe','Shaders/LiquidGlass.hlsl') {
             if (!(Test-Path (Join-Path $target $file))) { throw "Missing installed file $file" }
           }
@@ -43,11 +57,23 @@ jobs:
           if (!(Test-Path (Join-Path $shortcuts 'Restore Windows Desktop.lnk'))) { throw 'Missing restore shortcut' }
           $sentinel = Join-Path $target 'keep.txt'
           Set-Content $sentinel 'customer file'
-          Invoke-Setup @('--silent','--no-auto-tune')
+          Invoke-Setup @('--silent')
           if ($null -ne (Get-Item $runKey).GetValue('ProjectCrystal')) { throw 'Stale sign-in entry' }
           Invoke-Setup @('--silent','--uninstall')
           if ((Test-Path $registry) -or (Test-Path (Join-Path $target 'ProjectCrystal.exe'))) { throw 'Uninstall incomplete' }
           if ((Get-Content $sentinel) -ne 'customer file') { throw 'Uninstall removed an unrelated file' }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProjectCrystal-Windows-x64
+          path: dist/ProjectCrystalSetup.exe
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-dialog-previews
+          path: ${{ runner.temp }}/crystal-ui/*.png
+          if-no-files-found: error
 
       - name: Run Rust policy tests
         run: cargo test --manifest-path native/crystal-policy/Cargo.toml

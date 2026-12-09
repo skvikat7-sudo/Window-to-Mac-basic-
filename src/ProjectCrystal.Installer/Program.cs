@@ -6,6 +6,9 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
 using System.Text;
 using System.Windows.Forms;
+using System.Text.Json;
+using ProjectCrystal.Core.Diagnostics;
+using ProjectCrystal.Core.Configuration;
 using Microsoft.Win32;
 
 namespace ProjectCrystal.Installer;
@@ -35,14 +38,17 @@ internal static class Program
         bool uninstall = args.Any(a => a.Equals("--uninstall", StringComparison.OrdinalIgnoreCase));
         string? customDir = GetArgValue(args, "--dir");
         bool createStartup = args.Any(a => a.Equals("--startup", StringComparison.OrdinalIgnoreCase));
-        bool runAutoTune = !args.Any(a => a.Equals("--no-auto-tune", StringComparison.OrdinalIgnoreCase));
 
         if (silent)
         {
             if (uninstall)
                 return PerformUninstall(customDir ?? DefaultInstallDir, out _) ? 0 : 1;
             else
-                return PerformInstall(customDir ?? DefaultInstallDir, createStartup, runAutoTune, out _) ? 0 : 1;
+            {
+                int code = PerformInstall(customDir ?? DefaultInstallDir, createStartup, out string message);
+                if (code == 0) Console.WriteLine(message); else Console.Error.WriteLine(message);
+                return code;
+            }
         }
 
         Application.Run(new SetupForm(uninstall, customDir ?? DefaultInstallDir));
@@ -59,10 +65,7 @@ internal static class Program
         return null;
     }
 
-    public static bool PerformInstall(string installDir, bool enableStartup, out string summary) =>
-        PerformInstall(installDir, enableStartup, runAutoTune: true, out summary);
-
-    public static bool PerformInstall(string installDir, bool enableStartup, bool runAutoTune, out string summary)
+    public static int PerformInstall(string installDir, bool enableStartup, out string summary, IProgress<string>? progress = null)
     {
         try
         {
@@ -73,6 +76,9 @@ internal static class Program
             var files = GetPayloadFiles(archive, installDir);
             if (!files.Any(p => string.Equals(p, Path.Combine(installDir, "ProjectCrystal.exe"), StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidDataException("Application executable missing from payload.");
+            progress?.Report("Checking graphics performance on this display…");
+            var calibration = CheckDevice(archive);
+            progress?.Report($"Installing with the {calibration.Quality} profile…");
             StopRunningCrystal(installDir);
             Directory.CreateDirectory(installDir);
             archive.ExtractToDirectory(installDir, overwriteFiles: true);
@@ -111,61 +117,64 @@ internal static class Program
                 reg.SetValue("EstimatedSize", 28000, RegistryValueKind.DWord);
             }
 
-            string tuneNote = "";
-            if (runAutoTune && File.Exists(appExe))
-                tuneNote = RunHardwareAutoTune(appExe, installDir);
-
-            summary = string.IsNullOrWhiteSpace(tuneNote)
-                ? $"Installed successfully to {installDir}"
-                : $"Installed to {installDir}\n{tuneNote}";
-            return true;
+            var settings = new ConfigManager();
+            calibration.ApplyTo(settings.Current);
+            settings.SaveChecked();
+            File.WriteAllText(Path.Combine(settings.ConfigDirectory, "autotune_report.txt"),
+                $"{calibration.Adapter} · {calibration.DisplayWidth} × {calibration.DisplayHeight} at {calibration.RefreshHz} Hz\n{calibration.Summary}");
+            summary = $"{calibration.Adapter}\n{calibration.Summary}";
+            return 0;
+        }
+        catch (DeviceNotQualifiedException ex)
+        {
+            summary = ex.Message;
+            return 2;
         }
         catch (Exception ex)
         {
-            summary = $"Installation failed: {ex.Message}";
-            return false;
+            summary = $"Setup could not finish. {ex.Message}";
+            return 1;
         }
     }
 
-    private static string RunHardwareAutoTune(string appExe, string workDir)
+    private sealed class DeviceNotQualifiedException(string message) : Exception(message);
+
+    private static DeviceCalibration CheckDevice(ZipArchive payload)
     {
+        var stage = Directory.CreateTempSubdirectory("ProjectCrystalCheck-");
         try
         {
-            using var proc = Process.Start(new ProcessStartInfo
+            payload.ExtractToDirectory(stage.FullName);
+            string resultPath = Path.Combine(stage.FullName, "device-check.json");
+            var start = new ProcessStartInfo(Path.Combine(stage.FullName, "ProjectCrystal.exe"))
             {
-                FileName = appExe,
-                Arguments = "--auto-tune",
-                WorkingDirectory = workDir,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
+                WorkingDirectory = stage.FullName, UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardError = true
-            });
-            if (proc == null) return "";
-
-            var outputTask = proc.StandardOutput.ReadToEndAsync();
-            var errorTask = proc.StandardError.ReadToEndAsync();
-            if (!proc.WaitForExit(10000))
+            };
+            start.ArgumentList.Add("--check-device");
+            start.ArgumentList.Add(resultPath);
+            using var proc = Process.Start(start) ?? throw new IOException("Could not start the graphics check.");
+            var error = proc.StandardError.ReadToEndAsync();
+            if (!proc.WaitForExit(45000))
             {
                 proc.Kill(entireProcessTree: true);
-                return "Hardware calibration timed out; use Safe Mode or retry manually.";
+                proc.WaitForExit();
+                throw new DeviceNotQualifiedException("The graphics check timed out. Close demanding apps and retry.");
             }
-            if (proc.ExitCode != 0 || !Task.WaitAll(new Task[] { outputTask, errorTask }, 2000))
-                return "Hardware calibration did not complete successfully.";
-            string stdout = outputTask.Result;
-
-            var lines = stdout.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-            string? bench = lines.FirstOrDefault(l => l.StartsWith("GPU Benchmark", StringComparison.OrdinalIgnoreCase));
-            string? applied = lines.FirstOrDefault(l => l.StartsWith("Applied Profile:", StringComparison.OrdinalIgnoreCase));
-            if (applied != null && bench != null)
-                return $"{applied} | {bench.Replace("GPU Benchmark (720x96 Liquid Glass + D2D1): ", "GPU ")}";
-            if (applied != null)
-                return applied;
-            return "Auto-tuned config.json for this PC.";
+            string diagnostic = error.GetAwaiter().GetResult().Trim();
+            if (proc.ExitCode == 2 && !File.Exists(resultPath))
+                throw new DeviceNotQualifiedException(diagnostic.Length > 0 ? diagnostic : "Hardware graphics are unavailable in this session.");
+            if (proc.ExitCode != 0 && proc.ExitCode != 2)
+                throw new IOException(diagnostic.Length > 0 ? diagnostic : $"Graphics check exited with code {proc.ExitCode}.");
+            var result = JsonSerializer.Deserialize<DeviceCalibration>(File.ReadAllText(resultPath))
+                ?? throw new InvalidDataException("No graphics measurements were returned.");
+            if (proc.ExitCode != 0 || !result.Accepted)
+                throw new DeviceNotQualifiedException($"{result.Summary} Close demanding apps or update the graphics driver, then retry.");
+            return result;
         }
-        catch
+        finally
         {
-            return "Installed cleanly (hardware calibration will run on first launch).";
+            stage.Delete(recursive: true);
         }
     }
 
@@ -340,382 +349,4 @@ internal static class Program
         ((IPersistFile)link).Save(shortcutPath, false);
     }
 
-    public sealed record SetupPcCheck(
-        bool MeetsMinimum,
-        bool MeetsRecommended,
-        bool HasDotNet8Desktop,
-        bool IsHighPowerPlan,
-        string PowerPlanName,
-        string CpuSummary,
-        string GpuName,
-        double RamGb,
-        int RefreshHz,
-        int OsBuild,
-        string VerdictHeadline,
-        string DetailsText);
-
-    public static SetupPcCheck InspectThisPc()
-    {
-        int osBuild = Environment.OSVersion.Version.Build;
-        bool is64Bit = Environment.Is64BitOperatingSystem;
-        int threads = Environment.ProcessorCount;
-        string cpuName = "Processor";
-        try
-        {
-            using var cpuKey = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
-            cpuName = cpuKey?.GetValue("ProcessorNameString")?.ToString()?.Trim() ?? cpuName;
-        }
-        catch { }
-
-        double ramGb = 8.0;
-        try
-        {
-            var ms = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
-            if (GlobalMemoryStatusEx(ref ms))
-                ramGb = ms.ullTotalPhys / (1024.0 * 1024.0 * 1024.0);
-        }
-        catch { }
-
-        string gpuName = "Direct3D 11 Display Adapter";
-        int refreshHz = 60;
-        try
-        {
-            var dd = new DISPLAY_DEVICE { cb = Marshal.SizeOf<DISPLAY_DEVICE>() };
-            for (uint i = 0; EnumDisplayDevicesW(null, i, ref dd, 0); i++)
-            {
-                bool active = (dd.StateFlags & 0x00000001) != 0;
-                bool primary = (dd.StateFlags & 0x00000004) != 0;
-                if (active && (primary || gpuName == "Direct3D 11 Display Adapter") && !string.IsNullOrWhiteSpace(dd.DeviceString))
-                {
-                    gpuName = dd.DeviceString.Trim();
-                    var dm = new DEVMODEW { dmSize = (short)Marshal.SizeOf<DEVMODEW>() };
-                    if (EnumDisplaySettingsW(dd.DeviceName, -1, ref dm) && dm.dmDisplayFrequency >= 24)
-                        refreshHz = dm.dmDisplayFrequency;
-                    if (primary) break;
-                }
-            }
-        }
-        catch { }
-
-        bool isBasicGpu = gpuName.Contains("Basic Render", StringComparison.OrdinalIgnoreCase)
-            || gpuName.Contains("WARP", StringComparison.OrdinalIgnoreCase)
-            || gpuName.Contains("Software", StringComparison.OrdinalIgnoreCase);
-
-        string powerName = "Balanced";
-        bool isHighPower = false;
-        try
-        {
-            using var pKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes");
-            string guid = pKey?.GetValue("ActivePowerScheme")?.ToString()?.Trim() ?? "";
-            if (guid.Equals("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c", StringComparison.OrdinalIgnoreCase))
-            { powerName = "High performance"; isHighPower = true; }
-            else if (guid.Equals("a1841308-3541-4fab-bc81-f71556f20b4a", StringComparison.OrdinalIgnoreCase))
-                powerName = "Power saver";
-            else if (!string.IsNullOrEmpty(guid) && !guid.Equals("381b4222-f694-41f0-9685-ff5bb260df2e", StringComparison.OrdinalIgnoreCase))
-            {
-                using var sub = pKey?.OpenSubKey(guid);
-                string raw = sub?.GetValue("FriendlyName")?.ToString() ?? guid;
-                int comma = raw.LastIndexOf(',');
-                powerName = comma >= 0 && comma + 1 < raw.Length ? raw[(comma + 1)..].Trim() : raw;
-                isHighPower = powerName.Contains("High", StringComparison.OrdinalIgnoreCase) || powerName.Contains("Ultimate", StringComparison.OrdinalIgnoreCase);
-            }
-        }
-        catch { }
-
-        bool hasDotNet8 = false;
-        try
-        {
-            string baseDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet", "shared", "Microsoft.WindowsDesktop.App");
-            hasDotNet8 = Directory.Exists(baseDir) && Directory.GetDirectories(baseDir, "8.*").Length > 0;
-        }
-        catch { }
-
-        bool meetsMin = is64Bit && osBuild >= 19041 && !isBasicGpu && threads >= 2 && ramGb >= 5.5;
-        bool meetsRec = meetsMin && threads >= 8 && ramGb >= 12.0;
-
-        string verdict = meetsRec
-            ? "READY — Exceeds Recommended Specs (Smooth Ultra / Balanced auto-tune)"
-            : meetsMin
-                ? "READY — Meets Minimum Specs (Smooth Balanced / Eco auto-tune)"
-                : "LOW SPEC / FALLBACK — Setup will auto-tune to Eco + Wallpaper glass";
-
-        string heatTip = isHighPower
-            ? $"\nHeat Tip: Windows Power Plan is '{powerName}'. Switch Windows to 'Balanced' to reduce idle laptop heat."
-            : "";
-        string rtTip = hasDotNet8 ? ".NET 8 Desktop: OK" : ".NET 8 Desktop: Missing (use Install-ProjectCrystal.bat)";
-
-        string details =
-            $"CPU: {cpuName} ({threads} threads)  |  RAM: {ramGb:0.0} GB\n" +
-            $"GPU: {gpuName}  |  Display: {refreshHz} Hz  |  OS Build: {osBuild}\n" +
-            $"Power Plan: {powerName}  |  {rtTip}{heatTip}";
-
-        return new SetupPcCheck(meetsMin, meetsRec, hasDotNet8, isHighPower, powerName, $"{cpuName} ({threads}T)", gpuName, ramGb, refreshHz, osBuild, verdict, details);
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MEMORYSTATUSEX
-    {
-        public uint dwLength;
-        public uint dwMemoryLoad;
-        public ulong ullTotalPhys;
-        public ulong ullAvailPhys;
-        public ulong ullTotalPageFile;
-        public ulong ullAvailPageFile;
-        public ulong ullTotalVirtual;
-        public ulong ullAvailVirtual;
-        public ulong ullAvailExtendedVirtual;
-    }
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct DISPLAY_DEVICE
-    {
-        public int cb;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceString;
-        public int StateFlags;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceID;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceKey;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct DEVMODEW
-    {
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
-        public short dmSpecVersion;
-        public short dmDriverVersion;
-        public short dmSize;
-        public short dmDriverExtra;
-        public int dmFields;
-        public int dmPositionX;
-        public int dmPositionY;
-        public int dmDisplayOrientation;
-        public int dmDisplayFixedOutput;
-        public short dmColor;
-        public short dmDuplex;
-        public short dmYResolution;
-        public short dmTTOption;
-        public short dmCollate;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
-        public short dmLogPixels;
-        public int dmBitsPerPel;
-        public int dmPelsWidth;
-        public int dmPelsHeight;
-        public int dmDisplayFlags;
-        public int dmDisplayFrequency;
-    }
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool EnumDisplayDevicesW(string? lpDevice, uint iDevNum, ref DISPLAY_DEVICE lpDisplayDevice, uint dwFlags);
-
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool EnumDisplaySettingsW(string lpszDeviceName, int iModeNum, ref DEVMODEW lpDevMode);
-}
-
-internal sealed class SetupForm : Form
-{
-    private readonly bool _isUninstall;
-    private readonly TextBox _dirBox;
-    private readonly CheckBox _chkStartup;
-    private readonly CheckBox _chkAutoTune;
-    private readonly CheckBox _chkLaunch;
-    private readonly Label _statusLabel;
-    private readonly Button _actionBtn;
-
-    public SetupForm(bool isUninstall, string defaultDir)
-    {
-        _isUninstall = isUninstall;
-        Text = isUninstall ? "Uninstall Project Crystal" : "Project Crystal Setup & PC Check";
-        Size = isUninstall ? new Size(560, 390) : new Size(650, 595);
-        StartPosition = FormStartPosition.CenterScreen;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
-        BackColor = Color.FromArgb(18, 22, 32);
-        ForeColor = Color.White;
-
-        var title = new Label
-        {
-            Text = isUninstall ? "Uninstall Project Crystal" : "Install Project Crystal 1.0",
-            Font = new Font("Segoe UI", 18, FontStyle.Bold),
-            Location = new Point(28, 18),
-            AutoSize = true
-        };
-        var subtitle = new Label
-        {
-            Text = isUninstall
-                ? "Safely remove Project Crystal and restore original Windows desktop & taskbar settings."
-                : "macOS-inspired Liquid Glass Desktop Environment with automatic per-PC GPU calibration.",
-            Font = new Font("Segoe UI", 9.8f),
-            ForeColor = Color.FromArgb(190, 205, 225),
-            Location = new Point(30, 56),
-            Size = new Size(isUninstall ? 490 : 585, 36)
-        };
-
-        int yNext = 104;
-        if (!isUninstall)
-        {
-            var pc = Program.InspectThisPc();
-            var reqCard = new Panel
-            {
-                Location = new Point(28, 98),
-                Size = new Size(580, 174),
-                BackColor = Color.FromArgb(25, 31, 46),
-                BorderStyle = BorderStyle.FixedSingle
-            };
-
-            var reqHeader = new Label
-            {
-                Text = "Minimum & Recommended PC Requirements",
-                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-                ForeColor = Color.FromArgb(135, 200, 255),
-                Location = new Point(12, 8),
-                AutoSize = true
-            };
-            var reqSpecs = new Label
-            {
-                Text =
-                    "• Minimum:     Win 10 2004+ / Win 11 x64  |  4+ CPU threads  |  8 GB RAM  |  Direct3D 11 GPU  |  .NET 8 Desktop\n" +
-                    "• Recommended: Win 11 x64  |  8+ CPU threads  |  16 GB RAM  |  2+ GB D3D11 GPU  |  Balanced Power Plan",
-                Font = new Font("Segoe UI", 8.6f),
-                ForeColor = Color.FromArgb(205, 215, 230),
-                Location = new Point(12, 29),
-                Size = new Size(556, 36)
-            };
-
-            var pcVerdict = new Label
-            {
-                Text = pc.VerdictHeadline,
-                Font = new Font("Segoe UI", 9.4f, FontStyle.Bold),
-                ForeColor = pc.MeetsMinimum && !pc.IsHighPowerPlan
-                    ? Color.FromArgb(120, 235, 165)
-                    : Color.FromArgb(255, 205, 110),
-                Location = new Point(12, 70),
-                Size = new Size(556, 20)
-            };
-            var pcDetails = new Label
-            {
-                Text = pc.DetailsText,
-                Font = new Font("Segoe UI", 8.7f),
-                ForeColor = Color.FromArgb(185, 200, 220),
-                Location = new Point(12, 94),
-                Size = new Size(556, 72)
-            };
-
-            reqCard.Controls.AddRange(new Control[] { reqHeader, reqSpecs, pcVerdict, pcDetails });
-            Controls.Add(reqCard);
-            yNext = 286;
-        }
-
-        var dirLabel = new Label { Text = "Installation Directory:", Location = new Point(30, yNext), AutoSize = true };
-        _dirBox = new TextBox
-        {
-            Text = Program.DefaultInstallDir,
-            Location = new Point(30, yNext + 24),
-            Width = isUninstall ? 480 : 576,
-            BackColor = Color.FromArgb(30, 36, 50),
-            ForeColor = Color.White,
-            BorderStyle = BorderStyle.FixedSingle,
-            ReadOnly = true
-        };
-
-        _chkStartup = new CheckBox
-        {
-            Text = "Launch Project Crystal automatically when signing in to Windows",
-            Location = new Point(30, yNext + 62),
-            AutoSize = true,
-            Visible = !isUninstall
-        };
-        _chkAutoTune = new CheckBox
-        {
-            Text = "Run mini PC & GPU calibration during setup so glass & FPS fit this laptop cleanly",
-            Location = new Point(30, yNext + 88),
-            AutoSize = true,
-            Checked = true,
-            Visible = !isUninstall
-        };
-        _chkLaunch = new CheckBox
-        {
-            Text = "Launch Project Crystal after installation finishes",
-            Location = new Point(30, yNext + 114),
-            AutoSize = true,
-            Checked = true,
-            Visible = !isUninstall
-        };
-
-        int statusY = isUninstall ? yNext + 134 : yNext + 148;
-        _statusLabel = new Label
-        {
-            Text = isUninstall
-                ? "No administrator privileges required (user-scoped install)."
-                : "Setup installs user-scoped (~28 MB) and tunes config.json for cool, lag-free rendering.",
-            Location = new Point(30, statusY),
-            Size = new Size(isUninstall ? 480 : 576, 46),
-            ForeColor = Color.FromArgb(130, 200, 255)
-        };
-
-        int btnY = statusY + 54;
-        int btnX = isUninstall ? 370 : 466;
-        _actionBtn = new Button
-        {
-            Text = isUninstall ? "Uninstall" : "Install & Tune",
-            Location = new Point(btnX, btnY),
-            Size = new Size(140, 36),
-            BackColor = isUninstall ? Color.FromArgb(195, 58, 64) : Color.FromArgb(46, 150, 240),
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat
-        };
-        _actionBtn.Click += OnActionClick;
-
-        var cancelBtn = new Button
-        {
-            Text = "Close",
-            Location = new Point(btnX - 114, btnY),
-            Size = new Size(100, 36),
-            BackColor = Color.FromArgb(42, 48, 64),
-            ForeColor = Color.White,
-            FlatStyle = FlatStyle.Flat
-        };
-        cancelBtn.Click += (_, __) => Close();
-
-        Controls.AddRange(new Control[] { title, subtitle, dirLabel, _dirBox, _chkStartup, _chkAutoTune, _chkLaunch, _statusLabel, _actionBtn, cancelBtn });
-    }
-
-    private void OnActionClick(object? sender, EventArgs e)
-    {
-        _actionBtn.Enabled = false;
-        string targetDir = _dirBox.Text.Trim();
-        bool ok;
-        string msg;
-
-        if (_isUninstall)
-        {
-            ok = Program.PerformUninstall(targetDir, out msg);
-        }
-        else
-        {
-            if (_chkAutoTune.Checked)
-            {
-                _statusLabel.Text = "Installing files and running live GPU benchmark calibration for this PC...";
-                _statusLabel.ForeColor = Color.FromArgb(130, 200, 255);
-                Application.DoEvents();
-            }
-            ok = Program.PerformInstall(targetDir, _chkStartup.Checked, _chkAutoTune.Checked, out msg);
-            if (ok && _chkLaunch.Checked)
-            {
-                string exe = Path.Combine(targetDir, "ProjectCrystal.exe");
-                if (File.Exists(exe))
-                    Process.Start(new ProcessStartInfo { FileName = exe, UseShellExecute = true });
-            }
-        }
-
-        _statusLabel.Text = msg;
-        _statusLabel.ForeColor = ok ? Color.LightGreen : Color.OrangeRed;
-        if (ok) _actionBtn.Text = "Done";
-        else _actionBtn.Enabled = true;
-    }
 }

@@ -9,6 +9,8 @@
     <AssemblyName>ProjectCrystalSetup</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="ProjectCrystal.Tests" />
+    <ProjectReference Include="..\ProjectCrystal.Core\ProjectCrystal.Core.csproj" />
     <EmbeddedResource Include="$(CrystalPayload)" LogicalName="ProjectCrystal.Installer.payload.zip" Condition="Exists('$(CrystalPayload)')" />
   </ItemGroup>
   <Target Name="RequireInstallerPayload" BeforeTargets="PrepareForPublish">

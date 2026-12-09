@@ -35,12 +35,6 @@ public sealed record HardwareProfile(
 
 public static class HardwareInspector
 {
-    public const string MinimumRequirementsText =
-        "Windows 10 (Build 19041+) / Windows 11 64-bit | 4+ CPU threads | 8 GB RAM (6 GB min) | Direct3D 11 Hardware GPU | .NET 8 Desktop Runtime";
-
-    public const string RecommendedRequirementsText =
-        "Windows 11 64-bit | 8+ CPU threads | 16 GB RAM | Intel Iris Xe / AMD Radeon / NVIDIA GTX-RTX GPU | Balanced Power Plan (cooler thermals)";
-
     private const int ENUM_CURRENT_SETTINGS = -1;
 
     [DllImport("kernel32.dll")]

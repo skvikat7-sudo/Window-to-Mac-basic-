@@ -1,0 +1,9 @@
+Forecast data from MET Norway (Norwegian Meteorological Institute)
+https://api.met.no/weatherapi/locationforecast/2.0/
+Creative Commons Attribution 4.0 International — https://creativecommons.org/licenses/by/4.0/
+Crystal selects the current forecast hour, groups condition symbols, rounds humidity and converts wind to km/h.
+
+City coordinates from GeoNames — https://www.geonames.org/
+Creative Commons Attribution 4.0 International — https://creativecommons.org/licenses/by/4.0/
+Based on the cities15000 extract dated 9 December 2026 from https://download.geonames.org/export/dump/
+Crystal includes city names, ASCII names, country codes and rounded coordinates, ordered by population.

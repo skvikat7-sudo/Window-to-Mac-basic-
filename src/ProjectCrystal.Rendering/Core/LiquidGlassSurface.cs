@@ -269,6 +269,18 @@ public sealed class LiquidGlassSurface : IDisposable
         }
     }
 
+    internal void WaitForOffscreenFrame(ID3D11Texture2D stagingPixel)
+    {
+        if (_offscreenTex is null) throw new InvalidOperationException("Expected an offscreen target.");
+        lock (_gpu.DeviceLock)
+        {
+            var ctx = _gpu.D3DContext;
+            ctx.CopySubresourceRegion(stagingPixel, 0, 0, 0, 0, _offscreenTex, 0, new Box(0, 0, 0, 1, 1, 1));
+            ctx.Map(stagingPixel, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None);
+            ctx.Unmap(stagingPixel, 0);
+        }
+    }
+
     public byte[] CaptureOffscreenBgra()
     {
         if (!_isOffscreen || _offscreenTex is null)
