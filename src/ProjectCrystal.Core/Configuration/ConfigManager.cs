@@ -42,10 +42,17 @@ public sealed class ConfigManager
                 if (new FileInfo(candidate).Length > 1024 * 1024)
                     throw new InvalidDataException("Configuration exceeds the 1 MiB limit.");
                 string json = File.ReadAllText(candidate);
-                var cfg = JsonSerializer.Deserialize<CrystalConfig>(json, JsonOptions);
+                string sanitizedLegacyJson = json
+                    .Replace("\"RoyalEdition\"", "\"CrystalClear\"")
+                    .Replace("\"Royal\"", "\"Dark\"")
+                    .Replace("\"#F8F6F3\"", "\"#EEF6FF\"");
+                bool legacyDowngraded = !string.Equals(sanitizedLegacyJson, json, StringComparison.Ordinal);
+                var cfg = JsonSerializer.Deserialize<CrystalConfig>(sanitizedLegacyJson, JsonOptions);
                 if (cfg != null)
                 {
-                    bool migrated = MigrateIfNeeded(cfg);
+                    bool migrated = MigrateIfNeeded(cfg) || legacyDowngraded;
+                    if (legacyDowngraded && string.Equals(cfg.Appearance.AccentColorHex, "#C49A49", StringComparison.OrdinalIgnoreCase))
+                        cfg.Appearance.AccentColorHex = "#4CC2FF";
                     Sanitize(cfg);
                     if (migrated)
                         SaveImmediate(cfg);

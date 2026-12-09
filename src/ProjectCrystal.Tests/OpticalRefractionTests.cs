@@ -89,6 +89,34 @@ public sealed class OpticalRefractionTests
     }
 
     [Fact]
+    public void LiquidGlassShader_EdgesRemainStaticAcrossTimeAndPointerMotion()
+    {
+        using var gpu = new GpuDeviceContext();
+        using var surface = new LiquidGlassSurface(gpu, 0, 600, 220);
+        var shape = new[]
+        {
+            new GlassShapeItem { X = 40, Y = 30, Width = 520, Height = 160, CornerRadius = 30, SquirclePower = 3.2f, HoverGlow = 0.35f, BevelScale = 1.25f }
+        };
+
+        var cfg = ConfigManager.CreateDefaults();
+        cfg.Glass.CaptureBackend = CaptureBackendMode.WallpaperComposited;
+        cfg.Glass.EdgeLighting = 2.3f;
+        cfg.Glass.ReflectionIntensity = 1.5f;
+
+        byte[] bg = MakeHighContrastPattern(600, 220, textShiftX: 0);
+        gpu.UpdateFallbackBackdrop(bg, 600, 220);
+
+        surface.RenderFrame(null, cfg, new Point(0, 0), new PointF(48, 110), shape, 0.0f, true, null);
+        byte[] frameA = surface.CaptureOffscreenBgra();
+
+        surface.RenderFrame(null, cfg, new Point(0, 0), new PointF(548, 110), shape, 3.85f, true, null);
+        byte[] frameB = surface.CaptureOffscreenBgra();
+
+        double edgeDelta = MeanAbsDiff(frameA, frameB, 600, 220, new Rectangle(32, 22, 536, 176));
+        Assert.Equal(0.0, edgeDelta, precision: 4);
+    }
+
+    [Fact]
     public void GenieShader_CompilesAndBindsCleanly_OnGpuDevice()
     {
         using var gpu = new GpuDeviceContext();
@@ -366,5 +394,45 @@ public sealed class OpticalRefractionTests
         sta.Start();
         sta.Join();
         Assert.Null(threadEx);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LiquidGlassShader_RemainsVisibleFrostedCrystalOverPureBlackBackdrop(bool darkAppearance)
+    {
+        using var gpu = new GpuDeviceContext();
+        using var surface = new LiquidGlassSurface(gpu, 0, 480, 180);
+        var shape = new[] { new GlassShapeItem { X = 32, Y = 24, Width = 416, Height = 132, CornerRadius = 26, SquirclePower = 3.2f } };
+
+        var cfg = ConfigManager.CreateDefaults();
+        cfg.Glass.CaptureBackend = CaptureBackendMode.WallpaperComposited;
+
+        // Upload a worst-case literal (0,0,0,255) pure-black desktop backdrop
+        byte[] pureBlack = new byte[480 * 180 * 4];
+        for (int i = 3; i < pureBlack.Length; i += 4)
+            pureBlack[i] = 255;
+        gpu.UpdateFallbackBackdrop(pureBlack, 480, 180);
+
+        surface.RenderFrame(null, cfg, new Point(0, 0), new PointF(240, 90), shape, 0f, darkAppearance, null);
+        byte[] output = surface.CaptureOffscreenBgra();
+
+        // Interior pixels must render as frosted slate crystal rather than collapsing into pitch black (0,0,0)
+        double sumRgb = 0;
+        int minAlpha = 255;
+        long count = 0;
+        for (int y = 50; y < 130; y++)
+        {
+            for (int x = 80; x < 400; x++)
+            {
+                int idx = (y * 480 + x) * 4;
+                sumRgb += (output[idx] + output[idx + 1] + output[idx + 2]) / 3.0;
+                minAlpha = Math.Min(minAlpha, output[idx + 3]);
+                count++;
+            }
+        }
+        double meanChannel = sumRgb / Math.Max(1, count);
+        Assert.True(meanChannel >= 18.0, $"Expected visible frosted crystal contrast over pure black (dark={darkAppearance}), got mean={meanChannel:F2}");
+        Assert.True(minAlpha >= 245, $"Expected solid premultiplied card alpha inside crystal interior, got minAlpha={minAlpha}");
     }
 }

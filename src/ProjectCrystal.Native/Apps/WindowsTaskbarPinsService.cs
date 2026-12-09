@@ -157,8 +157,9 @@ public static class WindowsTaskbarPinsService
         {
             if (string.IsNullOrWhiteSpace(pin.Name) || string.IsNullOrWhiteSpace(pin.Target))
                 continue;
-            // Never allow Project Crystal itself or Setup to be pinned inside the Dock
-            if (pin.Target.Contains("ProjectCrystal", StringComparison.OrdinalIgnoreCase))
+            // Never allow Project Crystal itself, Setup, or third-party taskbar spacer shortcuts to be pinned
+            if (pin.Target.Contains("ProjectCrystal", StringComparison.OrdinalIgnoreCase)
+                || IsSpacerShortcut(pin.Name, pin.Target))
                 continue;
 
             string norm = NormalizeKey(pin.Target);
@@ -217,6 +218,9 @@ public static class WindowsTaskbarPinsService
             if (string.IsNullOrWhiteSpace(target))
                 target = lnkPath; // Shell shortcut (launchable via ShellExecute)
 
+            if (IsSpacerShortcut(name, target))
+                return null;
+
             return new PinnedAppEntry
             {
                 Id = name.ToLowerInvariant().Replace(" ", "-"),
@@ -230,6 +234,25 @@ public static class WindowsTaskbarPinsService
         {
             return null;
         }
+    }
+
+    public static bool IsSpacerShortcut(string? name, string? target)
+    {
+        string cleanedName = (name ?? string.Empty).Replace('\u00A0', ' ').Trim(' ', '_', '-', '\u200B', '\u200C', '\u200D', '\uFEFF');
+        if (cleanedName.Length == 0)
+            return true;
+
+        if (!string.IsNullOrWhiteSpace(target))
+        {
+            if (target.Contains("TaskSeparator", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            string file = Path.GetFileNameWithoutExtension(target).Replace('\u00A0', ' ').Trim(' ', '_', '-');
+            if (file.Length == 0)
+                return true;
+        }
+
+        return false;
     }
 
     private static string DeriveFriendlyNameFromAumid(string aumid)

@@ -171,12 +171,22 @@ public abstract class GlassWindowBase : Form
     public bool IsPointerInside => _isMouseInside;
     public bool LastTickAnimated { get; private set; }
 
-    public void ShowAnimated(float? startSlideY = null)
+    /// <summary>
+    /// Renders Frame 1 into the DirectComposition swap chain while still hidden so
+    /// showing the HWND never flashes an empty transparent or unpresented composition frame.
+    /// </summary>
+    public void RenderFrameBeforeShow(bool commitDComp = true)
     {
+        if (IsDisposed) return;
         if (!IsHandleCreated)
             _ = Handle;
         EnsureSurfaceCreated();
+        _needsRender = true;
+        RenderFrameImmediate(commitDComp);
+    }
 
+    public void ShowAnimated(float? startSlideY = null)
+    {
         _backdrop?.RequestRefreshIfStale(120);
         PanelMotion.SetPreset(MotionPreset);
 
@@ -185,9 +195,8 @@ public abstract class GlassWindowBase : Form
         else
             PanelMotion.BeginOpen(startSlideY);
 
-        _needsRender = true;
         // Render initial frame BEFORE showing HWND so SwapChain/DComp never flashes stale or blank frames
-        RenderFrameImmediate(commitDComp: true);
+        RenderFrameBeforeShow(commitDComp: true);
 
         if (!Visible) Show();
         if (!_noActivate) Activate();
@@ -316,10 +325,10 @@ public abstract class GlassWindowBase : Form
         {
             PointF local = new(pt.X - Left, pt.Y - Top);
             bool inside = local.X >= 0 && local.Y >= 0 && local.X <= Width && local.Y <= Height;
-            if (inside != _isMouseInside || (inside && (Math.Abs(local.X - _mouseLocal.X) > 0.9f || Math.Abs(local.Y - _mouseLocal.Y) > 0.9f)))
+            _mouseLocal = local;
+            if (inside != _isMouseInside)
             {
                 _isMouseInside = inside;
-                _mouseLocal = local;
                 _needsRender = true;
             }
         }

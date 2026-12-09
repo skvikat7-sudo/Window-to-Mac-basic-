@@ -143,7 +143,7 @@ public sealed class AnimatedPanelMotion
         _onClosed = null;
         _activeSlideX = _profile.DefaultSlideX;
         _activeSlideY = startOffsetY ?? _profile.DefaultSlideY;
-        if (_progress.Value < 0.14f) _progress.Value = 0.14f;
+        if (_progress.Value < 0.55f) _progress.Value = 0.55f;
         _progress.Target = 1f;
         UpdateDerived();
     }

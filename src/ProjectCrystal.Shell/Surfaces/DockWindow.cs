@@ -31,7 +31,8 @@ public sealed record DockItemView(
     bool IsSpecialDesktop = false,
     bool IsMinimized = false,
     int WindowCount = 1,
-    IReadOnlyList<nint>? WindowHandles = null
+    IReadOnlyList<nint>? WindowHandles = null,
+    bool IsFileManagerButton = false
 );
 
 public sealed class DockWindow : GlassWindowBase
@@ -156,7 +157,8 @@ public sealed class DockWindow : GlassWindowBase
         var seenPinTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var pin in Config.Dock.PinnedApps)
         {
-            if (pin.Target.Contains("ProjectCrystal", StringComparison.OrdinalIgnoreCase))
+            if (pin.Target.Contains("ProjectCrystal", StringComparison.OrdinalIgnoreCase)
+                || WindowsTaskbarPinsService.IsSpacerShortcut(pin.Name, pin.Target))
                 continue;
             string normPin = WindowsTaskbarPinsService.NormalizeKey(pin.Target);
             if (!seenPinTargets.Add(normPin))
@@ -168,11 +170,14 @@ public sealed class DockWindow : GlassWindowBase
             var primaryWin = matchingWindows.FirstOrDefault(w => w.IsForeground)
                 ?? matchingWindows.FirstOrDefault(w => !w.IsMinimized)
                 ?? matchingWindows.FirstOrDefault();
-            _icons.PreloadIcon(pin.Target);
+            bool isFileMgr = pin.Id.Equals("file-explorer", StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileNameWithoutExtension(pin.Target).Equals("explorer", StringComparison.OrdinalIgnoreCase);
+            if (!isFileMgr)
+                _icons.PreloadIcon(pin.Target);
 
             next.Add(new DockItemView(
                 Id: $"pin:{pin.Id}",
-                Name: pin.Name,
+                Name: isFileMgr ? "Files" : pin.Name,
                 Target: pin.Target,
                 Arguments: pin.Arguments,
                 IsPinned: true,
@@ -186,7 +191,8 @@ public sealed class DockWindow : GlassWindowBase
                 IsSpecialDesktop: false,
                 IsMinimized: matchingWindows.Count > 0 && matchingWindows.All(w => w.IsMinimized),
                 WindowCount: Math.Max(1, matchingWindows.Count),
-                WindowHandles: matchingWindows.Count > 0 ? matchingWindows.Select(w => w.Handle).ToArray() : null));
+                WindowHandles: matchingWindows.Count > 0 ? matchingWindows.Select(w => w.Handle).ToArray() : null,
+                IsFileManagerButton: isFileMgr));
         }
 
         // 2. Unpinned running applications (grouped cleanly, Foreground first, includes minimized & Electron/AppX/elevated windows)
@@ -274,6 +280,7 @@ public sealed class DockWindow : GlassWindowBase
                     if (a.Id != b.Id || a.IsRunning != b.IsRunning || a.IsForeground != b.IsForeground
                         || a.IsMinimized != b.IsMinimized || a.WindowCount != b.WindowCount
                         || a.ActiveWindowHandle != b.ActiveWindowHandle || a.Name != b.Name
+                        || a.IsFileManagerButton != b.IsFileManagerButton
                         || !AreHandleListsEqual(a.WindowHandles, b.WindowHandles))
                     {
                         changed = true;
@@ -510,11 +517,10 @@ public sealed class DockWindow : GlassWindowBase
                 _ = Handle;
             Backdrop?.RequestRefreshIfStale(120);
             RebuildItems(_windowMgr.GetOpenWindows());
-            _autoHideSlide.Value = 64f;
+            _autoHideSlide.Value = Config.Dock.AutoHide ? 26f : 0f;
             _autoHideSlide.Target = 0f;
             ComputeLayoutAndSlots();
-            MarkDirty();
-            TickAndRenderIfNeeded(commitDComp: true);
+            RenderFrameBeforeShow(commitDComp: true);
             Show();
             Win32Interop.SetWindowPos(Handle, Win32Interop.HWND_TOPMOST, Left, Top, Width, Height,
                 Win32Interop.SWP_NOACTIVATE | Win32Interop.SWP_SHOWWINDOW);
@@ -725,10 +731,23 @@ public sealed class DockWindow : GlassWindowBase
         return !_dockCapsuleRect.Contains(localPoint.X, localPoint.Y);
     }
 
+    public static GlassShapeItem CreateGlassModuleLensShape(float x, float y, float size, bool hovered = false) => new()
+    {
+        X = x,
+        Y = y,
+        Width = size,
+        Height = size,
+        CornerRadius = size * 0.24f,
+        SquirclePower = 3.2f,
+        HoverGlow = hovered ? 0.36f : 0.14f,
+        BevelScale = 0.85f,
+        TintColorAndOpacity = new System.Numerics.Vector4(0.92f, 0.96f, 1.0f, 1.0f)
+    };
+
     protected override IReadOnlyList<GlassShapeItem> BuildGlassShapes()
     {
         ComputeLayoutAndSlots();
-        return new[]
+        var shapes = new List<GlassShapeItem>(8)
         {
             new GlassShapeItem
             {
@@ -742,6 +761,19 @@ public sealed class DockWindow : GlassWindowBase
                 BevelScale = 1.0f
             }
         };
+
+        for (int i = 0; i < _renderedSlots.Count && shapes.Count < 16; i++)
+        {
+            var slot = _renderedSlots[i];
+            if (!slot.Item.IsFileManagerButton && !slot.Item.IsSpecialStack && !slot.Item.IsSpecialDesktop
+                && !slot.Item.IsSpecialExpose && !slot.Item.IsSpecialSettings)
+                continue;
+
+            float half = slot.Size * 0.5f;
+            shapes.Add(CreateGlassModuleLensShape(slot.CenterX - half, slot.CenterY - half, slot.Size, i == _hoverSlotIdx));
+        }
+
+        return shapes;
     }
 
     private void ComputeLayoutAndSlots()
@@ -872,6 +904,10 @@ public sealed class DockWindow : GlassWindowBase
             if (slot.Item.IsSpecialDesktop)
             {
                 CrystalUIHelpers.DrawLuxuryDesktopIcon(d2d, iconRect.Left, iconRect.Top, slot.Size);
+            }
+            else if (slot.Item.IsFileManagerButton)
+            {
+                CrystalUIHelpers.DrawLuxuryFileManagerIcon(d2d, iconRect.Left, iconRect.Top, slot.Size);
             }
             else if (slot.Item.IsSpecialExpose)
             {

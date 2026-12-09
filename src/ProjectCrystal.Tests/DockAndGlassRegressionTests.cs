@@ -611,4 +611,247 @@ public sealed class DockAndGlassRegressionTests
         var fg = winMgr.GetForegroundExternalWindow(Array.Empty<WindowInfo>());
         Assert.Null(fg);
     }
+
+    [Fact]
+    public void ShellIntegration_ComputeWorkAreaExcludingTaskbar_HandlesAllMonitorEdgesSafely()
+    {
+        var mon = new Rectangle(0, 0, 1920, 1080);
+        Assert.Equal(new Rectangle(0, 0, 1920, 1020),
+            ShellIntegrationService.ComputeWorkAreaExcludingTaskbar(mon, new Rectangle(0, 1020, 1920, 60)));
+        Assert.Equal(new Rectangle(0, 48, 1920, 1032),
+            ShellIntegrationService.ComputeWorkAreaExcludingTaskbar(mon, new Rectangle(0, 0, 1920, 48)));
+        Assert.Equal(new Rectangle(64, 0, 1856, 1080),
+            ShellIntegrationService.ComputeWorkAreaExcludingTaskbar(mon, new Rectangle(0, 0, 64, 1080)));
+        Assert.Equal(mon,
+            ShellIntegrationService.ComputeWorkAreaExcludingTaskbar(mon, Rectangle.Empty));
+    }
+
+    [Fact]
+    public void TaskbarPinsService_IsSpacerShortcut_FiltersTaskSeparatorShortcutsOnly()
+    {
+        Assert.True(WindowsTaskbarPinsService.IsSpacerShortcut("\u00A0", @"C:\Users\demo\TaskSeparator11\Shortcuts\_.exe"));
+        Assert.True(WindowsTaskbarPinsService.IsSpacerShortcut("  ", @"C:\demo\__.exe"));
+        Assert.False(WindowsTaskbarPinsService.IsSpacerShortcut("Microsoft Edge", @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"));
+    }
+
+    [Fact]
+    public void ConfigManager_LegacyRoyalValues_FallbackCleanlyWithoutDroppingPins()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"pc_legacy_cfg_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            File.WriteAllText(Path.Combine(tempDir, "config.json"), """
+            {
+              "SchemaVersion": 3,
+              "Appearance": { "Theme": "Royal", "AccentColorHex": "#C49A49" },
+              "Glass": { "Preset": "RoyalEdition", "GlassTintHex": "#F8F6F3" },
+              "Dock": {
+                "PinnedApps": [
+                  { "Id": "file-explorer", "Name": "File Explorer", "Target": "C:\\Windows\\explorer.exe", "Arguments": "", "IsUwp": false }
+                ]
+              }
+            }
+            """);
+
+            var mgr = new ConfigManager(tempDir);
+            Assert.Equal(ThemeAppearance.Dark, mgr.Current.Appearance.Theme);
+            Assert.Equal("#4CC2FF", mgr.Current.Appearance.AccentColorHex);
+            Assert.Equal(GlassMaterialPreset.CrystalClear, mgr.Current.Glass.Preset);
+            Assert.Single(mgr.Current.Dock.PinnedApps);
+            Assert.Equal("file-explorer", mgr.Current.Dock.PinnedApps[0].Id);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void DockWindow_PreservesFilesDesktopAndGlassLabButtonVisualSlots()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"pc_dock_btns_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var cfgMgr = new ConfigManager(tempDir);
+            cfgMgr.Current.Dock.PinnedApps = new List<PinnedAppEntry>
+            {
+                new() { Id = "file-explorer", Name = "File Explorer", Target = @"C:\Windows\explorer.exe" },
+                new() { Id = "edge", Name = "Microsoft Edge", Target = @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" }
+            };
+
+            using var gpu = new GpuDeviceContext();
+            var apps = new InstalledAppsService();
+            var icons = new IconTextureRegistry(apps);
+            var winMgr = new WindowManagerService();
+
+            using var dock = new DockWindow(
+                gpu, cfgMgr, null, new Rectangle(0, 0, 1920, 1080),
+                icons, apps, winMgr,
+                () => false, _ => false, (_, __) => { }, (_, __) => { }, () => { }, () => { });
+
+            dock.RebuildItems(Array.Empty<WindowInfo>());
+            var items = dock.GetCurrentItems();
+
+            Assert.Contains(items, i => i.IsFileManagerButton && i.Name == "Files");
+            Assert.Contains(items, i => i.IsSpecialDesktop && i.Name == "Desktop");
+            Assert.Contains(items, i => i.IsSpecialSettings && i.Name == "Glass Lab");
+            Assert.Contains(items, i => i.Id == "pin:edge" && !i.IsFileManagerButton);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void WallpaperService_EnsureVisibleBackdropBgra_RejectsPitchBlackAndZeroAlpha()
+    {
+        const int w = 64, h = 64;
+        byte[] blackBgra = new byte[w * h * 4];
+        for (int i = 3; i < blackBgra.Length; i += 4)
+            blackBgra[i] = 255;
+
+        byte[] repairedFromBlack = WallpaperService.EnsureVisibleBackdropBgra(blackBgra, w, h);
+        double lumaSum = 0;
+        for (int i = 0; i < repairedFromBlack.Length; i += 4)
+        {
+            Assert.Equal(255, repairedFromBlack[i + 3]);
+            lumaSum += (0.114 * repairedFromBlack[i] + 0.587 * repairedFromBlack[i + 1] + 0.299 * repairedFromBlack[i + 2]) / 255.0;
+        }
+        double avgLuma = lumaSum / (w * h);
+        Assert.True(avgLuma > 0.12, $"Expected luminous gradient replacement for pure-black wallpaper, got avgLuma={avgLuma:F3}");
+
+        byte[] zeroAlphaColor = new byte[w * h * 4];
+        for (int i = 0; i < zeroAlphaColor.Length; i += 4)
+        {
+            zeroAlphaColor[i] = 210;     // B
+            zeroAlphaColor[i + 1] = 150; // G
+            zeroAlphaColor[i + 2] = 90;  // R
+            zeroAlphaColor[i + 3] = 0;   // corrupted zero alpha
+        }
+
+        byte[] repairedAlpha = WallpaperService.EnsureVisibleBackdropBgra(zeroAlphaColor, w, h);
+        Assert.Equal(255, repairedAlpha[3]);
+        Assert.Equal(210, repairedAlpha[0]);
+        Assert.Equal(150, repairedAlpha[1]);
+        Assert.Equal(90, repairedAlpha[2]);
+    }
+
+    [Fact]
+    public void PreShowAndInitialOpenMotion_AreImmediatelyVisibleWithoutBlankFrame()
+    {
+        var motion = new AnimatedPanelMotion();
+        motion.SetPreset(PanelMotionPreset.MacPopover);
+        motion.BeginOpen(-12f);
+        Assert.True(motion.Opacity >= 0.50f, $"Initial popup opacity must be immediately visible (>= 0.50), got {motion.Opacity:F2}");
+
+        string tempDir = Path.Combine(Path.GetTempPath(), $"pc_preshow_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var cfgMgr = new ConfigManager(tempDir);
+            using var gpu = new GpuDeviceContext();
+            var apps = new InstalledAppsService();
+            var icons = new IconTextureRegistry(apps);
+            var winMgr = new WindowManagerService();
+
+            using var dock = new DockWindow(
+                gpu, cfgMgr, null, new Rectangle(0, 0, 1920, 1080),
+                icons, apps, winMgr,
+                () => false, _ => false, (_, __) => { }, (_, __) => { }, () => { }, () => { });
+
+            dock.RebuildItems(Array.Empty<WindowInfo>());
+            dock.RenderFrameBeforeShow(commitDComp: true);
+
+            Assert.True(dock.IsHandleCreated);
+            Assert.False(dock.Visible);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void DockSpecialButtons_RenderPureOpticalGlassWithoutGoldOrColorFills()
+    {
+        const int w = 360, h = 88;
+        using var gpu = new GpuDeviceContext();
+        using var surface = new LiquidGlassSurface(gpu, 0, w, h);
+        var cfg = ConfigManager.CreateDefaults();
+        cfg.Glass.CaptureBackend = CaptureBackendMode.WallpaperComposited;
+
+        // 1. Neutral dark charcoal backdrop checks zero gold/warm-yellow or colored fill cast
+        byte[] grayBg = new byte[w * h * 4];
+        for (int i = 0; i < grayBg.Length; i += 4)
+        {
+            grayBg[i] = 60; grayBg[i + 1] = 60; grayBg[i + 2] = 60; grayBg[i + 3] = 255;
+        }
+        gpu.UpdateFallbackBackdrop(grayBg, w, h);
+
+        var shapes = new List<GlassShapeItem>
+        {
+            new() { X = 8, Y = 8, Width = 344, Height = 72, CornerRadius = 20, SquirclePower = 3.2f }
+        };
+        for (int idx = 0; idx < 5; idx++)
+            shapes.Add(DockWindow.CreateGlassModuleLensShape(18 + idx * 66, 20, 48));
+
+        void DrawAllButtons(Vortice.Direct2D1.ID2D1DeviceContext d2d)
+        {
+            ProjectCrystal.Rendering.UI.CrystalUIHelpers.DrawLuxuryFileManagerIcon(d2d, 18 + 0 * 66, 20, 48);
+            ProjectCrystal.Rendering.UI.CrystalUIHelpers.DrawLuxuryDesktopIcon(d2d, 18 + 1 * 66, 20, 48);
+            ProjectCrystal.Rendering.UI.CrystalUIHelpers.DrawLuxuryExposeIcon(d2d, 18 + 2 * 66, 20, 48);
+            ProjectCrystal.Rendering.UI.CrystalUIHelpers.DrawLuxuryGlassLabIcon(d2d, 18 + 3 * 66, 20, 48);
+            ProjectCrystal.Rendering.UI.CrystalUIHelpers.DrawLuxuryFolderStackIcon(d2d, 18 + 4 * 66, 20, 48);
+        }
+
+        surface.RenderFrame(null, cfg, new Point(0, 0), new PointF(180, 44), shapes, 0f, true, DrawAllButtons);
+        byte[] pxGray = surface.CaptureOffscreenBgra();
+
+        for (int idx = 0; idx < 5; idx++)
+        {
+            int x0 = 18 + idx * 66 + 4;
+            int y0 = 20 + 4;
+            for (int y = y0; y < y0 + 40; y++)
+            {
+                for (int x = x0; x < x0 + 40; x++)
+                {
+                    int p = (y * w + x) * 4;
+                    int warmCast = pxGray[p + 2] - pxGray[p]; // R - B (antique gold / ivory has high R - B)
+                    Assert.True(warmCast <= 14, $"Button slot {idx} should not contain gold/warm fills (R={pxGray[p + 2]}, B={pxGray[p]}) at ({x},{y})");
+                }
+            }
+        }
+
+        // 2. Vibrant emerald backdrop confirms icons transmit glass light rather than opaque fill
+        byte[] emeraldBg = new byte[w * h * 4];
+        for (int i = 0; i < emeraldBg.Length; i += 4)
+        {
+            emeraldBg[i] = 110; emeraldBg[i + 1] = 225; emeraldBg[i + 2] = 40; emeraldBg[i + 3] = 255;
+        }
+        gpu.UpdateFallbackBackdrop(emeraldBg, w, h);
+        surface.RenderFrame(null, cfg, new Point(0, 0), new PointF(180, 44), shapes, 0f, true, DrawAllButtons);
+        byte[] pxEmerald = surface.CaptureOffscreenBgra();
+
+        for (int idx = 0; idx < 5; idx++)
+        {
+            int cx = 18 + idx * 66 + 24;
+            double sumG = 0, sumR = 0;
+            int count = 0;
+            for (int y = 26; y < 62; y++)
+            {
+                for (int x = cx - 16; x < cx + 16; x++)
+                {
+                    int p = (y * w + x) * 4;
+                    sumG += pxEmerald[p + 1];
+                    sumR += pxEmerald[p + 2];
+                    count++;
+                }
+            }
+            double meanGMinusR = (sumG - sumR) / count;
+            Assert.True(meanGMinusR >= 55.0, $"Glass button slot {idx} should transmit emerald glass light rather than opaque fill, got G-R={meanGMinusR:F1}");
+        }
+    }
 }

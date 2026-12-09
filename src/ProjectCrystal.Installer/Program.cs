@@ -70,43 +70,13 @@ internal static class Program
             StopRunningCrystal(installDir);
             Directory.CreateDirectory(installDir);
 
-            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ProjectCrystal.Installer.payload.zip");
-            if (stream != null)
-            {
-                using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
-                Exception? lastErr = null;
-                for (int attempt = 0; attempt < 6; attempt++)
-                {
-                    try
-                    {
-                        string shadersDir = Path.Combine(installDir, "Shaders");
-                        if (Directory.Exists(shadersDir))
-                            Directory.Delete(shadersDir, recursive: true);
-
-                        archive.ExtractToDirectory(installDir, overwriteFiles: true);
-                        lastErr = null;
-                        break;
-                    }
-                    catch (IOException ex)
-                    {
-                        lastErr = ex;
-                        StopRunningCrystal(installDir);
-                        Thread.Sleep(250);
-                    }
-                }
-                if (lastErr != null) throw lastErr;
-            }
-            else
-            {
-                // Fallback: copy alongside payload folder if running unpackaged
-                string localPayload = Path.Combine(AppContext.BaseDirectory, "payload");
-                if (!Directory.Exists(localPayload))
-                {
-                    summary = "Installer payload not found.";
-                    return false;
-                }
-                CopyDirectory(localPayload, installDir);
-            }
+            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ProjectCrystal.Installer.payload.zip")
+                ?? throw new InvalidOperationException("Embedded installer payload is missing.");
+            using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+            var files = GetPayloadFiles(archive, installDir);
+            if (!files.Any(p => string.Equals(p, Path.Combine(installDir, "ProjectCrystal.exe"), StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("Application executable missing from payload.");
+            archive.ExtractToDirectory(installDir, overwriteFiles: true);
 
             string selfExe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "ProjectCrystalSetup.exe");
             string uninstallerPath = Path.Combine(installDir, "Uninstall.exe");
@@ -172,8 +142,16 @@ internal static class Program
             });
             if (proc == null) return "";
 
-            string stdout = proc.StandardOutput.ReadToEnd();
-            proc.WaitForExit(10000);
+            var outputTask = proc.StandardOutput.ReadToEndAsync();
+            var errorTask = proc.StandardError.ReadToEndAsync();
+            if (!proc.WaitForExit(10000))
+            {
+                proc.Kill(entireProcessTree: true);
+                return "Hardware calibration timed out; use Safe Mode or retry manually.";
+            }
+            if (proc.ExitCode != 0 || !Task.WaitAll(new Task[] { outputTask, errorTask }, 2000))
+                return "Hardware calibration did not complete successfully.";
+            string stdout = outputTask.Result;
 
             var lines = stdout.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
             string? bench = lines.FirstOrDefault(l => l.StartsWith("GPU Benchmark", StringComparison.OrdinalIgnoreCase));
@@ -203,29 +181,29 @@ internal static class Program
             Registry.CurrentUser.DeleteSubKeyTree(UninstallRegPath, throwOnMissingSubKey: false);
 
             if (Directory.Exists(StartMenuFolder))
-                Directory.Delete(StartMenuFolder, recursive: true);
+            {
+                if ((File.GetAttributes(StartMenuFolder) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Start menu directory is a reparse point.");
+                foreach (string name in new[] { "Project Crystal.lnk", "Project Crystal (Safe Mode).lnk", "Restore Windows Desktop.lnk", "Uninstall Project Crystal.lnk" })
+                    File.Delete(Path.Combine(StartMenuFolder, name));
+                if (!Directory.EnumerateFileSystemEntries(StartMenuFolder).Any())
+                    Directory.Delete(StartMenuFolder);
+            }
 
             if (Directory.Exists(installDir))
             {
-                foreach (string file in Directory.GetFiles(installDir, "*", SearchOption.AllDirectories))
-                {
-                    if (Path.GetFileName(file).Equals("Uninstall.exe", StringComparison.OrdinalIgnoreCase)) continue;
-                    try { File.Delete(file); } catch { }
-                }
-
-                // Never construct a shell command from an installation path.
-                // Leave the running uninstaller for manual removal if necessary.
+                using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ProjectCrystal.Installer.payload.zip")
+                    ?? throw new InvalidOperationException("Embedded uninstall inventory is missing.");
+                using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+                foreach (string file in GetPayloadFiles(archive, installDir))
+                    File.Delete(file);
                 string selfExe = Environment.ProcessPath ?? "";
-                if (!string.Equals(Path.GetDirectoryName(selfExe), installDir, StringComparison.OrdinalIgnoreCase))
-                {
-                    string leftover = Path.Combine(installDir, "Uninstall.exe");
-                    if (File.Exists(leftover)) File.Delete(leftover);
-                    if (!Directory.EnumerateFileSystemEntries(installDir).Any())
-                        Directory.Delete(installDir);
-                }
+                string leftover = Path.Combine(installDir, "Uninstall.exe");
+                if (!string.Equals(selfExe, leftover, StringComparison.OrdinalIgnoreCase))
+                    File.Delete(leftover);
             }
 
-            summary = "Uninstall completed. Verify Windows desktop recovery; the running uninstaller may remain for manual removal."
+            summary = "Uninstall completed. Verify Windows desktop recovery; the running uninstaller may remain for manual removal.";
             return true;
         }
         catch (Exception ex)
@@ -268,34 +246,59 @@ internal static class Program
     private static void StopRunningCrystal(string installDir)
     {
         string exe = Path.Combine(installDir, "ProjectCrystal.exe");
-        if (File.Exists(exe))
-        {
-            try
-            {
-                using var p = Process.Start(new ProcessStartInfo { FileName = exe, Arguments = "--restore-desktop", UseShellExecute = false, CreateNoWindow = true });
-                p?.WaitForExit(2000);
-            }
-            catch { }
-        }
-        bool killedAny = false;
+        // Stop the existing shell before recovery so it cannot re-hide the taskbar.
         foreach (var proc in Process.GetProcessesByName("ProjectCrystal"))
         {
-            try {
+            using (proc)
+            {
                 if (!string.Equals(proc.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase)) continue;
-                proc.Kill(); proc.WaitForExit(2500); killedAny = true;
-            } catch { } finally { proc.Dispose(); }
+                if (!proc.HasExited)
+                {
+                    proc.Kill();
+                    if (!proc.WaitForExit(5000))
+                        throw new IOException("Project Crystal did not stop.");
+                }
+            }
         }
-        if (killedAny)
-            Thread.Sleep(350);
+        if (File.Exists(exe))
+        {
+            using var recovery = Process.Start(new ProcessStartInfo
+            {
+                FileName = exe, Arguments = "--restore-desktop",
+                UseShellExecute = false, CreateNoWindow = true
+            }) ?? throw new IOException("Could not launch desktop recovery.");
+            if (!recovery.WaitForExit(10000))
+            {
+                recovery.Kill();
+                throw new IOException("Desktop recovery timed out; retry before uninstalling.");
+            }
+            if (recovery.ExitCode != 0)
+                throw new IOException("Desktop recovery failed; installation files have been retained.");
+        }
     }
 
-    private static void CopyDirectory(string src, string dst)
+    // Inventory is derived from the embedded release payload, not editable disk metadata.
+    private static List<string> GetPayloadFiles(ZipArchive archive, string root)
     {
-        Directory.CreateDirectory(dst);
-        foreach (string f in Directory.GetFiles(src))
-            File.Copy(f, Path.Combine(dst, Path.GetFileName(f)), true);
-        foreach (string d in Directory.GetDirectories(src))
-            CopyDirectory(d, Path.Combine(dst, Path.GetFileName(d)));
+        var files = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string prefix = Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar;
+        long total = 0;
+        if (archive.Entries.Count > 10000) throw new InvalidDataException("Too many payload entries.");
+        foreach (var entry in archive.Entries)
+        {
+            if (entry.FullName.Contains(':') || Path.IsPathRooted(entry.FullName))
+                throw new InvalidDataException("Invalid payload path.");
+            string target = Path.GetFullPath(Path.Combine(root, entry.FullName));
+            if (!target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Payload escapes installation directory.");
+            if (string.IsNullOrEmpty(entry.Name)) continue;
+            if (!seen.Add(target)) throw new InvalidDataException("Duplicate payload path.");
+            if (entry.Length > 256L * 1024 * 1024 || (total += entry.Length) > 1024L * 1024 * 1024)
+                throw new InvalidDataException("Payload exceeds extraction limits.");
+            files.Add(target);
+        }
+        return files;
     }
 
     [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
@@ -608,13 +611,13 @@ internal sealed class SetupForm : Form
         var dirLabel = new Label { Text = "Installation Directory:", Location = new Point(30, yNext), AutoSize = true };
         _dirBox = new TextBox
         {
-            Text = defaultDir,
+            Text = Program.DefaultInstallDir,
             Location = new Point(30, yNext + 24),
             Width = isUninstall ? 480 : 576,
             BackColor = Color.FromArgb(30, 36, 50),
             ForeColor = Color.White,
             BorderStyle = BorderStyle.FixedSingle,
-            ReadOnly = isUninstall
+            ReadOnly = true
         };
 
         _chkStartup = new CheckBox
