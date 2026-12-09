@@ -731,23 +731,10 @@ public sealed class DockWindow : GlassWindowBase
         return !_dockCapsuleRect.Contains(localPoint.X, localPoint.Y);
     }
 
-    public static GlassShapeItem CreateGlassModuleLensShape(float x, float y, float size, bool hovered = false) => new()
-    {
-        X = x,
-        Y = y,
-        Width = size,
-        Height = size,
-        CornerRadius = size * 0.24f,
-        SquirclePower = 3.2f,
-        HoverGlow = hovered ? 0.36f : 0.14f,
-        BevelScale = 0.85f,
-        TintColorAndOpacity = new System.Numerics.Vector4(0.92f, 0.96f, 1.0f, 1.0f)
-    };
-
     protected override IReadOnlyList<GlassShapeItem> BuildGlassShapes()
     {
         ComputeLayoutAndSlots();
-        var shapes = new List<GlassShapeItem>(8)
+        return new[]
         {
             new GlassShapeItem
             {
@@ -761,19 +748,6 @@ public sealed class DockWindow : GlassWindowBase
                 BevelScale = 1.0f
             }
         };
-
-        for (int i = 0; i < _renderedSlots.Count && shapes.Count < 16; i++)
-        {
-            var slot = _renderedSlots[i];
-            if (!slot.Item.IsFileManagerButton && !slot.Item.IsSpecialStack && !slot.Item.IsSpecialDesktop
-                && !slot.Item.IsSpecialExpose && !slot.Item.IsSpecialSettings)
-                continue;
-
-            float half = slot.Size * 0.5f;
-            shapes.Add(CreateGlassModuleLensShape(slot.CenterX - half, slot.CenterY - half, slot.Size, i == _hoverSlotIdx));
-        }
-
-        return shapes;
     }
 
     private void ComputeLayoutAndSlots()
