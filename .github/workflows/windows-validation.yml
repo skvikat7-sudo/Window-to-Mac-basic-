@@ -43,7 +43,7 @@ jobs:
             if (!$detail -or $detail -notmatch 'hardware|adapter|887A0004|DXGI_ERROR_UNSUPPORTED|frame budget') { throw "Unexpected refusal: $detail" }
             $config = Join-Path $env:LOCALAPPDATA 'ProjectCrystal/config.json'
             if ((Test-Path $target) -or (Test-Path $registry) -or (Test-Path $shortcuts) -or (Test-Path $config)) { throw 'Failed preflight changed the install' }
-            if (Get-ItemPropertyValue $runKey ProjectCrystal -ErrorAction SilentlyContinue) { throw 'Failed preflight changed startup' }
+            if ((Test-Path $runKey) -and ($null -ne (Get-Item $runKey).GetValue('ProjectCrystal'))) { throw 'Failed preflight changed startup' }
             return
           }
           if ($first.ExitCode -ne 0) { throw "Setup failed: $(Get-Content $diagnostic -Raw)" }
