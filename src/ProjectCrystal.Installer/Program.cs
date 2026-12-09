@@ -70,6 +70,7 @@ internal static class Program
         try
         {
             installDir = ValidateInstallDirectory(installDir);
+
             using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ProjectCrystal.Installer.payload.zip")
                 ?? throw new InvalidOperationException("Embedded installer payload is missing.");
             using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
@@ -95,12 +96,15 @@ internal static class Program
             CreateShortcut(Path.Combine(StartMenuFolder, "Restore Windows Desktop.lnk"), appExe, "--restore-desktop", installDir, "Restore Windows Taskbar and Desktop Work Area");
             CreateShortcut(Path.Combine(StartMenuFolder, "Uninstall Project Crystal.lnk"), uninstallerPath, "--uninstall", installDir, "Uninstall Project Crystal");
 
-            using (var runKey = Registry.CurrentUser.CreateSubKey(StartupRegPath))
+            if (enableStartup)
             {
-                if (enableStartup)
-                    runKey.SetValue("ProjectCrystal", $"\"{appExe}\"");
-                else
-                    runKey.DeleteValue("ProjectCrystal", throwOnMissingValue: false);
+                using var runKey = Registry.CurrentUser.CreateSubKey(StartupRegPath);
+                runKey.SetValue("ProjectCrystal", $"\"{appExe}\"");
+            }
+            else
+            {
+                using var runKey = Registry.CurrentUser.OpenSubKey(StartupRegPath, writable: true);
+                runKey?.DeleteValue("ProjectCrystal", throwOnMissingValue: false);
             }
 
             using (var reg = Registry.CurrentUser.CreateSubKey(UninstallRegPath))
@@ -185,6 +189,11 @@ internal static class Program
             installDir = ValidateInstallDirectory(installDir);
             StopRunningCrystal(installDir);
 
+            using (var runKey = Registry.CurrentUser.OpenSubKey(StartupRegPath, writable: true))
+                runKey?.DeleteValue("ProjectCrystal", throwOnMissingValue: false);
+
+            Registry.CurrentUser.DeleteSubKeyTree(UninstallRegPath, throwOnMissingSubKey: false);
+
             if (Directory.Exists(StartMenuFolder))
             {
                 if ((File.GetAttributes(StartMenuFolder) & FileAttributes.ReparsePoint) != 0)
@@ -201,17 +210,12 @@ internal static class Program
                     ?? throw new InvalidOperationException("Embedded uninstall inventory is missing.");
                 using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
                 foreach (string file in GetPayloadFiles(archive, installDir))
-                    if (File.Exists(file)) File.Delete(file);
+                    File.Delete(file);
                 string selfExe = Environment.ProcessPath ?? "";
                 string leftover = Path.Combine(installDir, "Uninstall.exe");
                 if (!string.Equals(selfExe, leftover, StringComparison.OrdinalIgnoreCase))
                     File.Delete(leftover);
             }
-
-            using (var runKey = Registry.CurrentUser.OpenSubKey(StartupRegPath, writable: true))
-                runKey?.DeleteValue("ProjectCrystal", throwOnMissingValue: false);
-
-            Registry.CurrentUser.DeleteSubKeyTree(UninstallRegPath, throwOnMissingSubKey: false);
 
             summary = "Uninstall completed. Verify Windows desktop recovery; the running uninstaller may remain for manual removal.";
             return true;
@@ -257,12 +261,10 @@ internal static class Program
     {
         string exe = Path.Combine(installDir, "ProjectCrystal.exe");
         // Stop the existing shell before recovery so it cannot re-hide the taskbar.
-        using var current = Process.GetCurrentProcess();
         foreach (var proc in Process.GetProcessesByName("ProjectCrystal"))
         {
             using (proc)
             {
-                if (proc.HasExited || proc.SessionId != current.SessionId) continue;
                 if (!string.Equals(proc.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase)) continue;
                 if (!proc.HasExited)
                 {
@@ -276,7 +278,7 @@ internal static class Program
         {
             using var recovery = Process.Start(new ProcessStartInfo
             {
-                FileName = exe, Arguments = "--restore-desktop --if-backed-up",
+                FileName = exe, Arguments = "--restore-desktop",
                 UseShellExecute = false, CreateNoWindow = true
             }) ?? throw new IOException("Could not launch desktop recovery.");
             if (!recovery.WaitForExit(10000))

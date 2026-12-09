@@ -5,15 +5,11 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWindowsForms>true</UseWindowsForms>
-    <CrystalPayload Condition="'$(CrystalPayload)' == ''">payload.zip</CrystalPayload>
     <AssemblyName>ProjectCrystalSetup</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="ProjectCrystal.Tests" />
     <ProjectReference Include="..\ProjectCrystal.Core\ProjectCrystal.Core.csproj" />
-    <EmbeddedResource Include="$(CrystalPayload)" LogicalName="ProjectCrystal.Installer.payload.zip" Condition="Exists('$(CrystalPayload)')" />
+    <EmbeddedResource Include="payload.zip" LogicalName="ProjectCrystal.Installer.payload.zip" Condition="Exists('payload.zip')" />
   </ItemGroup>
-  <Target Name="RequireInstallerPayload" BeforeTargets="PrepareForPublish">
-    <Error Condition="!Exists('$(CrystalPayload)')" Text="Installer payload missing. Run package.ps1 to build setup." />
-  </Target>
 </Project>

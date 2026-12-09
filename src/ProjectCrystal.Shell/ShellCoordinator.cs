@@ -56,7 +56,6 @@ public sealed class ShellCoordinator : IDisposable
     private readonly SystemMetricsService _metricsSvc = new();
     private readonly WeatherService _weatherSvc = new();
     private readonly WindowManagerService _windowMgr = new();
-    private (bool Hotkeys, bool Clipboard)? _registeredHotkeys;
     private readonly ClipboardMonitorService _clipboardSvc = new();
     private readonly KeepAwakeService _keepAwakeSvc = new();
     private readonly HotCornersTracker _hotCorners = new();
@@ -161,7 +160,7 @@ public sealed class ShellCoordinator : IDisposable
         _backdrop = new WgcDesktopCaptureService(_gpu.D3DDevice, _gpu.D3DContext, hMon, _gpu.DeviceLock);
         _backdrop.SetMaxCaptureFps(GetEffectiveCaptureFps());
 
-        _shellSvc = new ShellIntegrationService(_recoveryGuard, safeMode);
+        _shellSvc = new ShellIntegrationService(_recoveryGuard);
         _icons = new IconTextureRegistry(_appsSvc);
 
         _trayIcon = BuildTrayIcon();
@@ -240,7 +239,18 @@ public sealed class ShellCoordinator : IDisposable
             _lifecycleMonitor.Start();
 
         if (!_safeMode)
+        {
             _shellSvc.ApplyShellMode(_configMgr.Current.ShellMode, _hardware);
+        }
+        else
+        {
+            // In safe mode: still apply taskbar hiding so the Windows taskbar doesn't cover the shell,
+            // but skip the live WGC capture (too risky for a true crash-loop scenario).
+            // We do NOT call RestoreTaskbarIfBackedUp() here because that would make the Windows
+            // taskbar reappear on top of Project Crystal's menu bar.
+            _shellSvc.ApplyShellMode(_configMgr.Current.ShellMode, _hardware);
+            CrystalLogger.Info("Shell", "Safe mode: taskbar hide applied; live WGC capture skipped for recovery.");
+        }
 
         _renderTimer.Start();
         _edgeSensorTimer.Start();
@@ -261,7 +271,7 @@ public sealed class ShellCoordinator : IDisposable
             await _backdrop.StartAsync();
 
         await _mediaSvc.InitializeAsync();
-        await _notifSvc.SetEnabledAsync(!_safeMode && _configMgr.Current.Notifications.Enabled);
+        await _notifSvc.InitializeAsync();
 
         await PollSystemStatusAsync();
         if (_widgetsHost != null)
@@ -340,7 +350,7 @@ public sealed class ShellCoordinator : IDisposable
             _hud?.ShowSystemOsd("DESKMINDER", "Focus Sprint Complete!", $"{mins} minute focus block finished", 1f, HudGlyph.FocusTimer, 3400);
         };
 
-        _clipboardSvc.SetHistoryEnabled(!_safeMode && _configMgr.Current.WindowManagement.EnableClipboardHistory);
+        _clipboardSvc.CaptureCurrentClipboardIfText();
         _clipboardWin = new ClipboardHistoryWindow(
             _gpu, _configMgr, _backdrop, _clipboardSvc, _windowMgr,
             preview => _hud?.ShowSystemOsd("CLIPBOARD VAULT", "Copied Snippet", preview, null, HudGlyph.Clipboard, 1500));
@@ -720,12 +730,6 @@ public sealed class ShellCoordinator : IDisposable
 
     private void OnConfigChanged(CrystalConfig cfg)
     {
-        if (_disposed) return;
-        bool clipboardEnabled = !_safeMode && cfg.WindowManagement.EnableClipboardHistory;
-        _clipboardSvc.SetHistoryEnabled(clipboardEnabled);
-        if (!clipboardEnabled && _clipboardWin?.Visible == true) _clipboardWin.Hide();
-        _ = _notifSvc.SetEnabledAsync(!_safeMode && cfg.Notifications.Enabled);
-        RegisterGlobalHotkeys();
         _activeRenderIntervalMs = DeviceCalibration.FrameInterval(cfg.Performance.TargetFps, _hardware.RefreshRateHz);
         if (!(_genieOverlay?.HasActiveAnimations ?? false))
             _renderTimer.Interval = _activeRenderIntervalMs;
@@ -975,7 +979,7 @@ public sealed class ShellCoordinator : IDisposable
                 CrystalLogger.Debug("StatusPoll", $"Async telemetry poll skipped: {ex.Message}");
             }
 
-            if (_notifSvc.IsSupportedAndAllowed && newLiveBanner != null
+            if (newLiveBanner != null
                 && _configMgr.Current.Notifications.ShowLiveBanners
                 && !_configMgr.Current.Notifications.DoNotDisturb
                 && !ncVisible
@@ -1223,7 +1227,7 @@ public sealed class ShellCoordinator : IDisposable
 
     private void OpenClipboardHistory()
     {
-        if (_safeMode || !_configMgr.Current.WindowManagement.EnableClipboardHistory)
+        if (!_configMgr.Current.WindowManagement.EnableClipboardHistory)
         {
             _hud?.ShowSystemOsd("CLIPBOARD VAULT", "History Vault Paused", "Re-enable in Glass Lab -> Window Mgmt", null, HudGlyph.Clipboard, 1800);
             return;
@@ -1555,13 +1559,7 @@ public sealed class ShellCoordinator : IDisposable
 
     private void RegisterGlobalHotkeys()
     {
-        var config = _configMgr.Current.WindowManagement;
-        var settings = (Hotkeys: config.EnableHotkeys, Clipboard: !_safeMode && config.EnableClipboardHistory);
-        if (_registeredHotkeys == settings) return;
-        if (_registeredHotkeys.HasValue)
-            for (int id = 1; id <= 13; id++) Win32Interop.UnregisterHotKey(_hotkeyWin.Handle, id);
-        _registeredHotkeys = settings;
-        if (!settings.Hotkeys) return;
+        if (!_configMgr.Current.WindowManagement.EnableHotkeys) return;
         const uint MOD_ALT = 0x0001;
         const uint MOD_CONTROL = 0x0002;
         const uint MOD_NOREPEAT = 0x4000;
@@ -1573,7 +1571,7 @@ public sealed class ShellCoordinator : IDisposable
         Win32Interop.RegisterHotKey(_hotkeyWin.Handle, 5, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.Left);
         Win32Interop.RegisterHotKey(_hotkeyWin.Handle, 6, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.Right);
         Win32Interop.RegisterHotKey(_hotkeyWin.Handle, 7, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.M);
-        if (settings.Clipboard)
+        if (_configMgr.Current.WindowManagement.EnableClipboardHistory)
             Win32Interop.RegisterHotKey(_hotkeyWin.Handle, 8, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.V);
         Win32Interop.RegisterHotKey(_hotkeyWin.Handle, 9, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.S);
         Win32Interop.RegisterHotKey(_hotkeyWin.Handle, 10, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, (uint)Keys.Tab);
@@ -3080,7 +3078,6 @@ public sealed class ShellCoordinator : IDisposable
         _trayIcon.Dispose();
         GlassWindowBase.PausePassiveBackdropUpdates = false;
         _clipboardSvc.Dispose();
-        _ = _notifSvc.SetEnabledAsync(false);
         _keepAwakeSvc.Dispose();
         _lifecycleMonitor.Dispose();
         _genieOverlay?.Close();
