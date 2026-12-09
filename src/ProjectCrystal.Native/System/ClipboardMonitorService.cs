@@ -19,19 +19,30 @@ public sealed class ClipboardMonitorService : NativeWindow, IDisposable
     public event Action<ClipboardEntry>? EntryAdded;
     public event Action? HistoryChanged;
 
-    public ClipboardMonitorService()
+    public void SetHistoryEnabled(bool enabled)
     {
-        CreateHandle(new CreateParams());
-        _listenerAttached = Win32Interop.AddClipboardFormatListener(Handle);
-        if (!_listenerAttached)
-            CrystalLogger.Debug("Clipboard", "AddClipboardFormatListener failed on startup.");
+        if (_disposed || enabled == _listenerAttached) return;
+        if (enabled)
+        {
+            if (Handle == 0) CreateHandle(new CreateParams());
+            _listenerAttached = Win32Interop.AddClipboardFormatListener(Handle);
+            if (!_listenerAttached)
+                CrystalLogger.Warn("Clipboard", "Could not register the Windows clipboard listener.");
+        }
+        else
+        {
+            _listenerAttached = false;
+            _suppressNextSelfCopy = null;
+            Win32Interop.RemoveClipboardFormatListener(Handle);
+            DestroyHandle();
+        }
     }
 
     public void CaptureCurrentClipboardIfText()
     {
         try
         {
-            if (!Clipboard.ContainsText()) return;
+            if (!_listenerAttached || !Clipboard.ContainsText()) return;
             string text = Clipboard.GetText();
             if (string.IsNullOrWhiteSpace(text)) return;
             if (_suppressNextSelfCopy != null && string.Equals(text, _suppressNextSelfCopy, StringComparison.Ordinal))
@@ -56,6 +67,7 @@ public sealed class ClipboardMonitorService : NativeWindow, IDisposable
 
     public ClipboardEntry? RecordManualText(string text)
     {
+        if (!_listenerAttached) return null;
         var added = _store.AddText(text);
         if (added != null)
             HistoryChanged?.Invoke();
@@ -74,9 +86,9 @@ public sealed class ClipboardMonitorService : NativeWindow, IDisposable
         if (string.IsNullOrEmpty(text)) return false;
         try
         {
-            _suppressNextSelfCopy = promoteInHistory ? null : text;
+            _suppressNextSelfCopy = _listenerAttached && !promoteInHistory ? text : null;
             Clipboard.SetDataObject(text, true, 4, 30);
-            if (promoteInHistory)
+            if (_listenerAttached && promoteInHistory)
                 _store.AddText(text);
             HistoryChanged?.Invoke();
             return true;
@@ -126,6 +138,6 @@ public sealed class ClipboardMonitorService : NativeWindow, IDisposable
             Win32Interop.RemoveClipboardFormatListener(Handle);
             _listenerAttached = false;
         }
-        DestroyHandle();
+        if (Handle != 0) DestroyHandle();
     }
 }

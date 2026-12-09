@@ -41,28 +41,33 @@ internal static class Program
         // CLI Restore Mode (emergency recovery command to restore taskbar/config)
         if (args.Length >= 1 && string.Equals(args[0], "--restore-desktop", StringComparison.OrdinalIgnoreCase))
         {
+            using var current = System.Diagnostics.Process.GetCurrentProcess();
             foreach (var running in System.Diagnostics.Process.GetProcessesByName("ProjectCrystal"))
             {
                 using (running)
                 {
-                    if (running.Id == Environment.ProcessId) continue;
+                    if (running.Id == current.Id) continue;
                     try
                     {
-                        if (!running.HasExited)
-                        {
-                            running.Kill(entireProcessTree: true);
-                            running.WaitForExit(3000);
-                        }
+                        if (running.SessionId != current.SessionId ||
+                            !string.Equals(running.MainModule?.FileName, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        running.Kill();
+                        if (!running.WaitForExit(3000)) return 1;
                     }
-                    catch { }
+                    catch (InvalidOperationException) when (running.HasExited) { }
+                    catch (Exception ex)
+                    {
+                        CrystalLogger.Error("Recovery", "Could not confirm the running shell has stopped", ex);
+                        return 1;
+                    }
                 }
             }
 
             var rg = new RecoveryGuard();
             var shell = new Native.WindowManagement.ShellIntegrationService(rg);
-            bool hadBackup = rg.ReadTaskbarBackup() != null;
-            bool ok = shell.RestoreTaskbarIfBackedUp(forceIfNoBackup: true);
-            if (!ok || (hadBackup && rg.ReadTaskbarBackup() != null)) return 1;
+            bool explicitRepair = !args.Contains("--if-backed-up", StringComparer.OrdinalIgnoreCase);
+            if (!shell.RestoreTaskbarIfBackedUp(forceIfNoBackup: explicitRepair)) return 1;
             rg.EndSessionCleanly();
             return 0;
         }
@@ -78,7 +83,10 @@ internal static class Program
         recoveryGuard.BeginSession();
         // Prefer recovery after any unclean shutdown, even during development.
         bool safeMode = args.Any(a => string.Equals(a, "--safe-mode", StringComparison.OrdinalIgnoreCase))
-                     || (recoveryGuard.PreviousSessionCrashed);
+                     || recoveryGuard.PreviousSessionCrashed || recoveryGuard.HasTaskbarBackup;
+
+        if (safeMode && !new Native.WindowManagement.ShellIntegrationService(recoveryGuard).RestoreTaskbarIfBackedUp())
+            return 1;
 
         if (safeMode)
             CrystalLogger.Warn("Startup", "Starting in Safe Mode (Live WGC capture & taskbar auto-hide disabled for recovery).");

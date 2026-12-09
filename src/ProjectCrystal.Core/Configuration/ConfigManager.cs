@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ProjectCrystal.Core.Diagnostics;
 
 namespace ProjectCrystal.Core.Configuration;
@@ -39,27 +40,19 @@ public sealed class ConfigManager
             if (!File.Exists(candidate)) continue;
             try
             {
-                if (new FileInfo(candidate).Length > 1024 * 1024)
-                    throw new InvalidDataException("Configuration exceeds the 1 MiB limit.");
-                string json = File.ReadAllText(candidate);
-                string sanitizedLegacyJson = json
-                    .Replace("\"RoyalEdition\"", "\"CrystalClear\"")
-                    .Replace("\"Royal\"", "\"Dark\"")
-                    .Replace("\"#F8F6F3\"", "\"#EEF6FF\"");
-                bool legacyDowngraded = !string.Equals(sanitizedLegacyJson, json, StringComparison.Ordinal);
-                var cfg = JsonSerializer.Deserialize<CrystalConfig>(sanitizedLegacyJson, JsonOptions);
-                if (cfg != null)
+                var cfg = ReadConfig(candidate, out bool migrated);
+                if (candidate == BackupPath)
                 {
-                    bool migrated = MigrateIfNeeded(cfg) || legacyDowngraded;
-                    if (legacyDowngraded && string.Equals(cfg.Appearance.AccentColorHex, "#C49A49", StringComparison.OrdinalIgnoreCase))
-                        cfg.Appearance.AccentColorHex = "#4CC2FF";
-                    Sanitize(cfg);
-                    if (migrated)
-                        SaveImmediate(cfg);
-                    if (candidate == BackupPath)
-                        CrystalLogger.Warn("Config", "Primary config corrupted; restored from backup.");
-                    return cfg;
+                    try { WriteConfig(cfg, keepBackup: true); }
+                    catch (IOException ex) { CrystalLogger.Error("Config", "Could not repair primary configuration", ex); }
+                    catch (UnauthorizedAccessException ex) { CrystalLogger.Error("Config", "Could not repair primary configuration", ex); }
+                    CrystalLogger.Warn("Config", "Recovered configuration from backup.");
                 }
+                else if (migrated)
+                {
+                    SaveImmediate(cfg);
+                }
+                return cfg;
             }
             catch (Exception ex)
             {
@@ -70,6 +63,36 @@ public sealed class ConfigManager
         var defaults = CreateDefaults();
         SaveImmediate(defaults);
         return defaults;
+    }
+
+    private static CrystalConfig ReadConfig(string path, out bool migrated)
+    {
+        using var file = File.OpenRead(path);
+        if (file.Length > 1024 * 1024)
+            throw new InvalidDataException("Configuration exceeds the 1 MiB limit.");
+
+        var options = new JsonNodeOptions { PropertyNameCaseInsensitive = true };
+        var root = JsonNode.Parse(file, options) as JsonObject
+            ?? throw new InvalidDataException("Expected a configuration object.");
+        bool theme = ReplaceLegacyValue(root["Appearance"], "Theme", "Royal", "Dark");
+        bool preset = ReplaceLegacyValue(root["Glass"], "Preset", "RoyalEdition", "CrystalClear");
+        bool tint = ReplaceLegacyValue(root["Glass"], "GlassTintHex", "#F8F6F3", "#EEF6FF");
+        if (theme || preset || tint)
+            ReplaceLegacyValue(root["Appearance"], "AccentColorHex", "#C49A49", "#4CC2FF");
+
+        var cfg = root.Deserialize<CrystalConfig>(JsonOptions)
+            ?? throw new InvalidDataException("Empty configuration.");
+        migrated = MigrateIfNeeded(cfg) || theme || preset || tint;
+        Sanitize(cfg);
+        return cfg;
+    }
+
+    private static bool ReplaceLegacyValue(JsonNode? section, string key, string oldValue, string newValue)
+    {
+        if (section?[key] is not JsonValue value || !value.TryGetValue<string>(out var text)
+            || !string.Equals(text, oldValue, StringComparison.OrdinalIgnoreCase)) return false;
+        section[key] = newValue;
+        return true;
     }
 
     private static bool MigrateIfNeeded(CrystalConfig cfg)
@@ -143,7 +166,7 @@ public sealed class ConfigManager
         if (saveNow)
             SaveImmediate(currentRef);
         else
-            ScheduleDebouncedSave(currentRef);
+            ScheduleDebouncedSave();
     }
 
     public void SaveImmediate(CrystalConfig? target = null)
@@ -153,15 +176,7 @@ public sealed class ConfigManager
             _saveDebounceCts?.Cancel();
             try
             {
-                Directory.CreateDirectory(ConfigDirectory);
-                var cfg = target ?? Current;
-                Sanitize(cfg);
-                string json = JsonSerializer.Serialize(cfg, JsonOptions);
-                string tempPath = ConfigPath + ".tmp";
-                File.WriteAllText(tempPath, json);
-                if (File.Exists(ConfigPath))
-                    File.Copy(ConfigPath, BackupPath, overwrite: true);
-                File.Move(tempPath, ConfigPath, overwrite: true);
+                WriteConfig(target ?? Current, keepBackup: false);
             }
             catch (Exception ex)
             {
@@ -170,7 +185,26 @@ public sealed class ConfigManager
         }
     }
 
-    private void ScheduleDebouncedSave(CrystalConfig snapshot)
+    private void WriteConfig(CrystalConfig cfg, bool keepBackup)
+    {
+        Directory.CreateDirectory(ConfigDirectory);
+        Sanitize(cfg);
+        string tempPath = Path.Combine(ConfigDirectory, Path.GetRandomFileName());
+        try
+        {
+            File.WriteAllText(tempPath, JsonSerializer.Serialize(cfg, JsonOptions));
+            if (File.Exists(ConfigPath) && !keepBackup)
+                File.Replace(tempPath, ConfigPath, BackupPath);
+            else
+                File.Move(tempPath, ConfigPath, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(tempPath);
+        }
+    }
+
+    private void ScheduleDebouncedSave()
     {
         CancellationTokenSource cts;
         lock (_lock)
@@ -211,14 +245,16 @@ public sealed class ConfigManager
     {
         try
         {
-            if (new FileInfo(sourcePath).Length > 1024 * 1024)
-                return false;
-            string json = File.ReadAllText(sourcePath);
-            var loaded = JsonSerializer.Deserialize<CrystalConfig>(json, JsonOptions);
-            if (loaded is null) return false;
-            Sanitize(loaded);
-            lock (_lock) { Current = loaded; }
-            SaveImmediate(loaded);
+            var loaded = ReadConfig(sourcePath, out _);
+            lock (_lock)
+            {
+                _saveDebounceCts?.Cancel();
+                // Enabling access to personal data requires the local settings controls.
+                loaded.Notifications.Enabled &= Current.Notifications.Enabled;
+                loaded.WindowManagement.EnableClipboardHistory &= Current.WindowManagement.EnableClipboardHistory;
+                WriteConfig(loaded, keepBackup: false);
+                Current = loaded;
+            }
             ConfigChanged?.Invoke(loaded.Clone());
             CrystalLogger.Info("Config", $"Restored configuration from {sourcePath}");
             return true;

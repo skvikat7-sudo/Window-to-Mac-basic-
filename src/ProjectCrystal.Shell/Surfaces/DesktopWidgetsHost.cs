@@ -650,7 +650,11 @@ public sealed class DesktopWidgetsHost : IDisposable
 
     public async Task RefreshWeatherAsync(bool force = false)
     {
-        Weather = await _weatherSvc.GetWeatherAsync(Config.Widgets.WeatherLocation, force);
+        if (!_windows.Any(w => w.WidgetId == "weather")) return;
+        string location = Config.Widgets.WeatherLocation;
+        var forecast = await _weatherSvc.GetWeatherAsync(location, force);
+        if (location != Config.Widgets.WeatherLocation) return;
+        Weather = forecast;
         foreach (var w in _windows)
         {
             if (!w.IsWidgetOccluded && w.WidgetId == "weather") w.MarkDirty();

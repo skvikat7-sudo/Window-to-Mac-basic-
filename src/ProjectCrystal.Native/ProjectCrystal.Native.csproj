@@ -7,6 +7,7 @@
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="ProjectCrystal.Tests" />
     <ProjectReference Include="..\ProjectCrystal.Core\ProjectCrystal.Core.csproj" />
   </ItemGroup>
   <ItemGroup>

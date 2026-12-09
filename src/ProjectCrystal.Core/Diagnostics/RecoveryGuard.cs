@@ -23,6 +23,7 @@ public sealed class RecoveryGuard
     private readonly string _taskbarBackupPath;
     private bool _sessionEnded;
 
+    public bool HasTaskbarBackup => File.Exists(_taskbarBackupPath);
     public bool PreviousSessionCrashed { get; private set; }
     public int ConsecutiveCrashCount { get; private set; }
 
@@ -61,7 +62,7 @@ public sealed class RecoveryGuard
 
     public void EndSessionCleanly()
     {
-        if (_sessionEnded) return;
+        if (_sessionEnded || HasTaskbarBackup) return;
         _sessionEnded = true;
         try
         {
@@ -82,25 +83,24 @@ public sealed class RecoveryGuard
         if (File.Exists(_taskbarBackupPath))
         {
             var existing = ReadTaskbarBackup();
-            if (existing != null)
+            if (existing is not { Saved: true })
+                throw new InvalidDataException("Cannot change the taskbar while its recovery backup is unreadable.");
+            bool dirty = false;
+            if (hiddenByCrystal && !existing.WasWindowHiddenByCrystal)
             {
-                bool dirty = false;
-                if (hiddenByCrystal && !existing.WasWindowHiddenByCrystal)
-                {
-                    existing.WasWindowHiddenByCrystal = true;
-                    dirty = true;
-                }
-                if (hasWork && !existing.HasSavedWorkArea)
-                {
-                    existing.HasSavedWorkArea = true;
-                    existing.WorkLeft = workLeft!.Value;
-                    existing.WorkTop = workTop!.Value;
-                    existing.WorkRight = workRight!.Value;
-                    existing.WorkBottom = workBottom!.Value;
-                    dirty = true;
-                }
-                if (dirty) File.WriteAllText(_taskbarBackupPath, JsonSerializer.Serialize(existing));
+                existing.WasWindowHiddenByCrystal = true;
+                dirty = true;
             }
+            if (hasWork && !existing.HasSavedWorkArea)
+            {
+                existing.HasSavedWorkArea = true;
+                existing.WorkLeft = workLeft!.Value;
+                existing.WorkTop = workTop!.Value;
+                existing.WorkRight = workRight!.Value;
+                existing.WorkBottom = workBottom!.Value;
+                dirty = true;
+            }
+            if (dirty) WriteTaskbarBackup(existing);
             return;
         }
         var backup = new TaskbarStateBackup
@@ -115,7 +115,14 @@ public sealed class RecoveryGuard
             WorkBottom = workBottom ?? 0,
             SavedAt = DateTimeOffset.UtcNow
         };
-        File.WriteAllText(_taskbarBackupPath, JsonSerializer.Serialize(backup));
+        WriteTaskbarBackup(backup);
+    }
+
+    private void WriteTaskbarBackup(TaskbarStateBackup backup)
+    {
+        string temp = _taskbarBackupPath + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(backup));
+        File.Move(temp, _taskbarBackupPath, overwrite: true);
     }
 
     public TaskbarStateBackup? ReadTaskbarBackup()

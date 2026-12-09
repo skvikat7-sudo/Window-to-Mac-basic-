@@ -936,13 +936,13 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
                 c.ShellMode.Mode = tm == WindowsTaskbarMode.KeepVisible ? ShellOperatingMode.SafeDesktop : ShellOperatingMode.AdvancedShellIntegration;
             }, true);
             _shellSvc.ApplyShellMode(Config.ShellMode, _hardware);
-            _statusToast = $"Windows Taskbar mode set to '{tm}'.";
+            _statusToast = _shellSvc.IsRecoveryMode ? "Saved for the next normal launch." : $"Windows Taskbar mode set to '{tm}'.";
         });
 
         y = AddInfoBox(d2d, pal, cx, y + 6, cw, $"OS Shell Compatibility ({_hardware.OsCaption})", ShellIntegrationService.GetShellCompatibilityExplanation(_hardware));
         y += 12f;
 
-        y = AddToggleRow(d2d, pal, "shStart", "Launch Project Crystal Automatically at Windows Sign-In", cx, y, cw, Config.ShellMode.StartWithWindows, v =>
+        y = AddToggleRow(d2d, pal, "shStart", "Launch Project Crystal Automatically at Windows Sign-In", cx, y, cw, ShellIntegrationService.IsRunAtStartupEnabled(), v =>
         {
             ConfigMgr.Update(c => c.ShellMode.StartWithWindows = v, true);
             ShellIntegrationService.SetRunAtStartup(v);
