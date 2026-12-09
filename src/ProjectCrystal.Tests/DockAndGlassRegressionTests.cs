@@ -775,7 +775,7 @@ public sealed class DockAndGlassRegressionTests
     }
 
     [Fact]
-    public void DockSpecialButtons_RenderPureOpticalGlassWithoutGoldOrColorFills()
+    public void DockSpecialButtons_UseSolidMatteDesignWithoutGoldOrHeavyTransparency()
     {
         const int w = 360, h = 88;
         using var gpu = new GpuDeviceContext();
@@ -783,7 +783,6 @@ public sealed class DockAndGlassRegressionTests
         var cfg = ConfigManager.CreateDefaults();
         cfg.Glass.CaptureBackend = CaptureBackendMode.WallpaperComposited;
 
-        // 1. Neutral dark charcoal backdrop checks zero gold/warm-yellow or colored fill cast
         byte[] grayBg = new byte[w * h * 4];
         for (int i = 0; i < grayBg.Length; i += 4)
         {
@@ -791,12 +790,8 @@ public sealed class DockAndGlassRegressionTests
         }
         gpu.UpdateFallbackBackdrop(grayBg, w, h);
 
-        var shapes = new List<GlassShapeItem>
-        {
-            new() { X = 8, Y = 8, Width = 344, Height = 72, CornerRadius = 20, SquirclePower = 3.2f }
-        };
-        for (int idx = 0; idx < 5; idx++)
-            shapes.Add(DockWindow.CreateGlassModuleLensShape(18 + idx * 66, 20, 48));
+        // Single capsule shape guarantees zero multi-shape shader overhead on the Dock
+        var shapes = new[] { new GlassShapeItem { X = 8, Y = 8, Width = 344, Height = 72, CornerRadius = 20, SquirclePower = 3.2f } };
 
         void DrawAllButtons(Vortice.Direct2D1.ID2D1DeviceContext d2d)
         {
@@ -812,24 +807,25 @@ public sealed class DockAndGlassRegressionTests
 
         for (int idx = 0; idx < 5; idx++)
         {
-            int x0 = 18 + idx * 66 + 4;
-            int y0 = 20 + 4;
-            for (int y = y0; y < y0 + 40; y++)
+            int x0 = 18 + idx * 66 + 6;
+            int y0 = 20 + 6;
+            for (int y = y0; y < y0 + 36; y++)
             {
-                for (int x = x0; x < x0 + 40; x++)
+                for (int x = x0; x < x0 + 36; x++)
                 {
                     int p = (y * w + x) * 4;
-                    int warmCast = pxGray[p + 2] - pxGray[p]; // R - B (antique gold / ivory has high R - B)
-                    Assert.True(warmCast <= 14, $"Button slot {idx} should not contain gold/warm fills (R={pxGray[p + 2]}, B={pxGray[p]}) at ({x},{y})");
+                    int warmCast = pxGray[p + 2] - pxGray[p];
+                    Assert.True(warmCast <= 14, $"Matte button {idx} must not contain gold/warm fills (R={pxGray[p + 2]}, B={pxGray[p]}) at ({x},{y})");
+                    Assert.True(pxGray[p + 3] >= 250, $"Matte button {idx} interior should be solid opaque, got A={pxGray[p + 3]}");
                 }
             }
         }
 
-        // 2. Vibrant emerald backdrop confirms icons transmit glass light rather than opaque fill
+        // Solid matte buttons should isolate icon glyphs cleanly regardless of bright emerald backdrop bleed
         byte[] emeraldBg = new byte[w * h * 4];
         for (int i = 0; i < emeraldBg.Length; i += 4)
         {
-            emeraldBg[i] = 110; emeraldBg[i + 1] = 225; emeraldBg[i + 2] = 40; emeraldBg[i + 3] = 255;
+            emeraldBg[i] = 40; emeraldBg[i + 1] = 225; emeraldBg[i + 2] = 40; emeraldBg[i + 3] = 255;
         }
         gpu.UpdateFallbackBackdrop(emeraldBg, w, h);
         surface.RenderFrame(null, cfg, new Point(0, 0), new PointF(180, 44), shapes, 0f, true, DrawAllButtons);
@@ -838,20 +834,19 @@ public sealed class DockAndGlassRegressionTests
         for (int idx = 0; idx < 5; idx++)
         {
             int cx = 18 + idx * 66 + 24;
-            double sumG = 0, sumR = 0;
+            double diffSum = 0;
             int count = 0;
             for (int y = 26; y < 62; y++)
             {
                 for (int x = cx - 16; x < cx + 16; x++)
                 {
                     int p = (y * w + x) * 4;
-                    sumG += pxEmerald[p + 1];
-                    sumR += pxEmerald[p + 2];
+                    diffSum += Math.Abs(pxEmerald[p + 1] - pxGray[p + 1]);
                     count++;
                 }
             }
-            double meanGMinusR = (sumG - sumR) / count;
-            Assert.True(meanGMinusR >= 55.0, $"Glass button slot {idx} should transmit emerald glass light rather than opaque fill, got G-R={meanGMinusR:F1}");
+            double meanDelta = diffSum / count;
+            Assert.True(meanDelta <= 4.0, $"Solid matte button {idx} should not bleed backdrop colors, got G-delta={meanDelta:F2}");
         }
     }
 }
