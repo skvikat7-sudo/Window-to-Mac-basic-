@@ -1157,10 +1157,14 @@ public sealed class ShellCoordinator : IDisposable
             return;
         }
 
-        CrystalLogger.Info("Power", $"Executing '{action}' after safe desktop restore.");
         RestoreAllHiddenWindows();
         _shellSvc.UnregisterAppBar();
-        _shellSvc.RestoreTaskbarIfBackedUp();
+        if (!_shellSvc.RestoreTaskbarIfBackedUp())
+        {
+            _hud?.ShowSystemOsd("DESKTOP RECOVERY", "Power action paused", "Restore the Windows desktop and try again.", null, HudGlyph.Notification, 3500);
+            return;
+        }
+        CrystalLogger.Info("Power", $"Executing '{action}' after desktop restore.");
         foreach (nint h in _transitionsDisabledHwnds)
         {
             if (Win32Interop.IsWindow(h))

@@ -41,6 +41,9 @@ jobs:
           if ((Get-ItemPropertyValue $registry InstallLocation) -ne $target) { throw 'Wrong install location' }
           if (!(Get-ItemPropertyValue $runKey ProjectCrystal)) { throw 'Missing sign-in entry' }
           if (!(Test-Path (Join-Path $shortcuts 'Restore Windows Desktop.lnk'))) { throw 'Missing restore shortcut' }
+          $shell = Join-Path $target 'ProjectCrystal.exe'
+          $recovery = Start-Process -FilePath $shell -ArgumentList '--restore-desktop','--if-backed-up' -Wait -PassThru
+          if ($recovery.ExitCode -ne 0) { throw 'Installed desktop recovery command failed' }
           $sentinel = Join-Path $target 'keep.txt'
           Set-Content $sentinel 'customer file'
           Invoke-Setup @('--silent','--no-auto-tune')
