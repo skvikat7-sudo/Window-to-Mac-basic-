@@ -7,7 +7,6 @@
 // ============================================================================
 
 Texture2D DesktopTexture : register(t0);
-Texture2D WallpaperFallback : register(t1);
 SamplerState LinearClamp : register(s0);
 
 struct GlassShapeGPU
@@ -42,7 +41,7 @@ cbuffer GlassConstants : register(b0)
     float4 GlobalTintColor;
     int ShapeCount;
     float HighVisibilityEdges;
-    float HasLiveDesktopTexture;
+    float HasBackdropTexture;
     float Padding;
 
     GlassShapeGPU Shapes[16];
@@ -253,6 +252,22 @@ float4 PS(VSOut input) : SV_TARGET
     float2 nXY = (rawMag > 1.85) ? (rawN * (1.85 / rawMag)) : rawN;
     float3 N = normalize(float3(-nXY.x, -nXY.y, 1.0));
     float3 V = float3(0.0, 0.0, 1.0);
+
+    // DWM blends this premultiplied layer with the current window stack.
+    // WGC covers the primary monitor; other monitors also use native transparency.
+    float2 desktopPx = WindowOrigin + px;
+    if (HasBackdropTexture < 0.5 || any(desktopPx < 0.0) || any(desktopPx >= DesktopSize))
+    {
+        float3 tint = length(shape.Tint.rgb) > 0.002 ? shape.Tint.rgb : GlobalTintColor.rgb;
+        float3 body = lerp(tint, float3(0.08, 0.10, 0.14), IsDarkAppearance * 0.85);
+        float bodyAlpha = saturate(1.0 - Transparency + TintOpacity * Transparency);
+        float rim = 1.0 - smoothstep(0.0, 2.0 + HighVisibilityEdges, -minD);
+        float sheen = saturate(rim * EdgeLighting * (0.38 + 0.18 * (-N.y)) + shape.Params.z * 0.055);
+        float alpha = sheen + bodyAlpha * (1.0 - sheen);
+        float shadow = shadowAccum * 0.22 * saturate(Depth);
+        return float4((sheen + body * bodyAlpha * (1.0 - sheen)) * coverage,
+                      alpha * coverage + shadow * (1.0 - coverage));
+    }
 
     // 2. Genuine Screen-Space Refraction & Magnification
     float2 baseDesktopPx = WindowOrigin + px;

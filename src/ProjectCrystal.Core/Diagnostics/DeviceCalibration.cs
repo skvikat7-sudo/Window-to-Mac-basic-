@@ -43,7 +43,7 @@ public sealed record DeviceCalibration(string Adapter, int RefreshHz, int Displa
         settings.HasCompletedAutoTune = true;
         settings.LastMeasuredGlassMs = MedianMs;
         settings.LastAutoTuneSummary = Summary;
-        // Setup qualifies wallpaper rendering. Live capture is a separate, optional workload.
+        // Setup qualifies desktop transparency. Live capture is a separate, optional workload.
         config.Glass.CaptureBackend = CaptureBackendMode.WallpaperComposited;
         config.Glass.BlurRadius = Math.Min(config.Glass.BlurRadius, Quality == QualityPreset.Eco ? 0.8f : 1.65f);
         config.Glass.ChromaticAberration = Quality == QualityPreset.Eco ? 0f : Math.Min(config.Glass.ChromaticAberration, 0.55f);

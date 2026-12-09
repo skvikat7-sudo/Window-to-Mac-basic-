@@ -20,7 +20,7 @@ jobs:
         shell: pwsh
         env:
           CRYSTAL_UI_PROOFS: ${{ runner.temp }}/crystal-ui
-          VSTestTestCaseFilter: FullyQualifiedName~ConfigManager|FullyQualifiedName~RecoveryGuard|FullyQualifiedName~GenieMathTests|FullyQualifiedName~ShutdownVibeTests|FullyQualifiedName~WeatherTests|FullyQualifiedName~DeviceCalibrationTests|FullyQualifiedName~DesktopDialogTests|FullyQualifiedName~ColorMath|FullyQualifiedName~SpotlightEvaluator|FullyQualifiedName~HotCornersTracker|FullyQualifiedName~ClipboardHistoryStore
+          VSTestTestCaseFilter: FullyQualifiedName~ConfigManager|FullyQualifiedName~RecoveryGuard|FullyQualifiedName~GenieMathTests|FullyQualifiedName~ShutdownVibeTests|FullyQualifiedName~WeatherTests|FullyQualifiedName~DesktopTransparency_|FullyQualifiedName~DarkAppWithBrightWallpaper|FullyQualifiedName~DeviceCalibrationTests|FullyQualifiedName~DesktopDialogTests|FullyQualifiedName~ColorMath|FullyQualifiedName~SpotlightEvaluator|FullyQualifiedName~HotCornersTracker|FullyQualifiedName~ClipboardHistoryStore
         run: ./package.ps1
 
       - name: Exercise install, repair, and uninstall

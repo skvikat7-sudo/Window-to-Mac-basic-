@@ -21,7 +21,7 @@ Setup stages the shell in a temporary folder and measures the dock and an open p
 
 Setup retests the lighter Eco effects when needed. Systems with less than 6.5 GB of detected memory use the Eco test and start with telemetry and weather widgets disabled. If Eco misses its budget, setup stops before changing the installed application, shortcuts or startup registration. Calibration runs locally and saves the result in `%LOCALAPPDATA%\ProjectCrystal\autotune_report.txt` after installation.
 
-The check covers wallpaper-based rendering on the primary display. Live desktop capture, additional displays, sustained heat and battery operation require separate testing. Recheck after changing graphics drivers, display configuration or power mode in **Glass Lab → Performance → Check this PC**. To build and calibrate from source, run `.\scripts\Configure-ForThisPC.ps1`.
+The check covers capture-free desktop transparency on the primary display. Live desktop capture, additional displays, sustained heat and battery operation require separate testing. Recheck after changing graphics drivers, display configuration or power mode in **Glass Lab → Performance → Check this PC**. To build and calibrate from source, run `.\scripts\Configure-ForThisPC.ps1`.
 
 ## Key Capabilities
 - **Genuine Liquid Glass Optical Engine**: Real-time screen-space refraction of live desktop windows via `Windows.Graphics.Capture` + `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` with analytic superellipse SDFs, 3D meniscus + convex dome surface normals, magnification, spectral R/G/B chromatic dispersion, Fresnel rim lighting, internal bounce reflections, and adaptive background luminance tinting.

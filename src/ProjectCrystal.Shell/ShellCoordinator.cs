@@ -257,18 +257,7 @@ public sealed class ShellCoordinator : IDisposable
         _statusTimer.Start();
         _weatherTimer.Start();
 
-        // Warm heavy backdrop, WGC capture, SMTC, notifications, and weather asynchronously without blocking shell startup
-        _ = Task.Run(async () =>
-        {
-            bool liveWgc = _configMgr.Current.Glass.CaptureBackend == CaptureBackendMode.LiveDesktopWgc;
-            var wp = await WallpaperService.LoadWallpaperOrFallbackAsync(liveWgc ? 960 : 1920, liveWgc ? 540 : 1080);
-            _gpu.UpdateFallbackBackdrop(wp.BgraPixels, wp.Width, wp.Height);
-            if (!_disposed && !_uiMarshaler.IsDisposed)
-                _uiMarshaler.BeginInvoke(MarkAllSurfacesDirty);
-        });
-
-        if (!_safeMode && _configMgr.Current.Glass.CaptureBackend == CaptureBackendMode.LiveDesktopWgc)
-            await _backdrop.StartAsync();
+        await UpdateCaptureModeAsync();
 
         await _mediaSvc.InitializeAsync();
         await _notifSvc.InitializeAsync();
@@ -434,11 +423,6 @@ public sealed class ShellCoordinator : IDisposable
             }),
             onWallpaperChanged: wpTitle =>
             {
-                _ = Task.Run(async () =>
-                {
-                    var wp = await WallpaperService.LoadWallpaperOrFallbackAsync(1920, 1080);
-                    _gpu.UpdateFallbackBackdrop(wp.BgraPixels, wp.Width, wp.Height);
-                });
                 _hud?.ShowSystemOsd("WALLPAPER STUDIO", wpTitle, "Applied desktop wallpaper", null, HudGlyph.Wallpaper, 1900);
             },
             onRunAutoTune: RunManualAutoTuneCalibration);
@@ -728,8 +712,35 @@ public sealed class ShellCoordinator : IDisposable
         }
     }
 
+    private bool _liveCaptureRequested;
+    private bool _changingCapture;
+
+    private async Task UpdateCaptureModeAsync()
+    {
+        bool requested = !_safeMode && _configMgr.Current.Glass.CaptureBackend == CaptureBackendMode.LiveDesktopWgc;
+        if (_disposed || requested == _liveCaptureRequested) return;
+        _liveCaptureRequested = requested;
+        if (_changingCapture) return;
+
+        _changingCapture = true;
+        try
+        {
+            bool start;
+            do
+            {
+                start = _liveCaptureRequested;
+                ApplyCaptureAffinityAll();
+                if (start) await _backdrop.StartAsync();
+                else _backdrop.Stop();
+            } while (!_disposed && start != _liveCaptureRequested);
+            if (!_disposed) MarkAllSurfacesDirty();
+        }
+        finally { _changingCapture = false; }
+    }
+
     private void OnConfigChanged(CrystalConfig cfg)
     {
+        _ = UpdateCaptureModeAsync();
         _activeRenderIntervalMs = DeviceCalibration.FrameInterval(cfg.Performance.TargetFps, _hardware.RefreshRateHz);
         if (!(_genieOverlay?.HasActiveAnimations ?? false))
             _renderTimer.Interval = _activeRenderIntervalMs;

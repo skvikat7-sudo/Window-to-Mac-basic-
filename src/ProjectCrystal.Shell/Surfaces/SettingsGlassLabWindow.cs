@@ -279,7 +279,7 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
         CrystalUIHelpers.DrawHairlineCard(d2d, 24, sideFootY, 194, 86, 13, pal);
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "PIPELINE STATUS", 34, sideFootY + 8, 160, 14, 8.8f, pal.Accent, FontWeight.Bold);
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, Config.Glass.Preset.ToString(), 34, sideFootY + 24, 174, 18, 12f, pal.PrimaryText, FontWeight.Bold);
-        string backendShort = Config.Glass.CaptureBackend == CaptureBackendMode.LiveDesktopWgc ? "WGC Live Refraction" : "Wallpaper Composited";
+        string backendShort = Config.Glass.CaptureBackend == CaptureBackendMode.LiveDesktopWgc ? "WGC Live Refraction" : "Desktop transparency";
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, backendShort, 34, sideFootY + 44, 174, 16, 10f, pal.SecondaryText);
         float iorApprox = 1.0f + Config.Glass.RefractionIntensity * 0.36f;
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, $"IOR {iorApprox:0.00}  •  {(int)(Config.Glass.Transparency * 100)}% Clarity", 34, sideFootY + 62, 174, 16, 10f, pal.SubtleText);
@@ -473,7 +473,7 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
         using (var modeDot = d2d.CreateSolidColorBrush(isWgc ? pal.Success : pal.Warning))
             d2d.FillEllipse(new Ellipse(new System.Numerics.Vector2(capBtn.X + 16f, capBtn.Y + 18f), 4.5f, 4.5f), modeDot);
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory,
-            isWgc ? "Capture Engine: Live Desktop WGC Refraction (Exclusion Enabled)" : "Capture Engine: Wallpaper Composited (Screen-Recorder Safe Mode)",
+            isWgc ? "Capture Engine: Live Desktop WGC Refraction (Exclusion Enabled)" : "Desktop transparency (visible in recordings)",
             capBtn.X + 28f, capBtn.Y, capBtn.Width - 126f, capBtn.Height, 11.5f, pal.PrimaryText, FontWeight.SemiBold);
         CrystalUIHelpers.DrawRoundedRect(d2d, capBtn.Right - 94f, capBtn.Y + 6f, 84f, 24f, 8f, pal.AccentSoft);
         CrystalUIHelpers.DrawTextCrisp(d2d, Gpu.DWriteFactory, "Switch Mode", capBtn.Right - 94f, capBtn.Y + 6f, 84f, 24f, 10f, pal.Accent, FontWeight.Bold, TextAlignment.Center, ParagraphAlignment.Center, false);
@@ -481,7 +481,7 @@ public sealed class SettingsGlassLabWindow : GlassWindowBase
         {
             ConfigMgr.Update(c => c.Glass.CaptureBackend = isWgc ? CaptureBackendMode.WallpaperComposited : CaptureBackendMode.LiveDesktopWgc, true);
             _onRestartShellSurfaces();
-            _statusToast = $"Switched capture mode to {Config.Glass.CaptureBackend}";
+            _statusToast = isWgc ? "Desktop transparency enabled" : "Live refraction selected";
         }));
 
         var resetBtn = new RectangleF(cx + cw - 184f, by, 184f, 36f);

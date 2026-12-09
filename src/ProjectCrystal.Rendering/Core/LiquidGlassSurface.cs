@@ -17,6 +17,7 @@ public sealed class LiquidGlassSurface : IDisposable
     private readonly GpuDeviceContext _gpu;
     private readonly nint _hwnd;
     private readonly bool _isOffscreen;
+    private readonly bool _includePreviewBackdrop;
 
     private IDXGISwapChain1? _swapChain;
     private IDCompositionTarget? _dcompTarget;
@@ -27,8 +28,8 @@ public sealed class LiquidGlassSurface : IDisposable
     private ID3D11RenderTargetView? _offscreenRtv;
     private ID2D1Bitmap1? _offscreenD2dBmp;
     private readonly Dictionary<nint, (ID3D11RenderTargetView Rtv, ID2D1Bitmap1 D2dBmp)> _swapBufferCache = new();
-    private readonly ID3D11ShaderResourceView[] _psSrvs = new ID3D11ShaderResourceView[2];
-    private readonly ID3D11ShaderResourceView[] _psNullSrvs = new ID3D11ShaderResourceView[2];
+    private readonly ID3D11ShaderResourceView[] _psSrvs = new ID3D11ShaderResourceView[1];
+    private readonly ID3D11ShaderResourceView[] _psNullSrvs = new ID3D11ShaderResourceView[1];
     private static readonly ID3D11RenderTargetView[] EmptyRtvs = Array.Empty<ID3D11RenderTargetView>();
     private static readonly BitmapProperties1 DxgiTargetProps = new(
         new Vortice.DCommon.PixelFormat(Format.B8G8R8A8_UNorm, Vortice.DCommon.AlphaMode.Premultiplied),
@@ -39,11 +40,12 @@ public sealed class LiquidGlassSurface : IDisposable
     public int Height { get; private set; }
     private bool _disposed;
 
-    public LiquidGlassSurface(GpuDeviceContext gpu, nint hwnd, int width, int height)
+    public LiquidGlassSurface(GpuDeviceContext gpu, nint hwnd, int width, int height, bool transparentBackground = false)
     {
         _gpu = gpu;
         _hwnd = hwnd;
         _isOffscreen = hwnd == 0;
+        _includePreviewBackdrop = _isOffscreen && !transparentBackground;
         Width = Math.Max(16, width);
         Height = Math.Max(16, height);
 
@@ -185,42 +187,28 @@ public sealed class LiquidGlassSurface : IDisposable
 
                 if (targetTex is null || rtv is null) return;
 
-                // Resolve active backdrop SRV (Live WGC if enabled & ready, else Wallpaper fallback)
+                // Only flattened, offscreen previews may substitute a synthetic desktop.
+                // A real window without a captured frame gets its backdrop from DWM.
                 ID3D11ShaderResourceView? activeSrv = null;
                 int desktopW = _gpu.FallbackWidth;
                 int desktopH = _gpu.FallbackHeight;
                 bool lockedBackdrop = false;
-
-                if (backdrop != null && config.Glass.CaptureBackend == CaptureBackendMode.LiveDesktopWgc && backdrop.BackdropSrv != null)
-                {
-                    Monitor.Enter(backdrop.SyncRoot, ref lockedBackdrop);
-                    if (backdrop.BackdropSrv != null)
-                    {
-                        activeSrv = backdrop.BackdropSrv;
-                        desktopW = Math.Max(1, backdrop.TextureWidth);
-                        desktopH = Math.Max(1, backdrop.TextureHeight);
-                    }
-                }
-                else if (backdrop != null && config.Glass.CaptureBackend == CaptureBackendMode.WallpaperComposited && backdrop.BackdropSrv != null && !backdrop.IsLiveCaptureActive)
-                {
-                    // Allows custom injected test texture in tests
-                    Monitor.Enter(backdrop.SyncRoot, ref lockedBackdrop);
-                    if (backdrop.BackdropSrv != null)
-                    {
-                        activeSrv = backdrop.BackdropSrv;
-                        desktopW = Math.Max(1, backdrop.TextureWidth);
-                        desktopH = Math.Max(1, backdrop.TextureHeight);
-                    }
-                }
-
-                activeSrv ??= _gpu.GetFallbackSrv();
-
-                bool hasLiveDesktopTex = activeSrv != _gpu.GetFallbackSrv()
-                    && config.Glass.CaptureBackend == CaptureBackendMode.LiveDesktopWgc;
-
                 try
                 {
-                    UploadConstants(config, windowScreenOrigin, desktopW, desktopH, mouseLocalPos, shapes, timeSeconds, isDarkAppearance, hasLiveDesktopTex);
+                    if (backdrop != null && (config.Glass.CaptureBackend == CaptureBackendMode.LiveDesktopWgc || _includePreviewBackdrop))
+                    {
+                        Monitor.Enter(backdrop.SyncRoot, ref lockedBackdrop);
+                        if (backdrop.HasValidCaptureFrame && (backdrop.IsLiveCaptureActive || _includePreviewBackdrop))
+                        {
+                            activeSrv = backdrop.BackdropSrv;
+                            desktopW = Math.Max(1, backdrop.TextureWidth);
+                            desktopH = Math.Max(1, backdrop.TextureHeight);
+                        }
+                    }
+                    if (_includePreviewBackdrop)
+                        activeSrv ??= _gpu.GetFallbackSrv();
+
+                    UploadConstants(config, windowScreenOrigin, desktopW, desktopH, mouseLocalPos, shapes, timeSeconds, isDarkAppearance, activeSrv != null);
 
                     var ctx = _gpu.D3DContext;
                     ctx.ClearRenderTargetView(rtv, new Color4(0f, 0f, 0f, 0f));
@@ -231,7 +219,6 @@ public sealed class LiquidGlassSurface : IDisposable
                     ctx.PSSetShader(_gpu.GlassPixelShader);
                     ctx.PSSetConstantBuffer(0, _gpu.GlassConstantBuffer);
                     _psSrvs[0] = activeSrv;
-                    _psSrvs[1] = _gpu.GetFallbackSrv();
                     ctx.PSSetShaderResources(0, _psSrvs);
                     ctx.PSSetSampler(0, _gpu.LinearClampSampler);
                     ctx.Draw(3, 0);
@@ -325,7 +312,7 @@ public sealed class LiquidGlassSurface : IDisposable
         IReadOnlyList<GlassShapeItem> shapes,
         float timeSeconds,
         bool isDarkAppearance,
-        bool hasLiveDesktopTex)
+        bool hasBackdropTexture)
     {
         var g = config.Glass;
         // Scale quality parameters gently for Eco mode
@@ -356,7 +343,7 @@ public sealed class LiquidGlassSurface : IDisposable
             GlobalTintColor = GpuDeviceContext.ParseHexColor(g.GlassTintHex, 1f),
             ShapeCount = Math.Min(shapes.Count, 16),
             HighVisibilityEdges = config.Accessibility.HighVisibilityEdges ? 1f : 0f,
-            HasLiveDesktopTexture = hasLiveDesktopTex ? 1f : 0f
+            HasBackdropTexture = hasBackdropTexture ? 1f : 0f
         };
 
         for (int i = 0; i < cb.ShapeCount; i++)

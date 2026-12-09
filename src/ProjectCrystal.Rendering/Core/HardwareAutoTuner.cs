@@ -61,26 +61,13 @@ public static class HardwareAutoTuner
         float scale = Math.Clamp(dpi / 96f, 1f, 3f);
         int dockWidth = Math.Min(profile.PrimaryWidth, (int)(880 * scale));
         int panelWidth = Math.Min(profile.PrimaryWidth, (int)(840 * scale));
-        using var dock = new LiquidGlassSurface(gpu, 0, dockWidth, (int)(96 * scale));
-        using var panel = new LiquidGlassSurface(gpu, 0, panelWidth, Math.Min(profile.PrimaryHeight, (int)(598 * scale)));
+        using var dock = new LiquidGlassSurface(gpu, 0, dockWidth, (int)(96 * scale), transparentBackground: true);
+        using var panel = new LiquidGlassSurface(gpu, 0, panelWidth, Math.Min(profile.PrimaryHeight, (int)(598 * scale)), transparentBackground: true);
         using var pixel = gpu.D3DDevice.CreateTexture2D(new Texture2DDescription
         {
             Width = 1, Height = 1, ArraySize = 1, MipLevels = 1, Format = Format.B8G8R8A8_UNorm,
             SampleDescription = new SampleDescription(1, 0), Usage = ResourceUsage.Staging, CPUAccessFlags = CpuAccessFlags.Read
         });
-        if (gpu.GetFallbackSrv() == null)
-        {
-            const int size = 512;
-            var backdrop = new byte[size * size * 4];
-            for (int i = 0; i < backdrop.Length; i += 4)
-            {
-                backdrop[i] = (byte)(i / 4 % size);
-                backdrop[i + 1] = (byte)(i / (4 * size));
-                backdrop[i + 2] = 128;
-                backdrop[i + 3] = 255;
-            }
-            gpu.UpdateFallbackBackdrop(backdrop, size, size);
-        }
         var bars = new List<GlassShapeItem> { new() { X = 2, Y = 2, Width = dock.Width - 4, Height = dock.Height - 4, CornerRadius = 20 } };
         for (int i = 0; i < 8; i++)
             bars.Add(new() { X = (i + 0.3f) * dock.Width / 8, Y = 16, Width = 48 * scale, Height = 48 * scale, CornerRadius = 12 });

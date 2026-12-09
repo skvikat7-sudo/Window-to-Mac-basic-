@@ -17,6 +17,37 @@ namespace ProjectCrystal.Tests;
 
 public sealed class DockAndGlassRegressionTests
 {
+    [Theory]
+    [InlineData(CaptureBackendMode.WallpaperComposited)]
+    [InlineData(CaptureBackendMode.LiveDesktopWgc)]
+    public void DesktopTransparency_PreservesAppPixelsWithoutAUsableCapture(CaptureBackendMode mode)
+    {
+        using var gpu = new GpuDeviceContext();
+        using var layer = new LiquidGlassSurface(gpu, 0, 128, 64, transparentBackground: true);
+        using var capture = new WgcDesktopCaptureService(gpu.D3DDevice, gpu.D3DContext, 0, gpu.DeviceLock);
+        var cfg = ConfigManager.CreateDefaults();
+        cfg.Glass.CaptureBackend = mode;
+        cfg.Glass.Transparency = 0.95f;
+        cfg.Glass.TintOpacity = 0.05f;
+        var shape = new[] { new GlassShapeItem { X = 12, Y = 8, Width = 104, Height = 48, CornerRadius = 8 } };
+        byte[] Render(byte blue, byte red)
+        {
+            gpu.UpdateFallbackBackdrop(new byte[] { blue, 0, red, 255 }, 1, 1);
+            layer.RenderFrame(capture, cfg, Point.Empty, PointF.Empty, shape, 0, true, null);
+            return layer.CaptureOffscreenBgra();
+        }
+
+        var pixels = Render(0, 255);
+        Assert.Equal(pixels, Render(255, 0));
+        int center = (32 * 128 + 64) * 4;
+        int alpha = pixels[center + 3];
+        Assert.InRange(alpha, 1, 64);
+        for (int channel = 0; channel < 3; channel++)
+            Assert.InRange((int)pixels[center + channel], 0, alpha);
+        cfg.Glass.Transparency = 0.25f;
+        Assert.True(Render(0, 255)[center + 3] > alpha + 100);
+    }
+
     [Fact]
     public void ConfigManager_MigratesV2ConfigToV3_EnablesDockAndResponsiveEdgeTrigger()
     {

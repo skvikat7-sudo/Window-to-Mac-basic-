@@ -81,7 +81,7 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
     public long FrameSequence => Interlocked.Read(ref _frameSequence);
     public int TextureWidth => _width;
     public int TextureHeight => _height;
-    public string BackendStatusText { get; private set; } = "Initializing";
+    public string BackendStatusText { get; private set; } = "Desktop transparency";
     public ID3D11ShaderResourceView? BackdropSrv => _sharedSrv;
     public ID3D11Texture2D? BackdropTexture => _sharedTex;
 
@@ -108,7 +108,7 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
         {
             if (!GraphicsCaptureSession.IsSupported())
             {
-                BackendStatusText = "WGC unsupported on OS; using wallpaper backdrop";
+                BackendStatusText = "WGC unsupported on OS; using desktop transparency";
                 CrystalLogger.Warn("Capture", BackendStatusText);
                 return false;
             }
@@ -122,6 +122,7 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
                 CrystalLogger.Warn("Capture", $"Borderless capture access request note: {ex.Message}");
             }
 
+            if (_disposed) return false;
             using var dxgiDevice = _device.QueryInterface<IDXGIDevice>();
             uint hr = Win32Interop.CreateDirect3D11DeviceFromDXGIDevice(dxgiDevice.NativePointer, out nint pWinrtDev);
             if (hr != 0 || pWinrtDev == 0)
@@ -244,6 +245,7 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
     public void Stop()
     {
         IsLiveCaptureActive = false;
+        BackendStatusText = "Desktop transparency";
         lock (_sessionLock)
         {
             try
@@ -255,6 +257,12 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
                 _framePool = null;
             }
             catch { }
+        }
+        lock (_deviceLock)
+        {
+            _hasValidNonBlackFrame = false;
+            _winrtDevice?.Dispose();
+            _winrtDevice = null;
         }
     }
 
