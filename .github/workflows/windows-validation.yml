@@ -44,7 +44,7 @@ jobs:
           $sentinel = Join-Path $target 'keep.txt'
           Set-Content $sentinel 'customer file'
           Invoke-Setup @('--silent','--no-auto-tune')
-          if (Get-ItemPropertyValue $runKey ProjectCrystal -ErrorAction SilentlyContinue) { throw 'Stale sign-in entry' }
+          if ($null -ne (Get-Item $runKey).GetValue('ProjectCrystal')) { throw 'Stale sign-in entry' }
           Invoke-Setup @('--silent','--uninstall')
           if ((Test-Path $registry) -or (Test-Path (Join-Path $target 'ProjectCrystal.exe'))) { throw 'Uninstall incomplete' }
           if ((Get-Content $sentinel) -ne 'customer file') { throw 'Uninstall removed an unrelated file' }
