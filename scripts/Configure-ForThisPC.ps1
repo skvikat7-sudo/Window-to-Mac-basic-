@@ -78,7 +78,7 @@ if ($LASTEXITCODE -ne 0) { throw "Build failed with exit code $LASTEXITCODE" }
 if (-not $SkipTests) {
     Write-Host ""
     Write-Host "=== 2. Running Test & GPU Hardware Verification Suite ===" -ForegroundColor Cyan
-    dotnet test (Join-Path $root "src\ProjectCrystal.Tests\ProjectCrystal.Tests.csproj") --configuration Release
+    dotnet test (Join-Path $root "src\ProjectCrystal.Tests\ProjectCrystal.Tests.csproj") --configuration Release --no-build
     if ($LASTEXITCODE -ne 0) { throw "Tests failed with exit code $LASTEXITCODE" }
 }
 
@@ -92,8 +92,8 @@ if (-not $shellExe -or -not (Test-Path $shellExe)) {
     throw "Built ProjectCrystal.exe not found under src\ProjectCrystal.Shell\bin\Release."
 }
 
-$tuner = Start-Process -FilePath $shellExe -ArgumentList '--auto-tune' -Wait -PassThru
-if ($tuner.ExitCode -ne 0) { throw "Auto-tune exited with code $($tuner.ExitCode)" }
+& $shellExe --auto-tune
+if ($LASTEXITCODE -ne 0) { throw "Auto-tune exited with code $LASTEXITCODE" }
 
 Write-Host ""
 Write-Host "=== Calibration Saved ===" -ForegroundColor Green

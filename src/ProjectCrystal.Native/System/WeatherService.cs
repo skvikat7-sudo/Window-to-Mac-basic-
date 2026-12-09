@@ -1,5 +1,4 @@
 using System.Net.Http;
-using Windows.Devices.Geolocation;
 using System.Text.Json;
 using ProjectCrystal.Core.Diagnostics;
 using ProjectCrystal.Core.Models;
@@ -9,28 +8,6 @@ namespace ProjectCrystal.Native.System;
 public sealed class WeatherService
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(6) };
-    private readonly HttpClient _http;
-    private readonly Func<Task<(double Latitude, double Longitude)?>> _locate;
-    private bool _autoLocationEnabled;
-
-    public WeatherService() : this(Http, GetWindowsLocationAsync) { }
-
-    internal WeatherService(HttpClient http, Func<Task<(double Latitude, double Longitude)?>> locate)
-    {
-        _http = http;
-        _locate = locate;
-    }
-
-    private static async Task<(double Latitude, double Longitude)?> GetWindowsLocationAsync()
-    {
-        if (await Geolocator.RequestAccessAsync() != GeolocationAccessStatus.Allowed) return null;
-        var locator = new Geolocator { DesiredAccuracy = PositionAccuracy.Default };
-        var position = await locator.GetGeopositionAsync(TimeSpan.FromMinutes(15), TimeSpan.FromSeconds(8));
-        var point = position.Coordinate.Point.Position;
-        // Weather only needs approximate coordinates.
-        return (Math.Round(point.Latitude, 1), Math.Round(point.Longitude, 1));
-    }
-
     private WeatherInfo? _cached;
     private string _cachedQuery = "";
     private DateTimeOffset _lastFetch = DateTimeOffset.MinValue;
@@ -43,34 +20,40 @@ public sealed class WeatherService
 
         try
         {
-            double lat, lon;
-            string locName;
+            double lat = 12.9716, lon = 77.5946;
+            string locName = "Local";
+
             if (string.Equals(query, "Auto", StringComparison.OrdinalIgnoreCase))
             {
-                if (!forceRefresh && !_autoLocationEnabled)
-                    return Unavailable("Local weather", "Refresh to use Windows location for weather.");
-                var position = await _locate();
-                _autoLocationEnabled = position.HasValue;
-                if (position is null)
-                    return Unavailable("Local weather", "Location unavailable. Check Windows location settings.");
-                (lat, lon) = position.Value;
-                locName = "Current location";
+                try
+                {
+                    string ipJson = await Http.GetStringAsync("http://ip-api.com/json/?fields=status,city,lat,lon");
+                    using var ipDoc = JsonDocument.Parse(ipJson);
+                    if (ipDoc.RootElement.TryGetProperty("status", out var st) && st.GetString() == "success")
+                    {
+                        lat = ipDoc.RootElement.GetProperty("lat").GetDouble();
+                        lon = ipDoc.RootElement.GetProperty("lon").GetDouble();
+                        locName = ipDoc.RootElement.GetProperty("city").GetString() ?? "Current City";
+                    }
+                }
+                catch { }
             }
             else
             {
                 string geoUrl = $"https://geocoding-api.open-meteo.com/v1/search?name={Uri.EscapeDataString(query)}&count=1&language=en&format=json";
-                string geoJson = await _http.GetStringAsync(geoUrl);
+                string geoJson = await Http.GetStringAsync(geoUrl);
                 using var geoDoc = JsonDocument.Parse(geoJson);
-                if (!geoDoc.RootElement.TryGetProperty("results", out var arr) || arr.GetArrayLength() == 0)
-                    return Unavailable(query, "City not found.");
-                var first = arr[0];
-                lat = first.GetProperty("latitude").GetDouble();
-                lon = first.GetProperty("longitude").GetDouble();
-                locName = first.GetProperty("name").GetString() ?? query;
+                if (geoDoc.RootElement.TryGetProperty("results", out var arr) && arr.GetArrayLength() > 0)
+                {
+                    var first = arr[0];
+                    lat = first.GetProperty("latitude").GetDouble();
+                    lon = first.GetProperty("longitude").GetDouble();
+                    locName = first.GetProperty("name").GetString() ?? query;
+                }
             }
 
             string wxUrl = $"https://api.open-meteo.com/v1/forecast?latitude={lat.ToString(global::System.Globalization.CultureInfo.InvariantCulture)}&longitude={lon.ToString(global::System.Globalization.CultureInfo.InvariantCulture)}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m";
-            string wxJson = await _http.GetStringAsync(wxUrl);
+            string wxJson = await Http.GetStringAsync(wxUrl);
             using var wxDoc = JsonDocument.Parse(wxJson);
             var cur = wxDoc.RootElement.GetProperty("current");
             double temp = cur.GetProperty("temperature_2m").GetDouble();
@@ -96,15 +79,10 @@ public sealed class WeatherService
         }
         catch (Exception ex)
         {
-            CrystalLogger.Warn("Weather", $"Weather refresh failed ({ex.GetType().Name}).");
-            return _cached != null && _cachedQuery == query
-                ? _cached with { ConditionText = $"{_cached.ConditionText} (cached)", Source = "Cached" }
-                : Unavailable(query, "Weather unavailable.");
+            CrystalLogger.Warn("Weather", $"Open-Meteo fetch failed: {ex.Message}");
+            return _cached ?? new WeatherInfo(false, query, 0, 0, -1, "Weather Unavailable", 0, 0, DateTimeOffset.Now, "Offline");
         }
     }
-
-    private static WeatherInfo Unavailable(string place, string message) =>
-        new(false, place, 0, 0, -1, message, 0, 0, DateTimeOffset.Now, "Unavailable");
 
     private static string DecodeWmoWeatherCode(int code) => code switch
     {

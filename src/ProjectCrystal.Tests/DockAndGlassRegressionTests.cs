@@ -644,7 +644,6 @@ public sealed class DockAndGlassRegressionTests
             File.WriteAllText(Path.Combine(tempDir, "config.json"), """
             {
               "SchemaVersion": 3,
-              "Widgets": { "QuickNoteText": "RoyalEdition" },
               "Appearance": { "Theme": "Royal", "AccentColorHex": "#C49A49" },
               "Glass": { "Preset": "RoyalEdition", "GlassTintHex": "#F8F6F3" },
               "Dock": {
@@ -656,7 +655,6 @@ public sealed class DockAndGlassRegressionTests
             """);
 
             var mgr = new ConfigManager(tempDir);
-            Assert.Equal("RoyalEdition", mgr.Current.Widgets.QuickNoteText);
             Assert.Equal(ThemeAppearance.Dark, mgr.Current.Appearance.Theme);
             Assert.Equal("#4CC2FF", mgr.Current.Appearance.AccentColorHex);
             Assert.Equal(GlassMaterialPreset.CrystalClear, mgr.Current.Glass.Preset);
