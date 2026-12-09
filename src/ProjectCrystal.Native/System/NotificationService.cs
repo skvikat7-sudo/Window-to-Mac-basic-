@@ -11,17 +11,39 @@ public sealed class NotificationService
     private readonly List<NotificationItem> _items = new();
     private readonly HashSet<uint> _locallyDismissed = new();
     private int _refreshing;
+    private bool _enabled;
+    private int _generation;
 
     public bool IsSupportedAndAllowed { get; private set; }
-    public string StatusNote { get; private set; } = "Not initialized";
+    public string StatusNote { get; private set; } = "Windows notification access is off.";
     public event Action? NotificationsChanged;
 
-    public async Task InitializeAsync()
+    public async Task SetEnabledAsync(bool enabled)
     {
+        if (_enabled == enabled) return;
+        _enabled = enabled;
+        int generation = Interlocked.Increment(ref _generation);
+        if (!enabled)
+        {
+            IsSupportedAndAllowed = false;
+            try { if (_listener != null) _listener.NotificationChanged -= OnPlatformNotificationChanged; }
+            catch { /* Event callbacks are optional in unpackaged apps. */ }
+            _listener = null;
+            lock (_items)
+            {
+                _items.Clear();
+                _locallyDismissed.Clear();
+            }
+            StatusNote = "Windows notification access is off.";
+            NotificationsChanged?.Invoke();
+            return;
+        }
         try
         {
-            _listener = UserNotificationListener.Current;
-            var status = await _listener.RequestAccessAsync();
+            var listener = UserNotificationListener.Current;
+            var status = await listener.RequestAccessAsync();
+            if (generation != Volatile.Read(ref _generation)) return;
+            _listener = listener;
             IsSupportedAndAllowed = status == UserNotificationListenerAccessStatus.Allowed;
             StatusNote = $"Windows Notification Listener: {status}";
             if (IsSupportedAndAllowed)
@@ -34,6 +56,7 @@ public sealed class NotificationService
         }
         catch (Exception ex)
         {
+            if (generation != Volatile.Read(ref _generation)) return;
             IsSupportedAndAllowed = false;
             StatusNote = $"Notification listener unavailable: {ex.GetType().Name} (0x{ex.HResult:X8}) {ex.Message}";
             CrystalLogger.Warn("Notifications", StatusNote);
@@ -47,11 +70,13 @@ public sealed class NotificationService
 
     public async Task RefreshAsync()
     {
-        if (!IsSupportedAndAllowed || _listener is null) return;
+        int generation = Volatile.Read(ref _generation);
+        var listener = _listener;
+        if (!IsSupportedAndAllowed || listener is null) return;
         if (Interlocked.Exchange(ref _refreshing, 1) == 1) return;
         try
         {
-            var platformNotifs = await _listener.GetNotificationsAsync(NotificationKinds.Toast);
+            var platformNotifs = await listener.GetNotificationsAsync(NotificationKinds.Toast);
             var list = new List<NotificationItem>();
 
             foreach (var n in platformNotifs)
@@ -92,6 +117,7 @@ public sealed class NotificationService
             list.Sort((a, b) => b.Timestamp.CompareTo(a.Timestamp));
             lock (_items)
             {
+                if (generation != Volatile.Read(ref _generation)) return;
                 _items.Clear();
                 _items.AddRange(list);
             }

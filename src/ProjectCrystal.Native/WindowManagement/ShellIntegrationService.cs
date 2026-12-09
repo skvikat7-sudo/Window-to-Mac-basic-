@@ -14,7 +14,9 @@ public sealed class ShellIntegrationService
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string RunValueName = "ProjectCrystal";
     private readonly RecoveryGuard _recoveryGuard;
+    public bool IsRecoveryMode { get; }
     private nint _registeredAppBarHwnd;
+    private bool _hasRestorableState;
     private int _workAreaFixCount;
     private bool _loggedTaskbarRehideOnce;
     private long _lastRehideTickMs;
@@ -24,9 +26,10 @@ public sealed class ShellIntegrationService
 
     public bool IsOriginalTaskbarPeeked { get; private set; }
 
-    public ShellIntegrationService(RecoveryGuard recoveryGuard)
+    public ShellIntegrationService(RecoveryGuard recoveryGuard, bool recoveryMode = false)
     {
         _recoveryGuard = recoveryGuard;
+        IsRecoveryMode = recoveryMode;
     }
 
     public static string GetShellCompatibilityExplanation(HardwareProfile profile)
@@ -47,6 +50,7 @@ public sealed class ShellIntegrationService
 
     public void ApplyShellMode(ShellModeConfig config, HardwareProfile hardware)
     {
+        if (IsRecoveryMode) return;
         try
         {
             bool wantsHide = config.Mode == ShellOperatingMode.AdvancedShellIntegration
@@ -55,6 +59,7 @@ public sealed class ShellIntegrationService
 
             if (wantsHide && !IsOriginalTaskbarPeeked)
             {
+                _hasRestorableState = false;
                 bool origAutoHide = IsWindowsTaskbarAutoHide();
                 bool replaceWindow = config.TaskbarMode == WindowsTaskbarMode.AutoHideAndReplace;
                 var origWork = new Win32Interop.RECT();
@@ -67,6 +72,7 @@ public sealed class ShellIntegrationService
                     gotWork ? origWork.Top : null,
                     gotWork ? origWork.Right : null,
                     gotWork ? origWork.Bottom : null);
+                _hasRestorableState = true;
 
                 if (!origAutoHide)
                 {
@@ -94,8 +100,6 @@ public sealed class ShellIntegrationService
             {
                 RestoreTaskbarIfBackedUp();
             }
-
-            SetRunAtStartup(config.StartWithWindows);
         }
         catch (Exception ex)
         {
@@ -105,6 +109,7 @@ public sealed class ShellIntegrationService
 
     public void TogglePeekOriginalTaskbar(ShellModeConfig config)
     {
+        if (IsRecoveryMode || !_hasRestorableState) return;
         IsOriginalTaskbarPeeked = !IsOriginalTaskbarPeeked;
         if (IsOriginalTaskbarPeeked)
         {
@@ -137,12 +142,19 @@ public sealed class ShellIntegrationService
     {
         try
         {
+            _hasRestorableState = false;
             IsOriginalTaskbarPeeked = false;
-            SetAllTaskbarWindowsVisible(true);
-
             var backup = _recoveryGuard.ReadTaskbarBackup();
-            if (backup is not { Saved: true } && !forceIfNoBackup)
-                return true;
+            if (backup is not { Saved: true })
+            {
+                if (_recoveryGuard.HasTaskbarBackup)
+                {
+                    CrystalLogger.Warn("Shell", "Taskbar backup could not be read. Retained it for recovery.");
+                    return false;
+                }
+                if (!forceIfNoBackup) return true;
+            }
+            SetAllTaskbarWindowsVisible(true);
 
             string? failureReason = null;
             bool targetAutoHide = backup?.WasAutoHide ?? false;
@@ -184,7 +196,8 @@ public sealed class ShellIntegrationService
                         Right = restoredWa.Right,
                         Bottom = restoredWa.Bottom
                     };
-                    Win32Interop.SystemParametersInfo(Win32Interop.SPI_SETWORKAREA, 0, ref r, Win32Interop.SPIF_SENDCHANGE);
+                    if (!Win32Interop.SystemParametersInfo(Win32Interop.SPI_SETWORKAREA, 0, ref r, Win32Interop.SPIF_SENDCHANGE))
+                        failureReason ??= "Desktop work area restoration failed.";
                 }
             }
 
@@ -304,7 +317,7 @@ public sealed class ShellIntegrationService
 
     public void EnsureTaskbarRemainsHiddenIfNeeded(ShellModeConfig config)
     {
-        if (IsOriginalTaskbarPeeked) return;
+        if (IsRecoveryMode || !_hasRestorableState || IsOriginalTaskbarPeeked) return;
         bool shouldHide = config.Mode == ShellOperatingMode.AdvancedShellIntegration
                           && config.AutoHideWindowsTaskbar
                           && config.TaskbarMode == WindowsTaskbarMode.AutoHideAndReplace;
@@ -467,6 +480,7 @@ public sealed class ShellIntegrationService
 
     public void RegisterTopMenuAppBar(nint hwnd, int screenWidth, int height)
     {
+        if (IsRecoveryMode) return;
         if (hwnd == 0) return;
         UnregisterAppBar();
 

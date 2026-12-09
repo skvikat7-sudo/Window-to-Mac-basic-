@@ -1,0 +1,53 @@
+name: Windows validation
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build and package with tests for a hosted Windows desktop
+        shell: pwsh
+        env:
+          VSTestTestCaseFilter: FullyQualifiedName~ConfigManager|FullyQualifiedName~RecoveryGuard|FullyQualifiedName~GenieMathTests|FullyQualifiedName~ShutdownVibeTests|FullyQualifiedName~WeatherTests|FullyQualifiedName~PrivacyAndRecoveryTests|FullyQualifiedName~ColorMath|FullyQualifiedName~SpotlightEvaluator|FullyQualifiedName~HotCornersTracker|FullyQualifiedName~ClipboardHistoryStore
+        run: ./package.ps1
+
+      - name: Exercise install, repair, and uninstall
+        shell: pwsh
+        run: |
+          $setup = Resolve-Path dist/ProjectCrystalSetup.exe
+          $target = Join-Path $env:LOCALAPPDATA 'Programs\ProjectCrystal'
+          $registry = 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/ProjectCrystal'
+          $runKey = 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Run'
+          $shortcuts = Join-Path ([Environment]::GetFolderPath('Programs')) 'Project Crystal'
+          function Invoke-Setup([string[]]$arguments) {
+            $process = Start-Process -FilePath $setup -ArgumentList $arguments -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw "Setup exited with code $($process.ExitCode)" }
+          }
+          Invoke-Setup @('--silent','--no-auto-tune','--startup')
+          foreach ($file in 'ProjectCrystal.exe','Uninstall.exe','Shaders/LiquidGlass.hlsl') {
+            if (!(Test-Path (Join-Path $target $file))) { throw "Missing installed file $file" }
+          }
+          if ((Get-ItemPropertyValue $registry InstallLocation) -ne $target) { throw 'Wrong install location' }
+          if (!(Get-ItemPropertyValue $runKey ProjectCrystal)) { throw 'Missing sign-in entry' }
+          if (!(Test-Path (Join-Path $shortcuts 'Restore Windows Desktop.lnk'))) { throw 'Missing restore shortcut' }
+          $sentinel = Join-Path $target 'keep.txt'
+          Set-Content $sentinel 'customer file'
+          Invoke-Setup @('--silent','--no-auto-tune')
+          if ($null -ne (Get-Item $runKey).GetValue('ProjectCrystal')) { throw 'Stale sign-in entry' }
+          Invoke-Setup @('--silent','--uninstall')
+          if ((Test-Path $registry) -or (Test-Path (Join-Path $target 'ProjectCrystal.exe'))) { throw 'Uninstall incomplete' }
+          if ((Get-Content $sentinel) -ne 'customer file') { throw 'Uninstall removed an unrelated file' }
+
+      - name: Run Rust policy tests
+        run: cargo test --manifest-path native/crystal-policy/Cargo.toml

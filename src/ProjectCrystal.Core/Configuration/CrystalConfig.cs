@@ -176,7 +176,7 @@ public sealed class WidgetPlacement
 
 public sealed class NotificationConfig
 {
-    public bool Enabled { get; set; } = true;
+    public bool Enabled { get; set; }
     public bool DoNotDisturb { get; set; } = false;
     public bool GroupByApp { get; set; } = true;
     public bool ShowLiveBanners { get; set; } = true;
@@ -201,7 +201,7 @@ public sealed class WindowManagementConfig
     public string SnapMaximizeShortcut { get; set; } = "Ctrl+Alt+M";
     public bool ReserveDesktopWorkArea { get; set; } = false;
     public bool EnableSnapBarOnDrag { get; set; } = true;
-    public bool EnableClipboardHistory { get; set; } = true;
+    public bool EnableClipboardHistory { get; set; }
     public HotCornersConfig HotCorners { get; set; } = new();
 }
 
