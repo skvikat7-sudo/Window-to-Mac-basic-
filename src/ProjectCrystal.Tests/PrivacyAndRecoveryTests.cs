@@ -38,6 +38,25 @@ public sealed class PrivacyAndRecoveryTests
     }
 
     [Fact]
+    public void UnreadableRecoveryBackupSurvivesRepairAttempts()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var guard = new RecoveryGuard(dir.FullName);
+            guard.BeginSession();
+            var path = Path.Combine(dir.FullName, "taskbar_backup.json");
+            File.WriteAllText(path, "{");
+            Assert.Throws<InvalidDataException>(() => guard.SaveTaskbarOriginalState(false));
+            Assert.False(new ShellIntegrationService(guard).RestoreTaskbarIfBackedUp());
+            guard.EndSessionCleanly();
+            Assert.Equal("{", File.ReadAllText(path));
+            Assert.True(File.Exists(Path.Combine(dir.FullName, "session.lock")));
+        }
+        finally { dir.Delete(true); }
+    }
+
+    [Fact]
     public void RecoveryModeIgnoresTaskbarIntegrationRequests()
     {
         var dir = Directory.CreateTempSubdirectory();

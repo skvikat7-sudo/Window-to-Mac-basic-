@@ -263,7 +263,11 @@ internal static class Program
                 }
             }
         }
-        if (File.Exists(exe))
+        // Older versions force native taskbar defaults even without a saved session.
+        string stateDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ProjectCrystal");
+        bool needsRecovery = File.Exists(Path.Combine(stateDir, "taskbar_backup.json"))
+                          || File.Exists(Path.Combine(stateDir, "session.lock"));
+        if (needsRecovery && File.Exists(exe))
         {
             using var recovery = Process.Start(new ProcessStartInfo
             {
