@@ -43,10 +43,15 @@ public sealed record DeviceCalibration(string Adapter, int RefreshHz, int Displa
         settings.HasCompletedAutoTune = true;
         settings.LastMeasuredGlassMs = MedianMs;
         settings.LastAutoTuneSummary = Summary;
-        // Setup qualifies desktop transparency. Live capture is a separate, optional workload.
-        config.Glass.CaptureBackend = CaptureBackendMode.WallpaperComposited;
+        // Enable live optical desktop refraction on qualified Balanced/Ultra devices; Eco/low-memory stays lightweight.
+        bool enableLiveRefraction = Quality != QualityPreset.Eco && !LowMemory;
+        config.Glass.CaptureBackend = enableLiveRefraction
+            ? CaptureBackendMode.LiveDesktopWgc
+            : CaptureBackendMode.WallpaperComposited;
         config.Glass.BlurRadius = Math.Min(config.Glass.BlurRadius, Quality == QualityPreset.Eco ? 0.8f : 1.65f);
-        config.Glass.ChromaticAberration = Quality == QualityPreset.Eco ? 0f : Math.Min(config.Glass.ChromaticAberration, 0.55f);
+        config.Glass.ChromaticAberration = Quality == QualityPreset.Eco
+            ? 0f
+            : Math.Min(config.Glass.ChromaticAberration, Quality == QualityPreset.Ultra ? 1.25f : 0.95f);
         if (LowMemory)
             foreach (var widget in config.Widgets.Items.Where(w => w.Kind is WidgetKind.Telemetry or WidgetKind.Weather))
                 widget.Enabled = false;

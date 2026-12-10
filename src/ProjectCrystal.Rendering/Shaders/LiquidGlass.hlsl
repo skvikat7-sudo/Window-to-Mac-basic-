@@ -218,15 +218,15 @@ float4 PS(VSOut input) : SV_TARGET
         return float4(0.0, 0.0, 0.0, shadowAlpha);
     }
 
-    // 1. Tight C1-smooth meniscus lip + gentle optical dome for crisp crystal lens behavior
+    // 1. Lush C1-smooth convex liquid-crystal bubble dome & meniscus bevel
     float minDim = min(shape.Rect.z, shape.Rect.w);
-    float maxCornerBevel = max(5.0, min(shape.Params.x * 0.85, minDim * 0.28));
-    float bevelWidth = clamp(minDim * 0.22 * max(0.35, Depth) * max(0.35, shape.Params.w), 5.0, min(18.0, maxCornerBevel));
+    float maxCornerBevel = max(5.0, min(shape.Params.x * 0.88, minDim * 0.28));
+    float bevelWidth = clamp(minDim * 0.24 * max(0.40, Depth) * max(0.40, shape.Params.w), 5.0, min(19.0, maxCornerBevel));
     float thinBarScale = clamp(minDim / 52.0, 0.48, 1.0);
 
     float eps = 1.4;
     float2 bevelGrad = float2(0.0, 0.0);
-    if (minD > -(bevelWidth + eps + 6.0) || sdSmoothBevelBox(px, shape) > -(bevelWidth + eps))
+    if (minD > -(bevelWidth + eps + 4.0))
     {
         float hR = crystalHeight(sdSmoothBevelBox(px + float2(eps, 0.0), shape), bevelWidth);
         float hL = crystalHeight(sdSmoothBevelBox(px - float2(eps, 0.0), shape), bevelWidth);
@@ -234,15 +234,15 @@ float4 PS(VSOut input) : SV_TARGET
         float hD = crystalHeight(sdSmoothBevelBox(px - float2(0.0, eps), shape), bevelWidth);
         bevelGrad = float2(hR - hL, hU - hD) / (2.0 * eps);
     }
-    float2 bevelSlope = bevelGrad * bevelWidth * 0.78;
+    float2 bevelSlope = bevelGrad * bevelWidth * 0.84;
 
     float2 shapeCenter = shape.Rect.xy + shape.Rect.zw * 0.5;
     float2 shapeHalf = max(shape.Rect.zw * 0.5, float2(1.0, 1.0));
     float2 rel = (px - shapeCenter) / shapeHalf;
 
-    // Subtle interior convex crystal curvature
-    float domeFalloff = saturate(1.0 - 0.30 * dot(rel, rel));
-    float2 domeSlope = -rel * 0.20 * domeFalloff;
+    // Convex liquid-droplet dome curvature across the bubble surface
+    float domeFalloff = saturate(1.0 - 0.26 * dot(rel, rel));
+    float2 domeSlope = -rel * 0.30 * domeFalloff;
 
     float edgeTaper = smoothstep(0.0, bevelWidth * 1.25, -minD);
 
@@ -345,25 +345,28 @@ float4 PS(VSOut input) : SV_TARGET
         specularScale = 0.92;
     }
 
-    // 6. Glossy Liquid Specular Coat & Razor-Sharp Dual Cut-Crystal Catchlights (shared by BOTH transparent & refraction modes!)
+    // 6. Glossy Liquid Bubble Specular Coat, Dual Meniscus Catchlights & Internal Rim Reflections
     float NdotV = saturate(dot(N, V));
-    float fresnel = pow(1.0 - NdotV, 3.0);
+    float invNdotV = 1.0 - NdotV;
+    float fresnel = invNdotV * invNdotV * invNdotV;
 
-    float3 keyLight = normalize(float3(-0.48, -0.82, 0.48));
-    float3 fillLight = normalize(float3(0.55, 0.78, 0.38));
-    float keySpec = pow(saturate(dot(N, normalize(keyLight + V))), 96.0);
-    float fillSpec = pow(saturate(dot(N, normalize(fillLight + V))), 44.0);
+    float3 keyLight = normalize(float3(-0.46, -0.82, 0.48));
+    float3 fillLight = normalize(float3(0.55, 0.78, 0.40));
+    float keySpec = pow(saturate(dot(N, normalize(keyLight + V))), 64.0);
+    float fillSpec = pow(saturate(dot(N, normalize(fillLight + V))), 32.0);
 
-    float glossSweep = smoothstep(0.45, -0.85, rel.y) * smoothstep(bevelWidth * 0.85, 0.0, -minD) * 0.20;
+    float glossSweep = smoothstep(0.45, -0.85, rel.y) * smoothstep(bevelWidth * 1.10, 0.0, -minD) * 0.28;
+    float bottomCaustic = smoothstep(0.30, 0.95, rel.y) * smoothstep(bevelWidth * 1.25, 1.2, -minD) * 0.20;
 
-    float outerLip = smoothstep(1.35, 0.0, -minD) * (0.68 + 0.28 * HighVisibilityEdges);
-    float innerRim = smoothstep(2.0, 3.2, -minD) * smoothstep(5.0, 3.2, -minD) * 0.20;
-    float topLip = saturate(-N.y * 0.82 + 0.34) * outerLip;
-    float bottomLip = saturate(N.y * 0.72 + 0.26) * outerLip * 0.40;
+    float outerLip = smoothstep(1.5, 0.0, -minD) * (0.72 + 0.28 * HighVisibilityEdges);
+    float innerRim = smoothstep(1.8, 3.6, -minD) * smoothstep(6.0, 3.6, -minD) * 0.30;
+    float topLip = saturate(-N.y * 0.85 + 0.36) * outerLip;
+    float bottomLip = saturate(N.y * 0.76 + 0.28) * outerLip * 0.48;
 
     float3 specularHighlights =
-        (float3(1.0, 1.0, 1.0) * ((keySpec * 0.72 + fillSpec * 0.26 + glossSweep) * ReflectionIntensity) +
-         float3(0.95, 0.98, 1.0) * ((fresnel * 0.44 * ReflectionIntensity) + (outerLip * 0.34 + topLip * 0.42 + bottomLip + innerRim) * EdgeLighting)) * specularScale;
+        (float3(1.0, 1.0, 1.0) * ((keySpec * 0.84 + fillSpec * 0.32 + glossSweep) * ReflectionIntensity) +
+         float3(0.86, 0.95, 1.0) * (bottomCaustic * ReflectionIntensity) +
+         float3(0.95, 0.98, 1.0) * ((fresnel * 0.56 * ReflectionIntensity) + (outerLip * 0.38 + topLip * 0.48 + bottomLip + innerRim) * EdgeLighting)) * specularScale;
 
     float hoverLift = shape.Params.z * 0.055;
     float3 finalRgb = crystalBody + specularHighlights + float3(hoverLift, hoverLift * 1.04, hoverLift * 1.08) * (hasBackdrop ? 1.0 : outAlphaBase + 0.35);

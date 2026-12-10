@@ -49,6 +49,12 @@ public sealed class DeviceCalibrationTests
         var failed = DeviceCalibration.Select(Pc, 12, 28, true);
         Assert.Throws<InvalidOperationException>(() => failed.ApplyTo(cfg));
         Assert.Equal(30, cfg.Performance.TargetFps);
+
+        var ultraCfg = ConfigManager.CreateDefaults();
+        var ultraCal = DeviceCalibration.Select(Pc, 3.5, 5.2, false);
+        ultraCal.ApplyTo(ultraCfg);
+        Assert.Equal(90, ultraCfg.Performance.TargetFps);
+        Assert.Equal(CaptureBackendMode.LiveDesktopWgc, ultraCfg.Glass.CaptureBackend);
     }
 
     [Theory]
