@@ -155,15 +155,15 @@ public static class CrystalUIHelpers
         {
             return new UiPalette(
                 PrimaryText: new Color4(0.98f, 0.99f, 1.00f, 0.98f),
-                SecondaryText: new Color4(0.88f, 0.89f, 0.90f, 0.92f),
-                SubtleText: new Color4(0.80f, 0.81f, 0.82f, 0.84f),
+                SecondaryText: new Color4(0.88f, 0.92f, 0.98f, 0.86f),
+                SubtleText: new Color4(0.76f, 0.84f, 0.94f, 0.70f),
                 Accent: accent,
                 AccentSoft: accentSoft,
                 Divider: new Color4(1f, 1f, 1f, 0.13f),
                 ControlTrack: new Color4(1f, 1f, 1f, 0.16f),
-                ControlSurface: new Color4(0.10f, 0.11f, 0.12f, 0.76f),
-                ControlHover: new Color4(1f, 1f, 1f, 0.14f),
-                HairlineStroke: new Color4(1f, 1f, 1f, 0.16f),
+                ControlSurface: new Color4(0.06f, 0.09f, 0.14f, 0.34f),
+                ControlHover: new Color4(1f, 1f, 1f, 0.16f),
+                HairlineStroke: new Color4(1f, 1f, 1f, 0.18f),
                 Success: new Color4(0.24f, 0.88f, 0.54f, 1f),
                 Warning: new Color4(1.00f, 0.78f, 0.28f, 1f),
                 Danger: new Color4(1.00f, 0.36f, 0.40f, 1f));
@@ -171,15 +171,15 @@ public static class CrystalUIHelpers
 
         return new UiPalette(
             PrimaryText: new Color4(0.07f, 0.09f, 0.14f, 0.94f),
-            SecondaryText: new Color4(0.18f, 0.22f, 0.30f, 0.80f),
-            SubtleText: new Color4(0.23f, 0.25f, 0.28f, 0.85f),
+            SecondaryText: new Color4(0.18f, 0.22f, 0.30f, 0.82f),
+            SubtleText: new Color4(0.24f, 0.30f, 0.38f, 0.68f),
             Accent: accent,
             AccentSoft: accentSoft,
             Divider: new Color4(0.05f, 0.08f, 0.14f, 0.13f),
             ControlTrack: new Color4(0.08f, 0.12f, 0.20f, 0.16f),
-            ControlSurface: new Color4(0.99f, 0.98f, 0.96f, 0.80f),
-            ControlHover: new Color4(1f, 1f, 1f, 0.48f),
-            HairlineStroke: new Color4(0.10f, 0.15f, 0.24f, 0.14f),
+            ControlSurface: new Color4(1f, 1f, 1f, 0.38f),
+            ControlHover: new Color4(1f, 1f, 1f, 0.52f),
+            HairlineStroke: new Color4(0.10f, 0.15f, 0.24f, 0.15f),
             Success: new Color4(0.10f, 0.66f, 0.36f, 1f),
             Warning: new Color4(0.86f, 0.54f, 0.08f, 1f),
             Danger: new Color4(0.86f, 0.20f, 0.24f, 1f));
@@ -503,10 +503,34 @@ public static class CrystalUIHelpers
 
     public static void DrawHairlineCard(ID2D1DeviceContext d2d, float x, float y, float w, float h, float r, UiPalette pal, bool highlighted = false)
     {
-        var rect = new RoundedRectangle(new RawRectF(x, y, x + w, y + h), r, r);
         var cache = GetCache(d2d);
-        d2d.FillRoundedRectangle(rect, cache.GetSolid(d2d, highlighted ? pal.ControlHover : pal.ControlSurface));
-        d2d.DrawRoundedRectangle(rect, cache.GetSolid(d2d, highlighted ? pal.Accent : pal.HairlineStroke), highlighted ? 1.5f : 0.8f);
+        if (highlighted)
+        {
+            Color4 topBg = new(pal.ControlHover.R, pal.ControlHover.G, pal.ControlHover.B, Math.Min(0.46f, pal.ControlHover.A + 0.08f));
+            Color4 botBg = new(pal.ControlSurface.R * 0.72f, pal.ControlSurface.G * 0.72f, pal.ControlSurface.B * 0.80f, Math.Max(0.12f, pal.ControlSurface.A * 0.86f));
+            FillRoundedRectLinearGradient(d2d, x, y, w, h, r, topBg, botBg);
+
+            Color4 topRim = new(1f, 1f, 1f, 0.52f);
+            Color4 botRim = new(pal.HairlineStroke.R, pal.HairlineStroke.G, pal.HairlineStroke.B, pal.HairlineStroke.A * 0.40f);
+            DrawRoundedRectBevelBorder(d2d, x, y, w, h, r, topRim, botRim, 1.15f);
+        }
+        else
+        {
+            Color4 topBg = new(pal.ControlSurface.R, pal.ControlSurface.G, pal.ControlSurface.B, Math.Min(0.45f, pal.ControlSurface.A + 0.06f));
+            Color4 botBg = new(pal.ControlSurface.R * 0.78f, pal.ControlSurface.G * 0.78f, pal.ControlSurface.B * 0.84f, Math.Max(0.10f, pal.ControlSurface.A * 0.82f));
+            FillRoundedRectLinearGradient(d2d, x, y, w, h, r, topBg, botBg);
+
+            Color4 topRim = new(1f, 1f, 1f, Math.Max(0.24f, pal.HairlineStroke.A * 1.35f));
+            Color4 botRim = new(pal.HairlineStroke.R, pal.HairlineStroke.G, pal.HairlineStroke.B, pal.HairlineStroke.A * 0.65f);
+            DrawRoundedRectBevelBorder(d2d, x, y, w, h, r, topRim, botRim, 0.90f);
+        }
+
+        if (w > r * 2.2f)
+        {
+            float inset = Math.Max(8f, r * 0.65f);
+            var sheenColor = new Color4(1f, 1f, 1f, highlighted ? 0.42f : 0.24f);
+            d2d.DrawLine(new Vector2(x + inset, y + 0.85f), new Vector2(x + w - inset, y + 0.85f), cache.GetSolid(d2d, sheenColor), 0.9f);
+        }
     }
 
     /// <summary>
@@ -1060,57 +1084,114 @@ public static class CrystalUIHelpers
         d2d.DrawBitmap(bmp, dst, 1f, Vortice.Direct2D1.InterpolationMode.HighQualityCubic, src, null);
     }
 
-    private static readonly Color4 MattePlateFill = new(0.130f, 0.145f, 0.180f, 1.0f);
-    private static readonly Color4 MattePlateEdge = new(1.0f, 1.0f, 1.0f, 0.11f);
-    private static readonly Color4 MatteGlyphPrimary = new(0.89f, 0.91f, 0.94f, 1.0f);
-    private static readonly Color4 MatteGlyphMuted = new(0.41f, 0.45f, 0.52f, 1.0f);
-    private static readonly Color4 MatteScreenFill = new(0.175f, 0.200f, 0.250f, 1.0f);
-
-    private static void DrawMatteIconPlate(ID2D1DeviceContext d2d, float x, float y, float s)
+    private static void DrawCrystalModulePlate(
+        ID2D1DeviceContext d2d, float x, float y, float s,
+        Color4 topGrad, Color4 midGrad, Color4 botGrad, Color4 glowColor)
     {
         float r = s * 0.24f;
-        DrawRoundedRect(d2d, x + 0.5f, y + s * 0.03f, s - 1f, s, r, new Color4(0f, 0f, 0f, 0.24f));
-        DrawRoundedRect(d2d, x, y, s, s, r, MattePlateFill, MattePlateEdge, Math.Max(1f, s * 0.015f));
+        DrawRoundedRect(d2d, x + 0.5f, y + s * 0.042f, s - 1f, s, r, new Color4(0f, 0f, 0f, 0.34f));
+        FillRoundedRectMultiGradient(
+            d2d, x, y, s, s, r,
+            new[] { new GradientStop(0f, topGrad), new GradientStop(0.55f, midGrad), new GradientStop(1f, botGrad) },
+            new Vector2(x, y), new Vector2(x + s * 0.22f, y + s));
+        FillEllipseRadialGradient(d2d, x + s * 0.34f, y + s * 0.24f, s * 0.48f, s * 0.34f,
+            new Color4(glowColor.R, glowColor.G, glowColor.B, 0.34f),
+            new Color4(glowColor.R, glowColor.G, glowColor.B, 0f));
+        FillRoundedRectLinearGradient(d2d, x + 1.5f, y + 1.2f, s - 3f, s * 0.42f, r * 0.90f,
+            new Color4(1f, 1f, 1f, 0.28f), new Color4(1f, 1f, 1f, 0f));
+        DrawRoundedRectBevelBorder(d2d, x, y, s, s, r,
+            new Color4(1f, 1f, 1f, 0.80f), new Color4(0.58f, 0.84f, 1f, 0.26f), Math.Max(1f, s * 0.017f));
     }
 
     public static void DrawLuxuryFileManagerIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "files-matte-v1", x, y, size, (ctx, px, py, s) =>
+        => DrawCachedLuxuryIcon(d2d, "files-crystal-v2", x, y, size, (ctx, px, py, s) =>
         {
-            DrawMatteIconPlate(ctx, px, py, s);
-            float fx = px + s * 0.20f, fy = py + s * 0.25f;
-            float fw = s * 0.60f, fh = s * 0.50f;
-            DrawRoundedRect(ctx, fx, fy, fw * 0.44f, fh * 0.28f, s * 0.04f, MatteGlyphMuted);
-            DrawRoundedRect(ctx, fx, fy + fh * 0.12f, fw, fh * 0.86f, s * 0.065f, MatteGlyphPrimary);
+            DrawCrystalModulePlate(ctx, px, py, s,
+                new Color4(0.14f, 0.46f, 0.92f, 0.88f),
+                new Color4(0.08f, 0.26f, 0.62f, 0.86f),
+                new Color4(0.05f, 0.12f, 0.34f, 0.90f),
+                new Color4(0.45f, 0.86f, 1.0f, 1f));
+
+            float fx = px + s * 0.17f, fy = py + s * 0.23f;
+            float fw = s * 0.66f, fh = s * 0.54f;
+            FillRoundedRectLinearGradient(ctx, fx, fy, fw * 0.42f, fh * 0.26f, s * 0.045f,
+                new Color4(0.70f, 0.92f, 1f, 0.88f), new Color4(0.32f, 0.68f, 0.98f, 0.84f));
+            FillRoundedRectLinearGradient(ctx, fx, fy + fh * 0.11f, fw, fh * 0.86f, s * 0.065f,
+                new Color4(0.54f, 0.86f, 1f, 0.72f), new Color4(0.22f, 0.52f, 0.88f, 0.78f));
+            DrawRoundedRect(ctx, fx + fw * 0.10f, fy + fh * 0.08f, fw * 0.80f, fh * 0.32f, s * 0.038f,
+                new Color4(1f, 1f, 1f, 0.82f));
+            float pY = fy + fh * 0.24f, pH = fh * 0.73f;
+            DrawRoundedRect(ctx, fx, pY + 2f, fw, pH, s * 0.07f, new Color4(0f, 0f, 0f, 0.24f));
+            FillRoundedRectLinearGradient(ctx, fx, pY, fw, pH, s * 0.07f,
+                new Color4(0.92f, 0.98f, 1f, 0.94f), new Color4(0.62f, 0.86f, 1f, 0.88f));
+            DrawRoundedRectBevelBorder(ctx, fx, pY, fw, pH, s * 0.07f,
+                new Color4(1f, 1f, 1f, 0.96f), new Color4(0.45f, 0.82f, 1f, 0.36f), Math.Max(1f, s * 0.015f));
         });
 
     public static void DrawLuxuryDesktopIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "desktop-matte-v1", x, y, size, (ctx, px, py, s) =>
+        => DrawCachedLuxuryIcon(d2d, "desktop-crystal-v2", x, y, size, (ctx, px, py, s) =>
         {
-            DrawMatteIconPlate(ctx, px, py, s);
+            DrawCrystalModulePlate(ctx, px, py, s,
+                new Color4(0.10f, 0.22f, 0.44f, 0.88f),
+                new Color4(0.06f, 0.12f, 0.28f, 0.86f),
+                new Color4(0.04f, 0.07f, 0.18f, 0.90f),
+                new Color4(0.36f, 0.82f, 1.0f, 1f));
+
             float cx = px + s * 0.5f, cy = py + s * 0.51f;
-            float iconSize = s * 0.64f;
+            float iconSize = s * 0.66f;
             float u = iconSize / 24f;
-            DrawRoundedRect(ctx, cx - 9f * u, cy - 8f * u, 18f * u, 12f * u, 2f * u, MatteScreenFill);
-            DrawDesktopHomeIcon(ctx, cx, cy, iconSize, MatteGlyphPrimary);
+            FillRoundedRectLinearGradient(ctx, cx - 9f * u, cy - 8f * u, 18f * u, 12f * u, 2f * u,
+                new Color4(0.28f, 0.78f, 1.0f, 0.86f), new Color4(0.18f, 0.34f, 0.76f, 0.92f));
+            FillEllipseRadialGradient(ctx, cx + 3f * u, cy - 3f * u, 6f * u, 5f * u,
+                new Color4(0.68f, 0.96f, 1f, 0.58f), new Color4(0.68f, 0.96f, 1f, 0f));
+            DrawDesktopHomeIcon(ctx, cx, cy, iconSize, new Color4(1f, 1f, 1f, 0.96f));
         });
 
     public static void DrawLuxuryExposeIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "expose-matte-v1", x, y, size, DrawLuxuryExposeIconCore);
+        => DrawCachedLuxuryIcon(d2d, "expose-crystal-v2", x, y, size, DrawLuxuryExposeIconCore);
 
     private static void DrawLuxuryExposeIconCore(ID2D1DeviceContext d2d, float x, float y, float size)
     {
-        DrawMatteIconPlate(d2d, x, y, size);
+        DrawCrystalModulePlate(d2d, x, y, size,
+            new Color4(0.18f, 0.36f, 0.86f, 0.88f),
+            new Color4(0.11f, 0.20f, 0.56f, 0.86f),
+            new Color4(0.07f, 0.10f, 0.30f, 0.90f),
+            new Color4(0.45f, 0.80f, 1f, 1f));
 
-        float w1 = size * 0.30f, h1 = size * 0.24f;
-        DrawRoundedRect(d2d, x + size * 0.17f, y + size * 0.22f, w1, h1, size * 0.045f, MatteGlyphMuted);
-        DrawRoundedRect(d2d, x + size * 0.53f, y + size * 0.22f, w1, h1, size * 0.045f, MatteGlyphMuted);
-        DrawRoundedRect(d2d, x + size * 0.26f, y + size * 0.46f, size * 0.48f, size * 0.32f, size * 0.055f, MatteGlyphPrimary);
+        // 1. Back-left translucent crystal window
+        float w1 = size * 0.35f, h1 = size * 0.29f;
+        float x1 = x + size * 0.14f, y1 = y + size * 0.18f;
+        DrawRoundedRect(d2d, x1, y1 + 1.5f, w1, h1, size * 0.06f, new Color4(0f, 0f, 0f, 0.28f));
+        FillRoundedRectLinearGradient(d2d, x1, y1, w1, h1, size * 0.06f,
+            new Color4(0.60f, 0.86f, 1f, 0.62f), new Color4(0.32f, 0.56f, 0.88f, 0.56f));
+        DrawRoundedRectBevelBorder(d2d, x1, y1, w1, h1, size * 0.06f, new Color4(1f, 1f, 1f, 0.70f), new Color4(1f, 1f, 1f, 0.18f), 0.85f);
+
+        // 2. Back-right translucent crystal window
+        float w2 = size * 0.35f, h2 = size * 0.29f;
+        float x2 = x + size * 0.51f, y2 = y + size * 0.21f;
+        DrawRoundedRect(d2d, x2, y2 + 1.5f, w2, h2, size * 0.06f, new Color4(0f, 0f, 0f, 0.28f));
+        FillRoundedRectLinearGradient(d2d, x2, y2, w2, h2, size * 0.06f,
+            new Color4(0.76f, 0.68f, 1f, 0.64f), new Color4(0.44f, 0.34f, 0.78f, 0.58f));
+        DrawRoundedRectBevelBorder(d2d, x2, y2, w2, h2, size * 0.06f, new Color4(1f, 1f, 1f, 0.72f), new Color4(1f, 1f, 1f, 0.18f), 0.85f);
+
+        // 3. Elevated luminous foreground crystal window
+        float w3 = size * 0.54f, h3 = size * 0.42f;
+        float x3 = x + size * 0.23f, y3 = y + size * 0.41f;
+        DrawRoundedRect(d2d, x3, y3 + 2.2f, w3, h3, size * 0.075f, new Color4(0f, 0f, 0f, 0.38f));
+        FillRoundedRectLinearGradient(d2d, x3, y3, w3, h3, size * 0.075f,
+            new Color4(0.96f, 0.99f, 1f, 0.94f), new Color4(0.68f, 0.88f, 1f, 0.86f));
+        DrawRoundedRectBevelBorder(d2d, x3, y3, w3, h3, size * 0.075f, new Color4(1f, 1f, 1f, 0.96f), new Color4(0.35f, 0.86f, 1f, 0.45f), 1.05f);
     }
 
     public static void DrawLuxuryGlassLabIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "glasslab-matte-v1", x, y, size, (ctx, px, py, s) =>
+        => DrawCachedLuxuryIcon(d2d, "glasslab-crystal-v2", x, y, size, (ctx, px, py, s) =>
         {
-            DrawMatteIconPlate(ctx, px, py, s);
+            DrawCrystalModulePlate(ctx, px, py, s,
+                new Color4(0.14f, 0.22f, 0.38f, 0.88f),
+                new Color4(0.08f, 0.12f, 0.24f, 0.88f),
+                new Color4(0.04f, 0.07f, 0.15f, 0.92f),
+                new Color4(0.38f, 0.84f, 1.0f, 1f));
+
             float cx = px + s * 0.5f, cy = py + s * 0.5f;
             float rOuter = s * 0.32f;
             float rRoot = s * 0.23f;
@@ -1143,25 +1224,47 @@ public static class CrystalUIHelpers
                 sink.Close();
             }
 
-            ctx.FillGeometry(gearPath, GetCache(ctx).GetSolid(ctx, MatteGlyphPrimary));
-            ctx.FillEllipse(new Ellipse(new Vector2(cx, cy), s * 0.115f, s * 0.115f), GetCache(ctx).GetSolid(ctx, MattePlateFill));
+            DrawWithLinear2(ctx, new Color4(0.96f, 0.99f, 1f, 0.95f), new Color4(0.64f, 0.84f, 0.98f, 0.82f), 0f, 1f,
+                new Vector2(cx - rOuter, cy - rOuter), new Vector2(cx + rOuter, cy + rOuter),
+                brush => ctx.FillGeometry(gearPath, brush));
+            ctx.DrawGeometry(gearPath, GetCache(ctx).GetSolid(ctx, new Color4(1f, 1f, 1f, 0.90f)), Math.Max(1.1f, s * 0.018f));
+            ctx.FillEllipse(new Ellipse(new Vector2(cx, cy), s * 0.135f, s * 0.135f), GetCache(ctx).GetSolid(ctx, new Color4(0.07f, 0.13f, 0.26f, 0.94f)));
+            ctx.DrawEllipse(new Ellipse(new Vector2(cx, cy), s * 0.100f, s * 0.100f), GetCache(ctx).GetSolid(ctx, new Color4(0.42f, 0.86f, 1f, 0.95f)), Math.Max(1.4f, s * 0.030f));
         });
 
     public static void DrawLuxuryFolderStackIcon(ID2D1DeviceContext d2d, float x, float y, float size)
-        => DrawCachedLuxuryIcon(d2d, "folderstack-matte-v1", x, y, size, DrawLuxuryFolderStackIconCore);
+        => DrawCachedLuxuryIcon(d2d, "folderstack-crystal-v2", x, y, size, DrawLuxuryFolderStackIconCore);
 
     private static void DrawLuxuryFolderStackIconCore(ID2D1DeviceContext d2d, float x, float y, float size)
     {
-        DrawMatteIconPlate(d2d, x, y, size);
+        DrawCrystalModulePlate(d2d, x, y, size,
+            new Color4(0.18f, 0.52f, 0.96f, 0.88f),
+            new Color4(0.10f, 0.30f, 0.74f, 0.88f),
+            new Color4(0.06f, 0.14f, 0.42f, 0.92f),
+            new Color4(0.55f, 0.88f, 1f, 1f));
 
-        float fx = x + size * 0.19f;
-        float fy = y + size * 0.25f;
-        float fw = size * 0.62f;
-        float fh = size * 0.50f;
+        float fx = x + size * 0.16f;
+        float fy = y + size * 0.24f;
+        float fw = size * 0.68f;
+        float fh = size * 0.54f;
 
-        DrawRoundedRect(d2d, fx, fy, fw * 0.42f, fh * 0.24f, size * 0.04f, MatteGlyphMuted);
-        DrawRoundedRect(d2d, fx + fw * 0.08f, fy + fh * 0.09f, fw * 0.84f, fh * 0.26f, size * 0.035f, new Color4(0.62f, 0.67f, 0.74f, 1.0f));
-        DrawRoundedRect(d2d, fx, fy + fh * 0.22f, fw, fh * 0.76f, size * 0.06f, MatteGlyphPrimary);
+        FillRoundedRectLinearGradient(d2d, fx, fy, fw * 0.42f, fh * 0.26f, size * 0.05f,
+            new Color4(0.45f, 0.82f, 1f, 0.92f), new Color4(0.22f, 0.58f, 0.94f, 0.92f));
+        FillRoundedRectLinearGradient(d2d, fx, fy + fh * 0.12f, fw, fh * 0.84f, size * 0.07f,
+            new Color4(0.42f, 0.78f, 1f, 0.88f), new Color4(0.18f, 0.46f, 0.86f, 0.92f));
+
+        DrawRoundedRect(d2d, fx + fw * 0.10f, fy + fh * 0.06f, fw * 0.80f, fh * 0.34f, size * 0.04f,
+            new Color4(1f, 1f, 1f, 0.82f), new Color4(1f, 1f, 1f, 0.95f), 0.7f);
+        DrawRoundedRect(d2d, fx + fw * 0.16f, fy + fh * 0.12f, fw * 0.72f, fh * 0.34f, size * 0.04f,
+            new Color4(0.92f, 0.97f, 1f, 0.92f));
+
+        float pY = fy + fh * 0.24f;
+        float pH = fh * 0.74f;
+        DrawRoundedRect(d2d, fx, pY + 2f, fw, pH, size * 0.075f, new Color4(0f, 0f, 0f, 0.28f));
+        FillRoundedRectLinearGradient(d2d, fx, pY, fw, pH, size * 0.075f,
+            new Color4(0.68f, 0.94f, 1f, 0.92f), new Color4(0.24f, 0.62f, 0.96f, 0.92f));
+        DrawRoundedRectBevelBorder(d2d, fx, pY, fw, pH, size * 0.075f,
+            new Color4(1f, 1f, 1f, 0.92f), new Color4(1f, 1f, 1f, 0.26f), 0.95f);
     }
 
     // ---- Upgraded Precision Direct2D Vector Iconography ----

@@ -806,7 +806,7 @@ public sealed class DockAndGlassRegressionTests
     }
 
     [Fact]
-    public void DockSpecialButtons_UseSolidMatteDesignWithoutGoldOrHeavyTransparency()
+    public void DockSpecialButtons_UsePreCachedLiquidCrystalTilesWithZeroGoldAndSingleCapsule()
     {
         const int w = 360, h = 88;
         using var gpu = new GpuDeviceContext();
@@ -821,7 +821,7 @@ public sealed class DockAndGlassRegressionTests
         }
         gpu.UpdateFallbackBackdrop(grayBg, w, h);
 
-        // Single capsule shape guarantees zero multi-shape shader overhead on the Dock
+        // Single capsule shape avoids multi-shape SDF overhead on the Dock
         var shapes = new[] { new GlassShapeItem { X = 8, Y = 8, Width = 344, Height = 72, CornerRadius = 20, SquirclePower = 3.2f } };
 
         void DrawAllButtons(Vortice.Direct2D1.ID2D1DeviceContext d2d)
@@ -840,44 +840,55 @@ public sealed class DockAndGlassRegressionTests
         {
             int x0 = 18 + idx * 66 + 6;
             int y0 = 20 + 6;
+            double sumB = 0, sumR = 0;
+            int count = 0;
             for (int y = y0; y < y0 + 36; y++)
             {
                 for (int x = x0; x < x0 + 36; x++)
                 {
                     int p = (y * w + x) * 4;
                     int warmCast = pxGray[p + 2] - pxGray[p];
-                    Assert.True(warmCast <= 14, $"Matte button {idx} must not contain gold/warm fills (R={pxGray[p + 2]}, B={pxGray[p]}) at ({x},{y})");
-                    Assert.True(pxGray[p + 3] >= 250, $"Matte button {idx} interior should be solid opaque, got A={pxGray[p + 3]}");
-                }
-            }
-        }
-
-        // Solid matte buttons should isolate icon glyphs cleanly regardless of bright emerald backdrop bleed
-        byte[] emeraldBg = new byte[w * h * 4];
-        for (int i = 0; i < emeraldBg.Length; i += 4)
-        {
-            emeraldBg[i] = 40; emeraldBg[i + 1] = 225; emeraldBg[i + 2] = 40; emeraldBg[i + 3] = 255;
-        }
-        gpu.UpdateFallbackBackdrop(emeraldBg, w, h);
-        surface.RenderFrame(null, cfg, new Point(0, 0), new PointF(180, 44), shapes, 0f, true, DrawAllButtons);
-        byte[] pxEmerald = surface.CaptureOffscreenBgra();
-
-        for (int idx = 0; idx < 5; idx++)
-        {
-            int cx = 18 + idx * 66 + 24;
-            double diffSum = 0;
-            int count = 0;
-            for (int y = 26; y < 62; y++)
-            {
-                for (int x = cx - 16; x < cx + 16; x++)
-                {
-                    int p = (y * w + x) * 4;
-                    diffSum += Math.Abs(pxEmerald[p + 1] - pxGray[p + 1]);
+                    Assert.True(warmCast <= 14, $"Crystal tile {idx} must not contain antique gold cast (R={pxGray[p + 2]}, B={pxGray[p]}) at ({x},{y})");
+                    sumB += pxGray[p];
+                    sumR += pxGray[p + 2];
                     count++;
                 }
             }
-            double meanDelta = diffSum / count;
-            Assert.True(meanDelta <= 4.0, $"Solid matte button {idx} should not bleed backdrop colors, got G-delta={meanDelta:F2}");
+            Assert.True((sumB / count) >= (sumR / count) + 12.0, $"Liquid Crystal tile {idx} should render cool sapphire/ice tones rather than flat dark grey.");
         }
+    }
+
+    [Fact]
+    public void LiquidGlass_TransparentDwmMode_RendersMeniscusCatchlightsWithClearInterior()
+    {
+        using var gpu = new GpuDeviceContext();
+        using var surface = new LiquidGlassSurface(gpu, 0, 220, 120, transparentBackground: true);
+        var cfg = ConfigManager.CreateDefaults();
+        cfg.Glass.CaptureBackend = CaptureBackendMode.WallpaperComposited;
+        cfg.Glass.Transparency = 0.95f;
+        cfg.Glass.EdgeLighting = 1.0f;
+        cfg.Glass.ReflectionIntensity = 1.35f;
+
+        var shape = new[] { new GlassShapeItem { X = 16, Y = 14, Width = 188, Height = 92, CornerRadius = 22, SquirclePower = 3.2f } };
+        surface.RenderFrame(null, cfg, new Point(0, 0), new PointF(110, 60), shape, 0f, true, null);
+        byte[] px = surface.CaptureOffscreenBgra();
+
+        int centerIdx = (60 * 220 + 110) * 4;
+        int centerAlpha = px[centerIdx + 3];
+        Assert.InRange(centerAlpha, 1, 64);
+        double centerLum = (px[centerIdx] + px[centerIdx + 1] + px[centerIdx + 2]) / 3.0;
+
+        // Sample top curved crystal meniscus bevel right inside the upper lip (y = 15..16)
+        double topRimLum = 0;
+        int rimCount = 0;
+        for (int x = 60; x < 160; x++)
+        {
+            int p = (15 * 220 + x) * 4;
+            Assert.InRange((int)px[p + 2], 0, (int)px[p + 3]);
+            topRimLum += (px[p] + px[p + 1] + px[p + 2]) / 3.0;
+            rimCount++;
+        }
+        double meanRimLum = topRimLum / rimCount;
+        Assert.True(meanRimLum > centerLum + 35.0, $"Expected glowing 3D crystal meniscus rim highlight in DWM transparency mode (rim={meanRimLum:F1}, center={centerLum:F1}).");
     }
 }

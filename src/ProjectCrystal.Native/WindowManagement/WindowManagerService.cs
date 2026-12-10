@@ -457,6 +457,9 @@ public sealed class WindowManagerService
         }
     }
 
+    [ThreadStatic]
+    private static StringBuilder? t_fullscreenClsSb;
+
     public bool IsFullscreenApplicationActive(Rectangle monitorBounds)
     {
         try
@@ -473,7 +476,8 @@ public sealed class WindowManagerService
             Win32Interop.GetWindowThreadProcessId(fg, out uint pid);
             if (pid == _ownPid) return false;
 
-            var clsSb = new StringBuilder(64);
+            var clsSb = t_fullscreenClsSb ??= new StringBuilder(64);
+            clsSb.Clear();
             Win32Interop.GetClassName(fg, clsSb, clsSb.Capacity);
             string cls = clsSb.ToString();
             if (cls is "Progman" or "WorkerW" or "Shell_TrayWnd") return false;

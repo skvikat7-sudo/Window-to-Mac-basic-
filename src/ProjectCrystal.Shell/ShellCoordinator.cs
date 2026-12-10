@@ -111,6 +111,7 @@ public sealed class ShellCoordinator : IDisposable
     private volatile bool _forceTelemetryPoll;
     private int _pollCycleCount;
     private int _activeRenderIntervalMs;
+    private bool _highResTimerActive;
     private NetworkStatusInfo _lastNetStatus = new(false, false, false, false, "Checking...", "Offline", "-", 0, 0);
     private BluetoothStatusInfo _lastBtStatus = new(false, false, "Unavailable", 0);
     private BatteryStatusInfo _lastBatStatus = new(false, true, 100, -1, "AC Desktop");
@@ -588,6 +589,16 @@ public sealed class ShellCoordinator : IDisposable
         ApplyCaptureAffinityAll();
     }
 
+    private void SetHighResTimerActive(bool active)
+    {
+        if (active == _highResTimerActive) return;
+        _highResTimerActive = active;
+        if (active)
+            Win32Interop.timeBeginPeriod(1);
+        else
+            Win32Interop.timeEndPeriod(1);
+    }
+
     private void PollGlobalScreenEdges()
     {
         if (!Win32Interop.GetCursorPos(out var pt)) return;
@@ -595,25 +606,28 @@ public sealed class ShellCoordinator : IDisposable
         foreach (var mb in _menuBars) mb.PollEdgeTrigger(cursor);
         foreach (var d in _docks) d.PollEdgeTrigger(cursor);
 
-        if (_renderTimer.Enabled && _renderTimer.Interval > _activeRenderIntervalMs &&
-            (_menuBars.Any(m => m.Visible) || _docks.Any(d => d.Visible) || IsAnyMenuBarPopupOpen()))
-        {
-            _renderTimer.Interval = _activeRenderIntervalMs;
-        }
-
         var scr = Screen.FromPoint(cursor).Bounds;
         UpdateDragSnapBar(cursor, scr);
 
-        if (!_safeMode && !(_snapBar?.Visible ?? false) && !(_snipOverlay?.Visible ?? false)
+        var hc = _configMgr.Current.WindowManagement.HotCorners;
+        bool anyHotCornerConfigured = hc.TopLeft != HotCornerAction.None
+            || hc.TopRight != HotCornerAction.None
+            || hc.BottomLeft != HotCornerAction.None
+            || hc.BottomRight != HotCornerAction.None;
+        bool nearCorner = anyHotCornerConfigured
+            && (cursor.X <= scr.Left + 24 || cursor.X >= scr.Right - 24)
+            && (cursor.Y <= scr.Top + 24 || cursor.Y >= scr.Bottom - 24);
+
+        if (nearCorner && !_safeMode && !(_snapBar?.Visible ?? false) && !(_snipOverlay?.Visible ?? false)
             && !(_colorPicker?.Visible ?? false)
             && !IsAnyMenuBarPopupOpen() && !(_launcher?.Visible ?? false) && !(_expose?.Visible ?? false)
             && !_windowMgr.IsFullscreenApplicationActive(scr))
         {
-            var trig = _hotCorners.Evaluate(cursor, scr, _configMgr.Current.WindowManagement.HotCorners, DateTime.UtcNow);
+            var trig = _hotCorners.Evaluate(cursor, scr, hc, DateTime.UtcNow);
             if (trig != null)
                 ExecuteHotCornerAction(trig.Action, scr);
         }
-        else if (IsAnyMenuBarPopupOpen() || (_snipOverlay?.Visible ?? false) || (_colorPicker?.Visible ?? false))
+        else if (!nearCorner || IsAnyMenuBarPopupOpen() || (_snipOverlay?.Visible ?? false) || (_colorPicker?.Visible ?? false))
         {
             _hotCorners.Reset();
         }
@@ -805,7 +819,7 @@ public sealed class ShellCoordinator : IDisposable
             if (mb.Visible)
             {
                 barVisible = true;
-                anyAnimating |= mb.LastTickAnimated || _lastMediaStatus.IsPlaying;
+                anyAnimating |= mb.LastTickAnimated;
                 anyPointer |= mb.IsPointerInside;
             }
         }
@@ -865,6 +879,7 @@ public sealed class ShellCoordinator : IDisposable
             ? _activeRenderIntervalMs
             : (popupVisible ? 32 : ((barVisible || unoccludedWidget) ? 48 : 120));
         nextInterval = Math.Max(nextInterval, _activeRenderIntervalMs);
+        SetHighResTimerActive(anyAnimating || anyPointer || interactivePopupOpen);
         if (_renderTimer.Enabled && _renderTimer.Interval != nextInterval)
             _renderTimer.Interval = nextInterval;
     }
@@ -3061,6 +3076,7 @@ public sealed class ShellCoordinator : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        SetHighResTimerActive(false);
 
         _renderTimer.Stop();
         _edgeSensorTimer.Stop();

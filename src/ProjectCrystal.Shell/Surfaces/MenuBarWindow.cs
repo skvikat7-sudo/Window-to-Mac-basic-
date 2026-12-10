@@ -314,7 +314,7 @@ public sealed class MenuBarWindow : GlassWindowBase
         {
             _mediaPulseSec += dtSeconds;
             _mediaPulseAccum += dtSeconds;
-            if (_mediaPulseAccum >= 0.055f)
+            if (_mediaPulseAccum >= 0.14f)
             {
                 _mediaPulseAccum = 0f;
                 moving = true;
