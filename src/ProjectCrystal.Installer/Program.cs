@@ -82,12 +82,14 @@ internal static class Program
             progress?.Report($"Installing with the {calibration.Quality} profile…");
             StopRunningCrystal(installDir);
             Directory.CreateDirectory(installDir);
+            foreach (string existingFile in files)
+                ClearReadOnlyIfPresent(existingFile);
             archive.ExtractToDirectory(installDir, overwriteFiles: true);
 
             string selfExe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "ProjectCrystalSetup.exe");
             string uninstallerPath = Path.Combine(installDir, "Uninstall.exe");
             if (!string.Equals(selfExe, uninstallerPath, StringComparison.OrdinalIgnoreCase) && File.Exists(selfExe))
-                File.Copy(selfExe, uninstallerPath, overwrite: true);
+                CopyFileOverwritingReadOnly(selfExe, uninstallerPath);
 
             string appExe = Path.Combine(installDir, "ProjectCrystal.exe");
             Directory.CreateDirectory(StartMenuFolder);
@@ -210,11 +212,11 @@ internal static class Program
                     ?? throw new InvalidOperationException("Embedded uninstall inventory is missing.");
                 using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
                 foreach (string file in GetPayloadFiles(archive, installDir))
-                    File.Delete(file);
+                    DeleteFileIfPresent(file);
                 string selfExe = Environment.ProcessPath ?? "";
                 string leftover = Path.Combine(installDir, "Uninstall.exe");
                 if (!string.Equals(selfExe, leftover, StringComparison.OrdinalIgnoreCase))
-                    File.Delete(leftover);
+                    DeleteFileIfPresent(leftover);
             }
 
             summary = "Uninstall completed. Verify Windows desktop recovery; the running uninstaller may remain for manual removal.";
@@ -257,15 +259,43 @@ internal static class Program
         return actual;
     }
 
+    internal static void ClearReadOnlyIfPresent(string path)
+    {
+        if (!File.Exists(path)) return;
+        FileAttributes attrs = File.GetAttributes(path);
+        if ((attrs & FileAttributes.ReadOnly) != 0)
+            File.SetAttributes(path, attrs & ~FileAttributes.ReadOnly);
+    }
+
+    internal static void CopyFileOverwritingReadOnly(string sourcePath, string destinationPath)
+    {
+        ClearReadOnlyIfPresent(destinationPath);
+        File.Copy(sourcePath, destinationPath, overwrite: true);
+        ClearReadOnlyIfPresent(destinationPath);
+    }
+
+    internal static void DeleteFileIfPresent(string path)
+    {
+        if (!File.Exists(path)) return;
+        ClearReadOnlyIfPresent(path);
+        File.Delete(path);
+    }
+
     private static void StopRunningCrystal(string installDir)
     {
         string exe = Path.Combine(installDir, "ProjectCrystal.exe");
-        // Stop the existing shell before recovery so it cannot re-hide the taskbar.
-        foreach (var proc in Process.GetProcessesByName("ProjectCrystal"))
+        string uninstaller = Path.Combine(installDir, "Uninstall.exe");
+        // Stop existing shell or stale uninstaller processes in the target directory before overwriting.
+        foreach (var proc in Process.GetProcessesByName("ProjectCrystal").Concat(Process.GetProcessesByName("Uninstall")))
         {
             using (proc)
             {
-                if (!string.Equals(proc.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase)) continue;
+                if (proc.Id == Environment.ProcessId) continue;
+                string? procFile = null;
+                try { procFile = proc.MainModule?.FileName; } catch { }
+                if (!string.Equals(procFile, exe, StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(procFile, uninstaller, StringComparison.OrdinalIgnoreCase))
+                    continue;
                 if (!proc.HasExited)
                 {
                     proc.Kill();

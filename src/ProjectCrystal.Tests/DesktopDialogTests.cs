@@ -38,6 +38,41 @@ public sealed class DesktopDialogTests
         if (error != null) ExceptionDispatchInfo.Capture(error).Throw();
     }
 
+    [Fact]
+    public void InstallerFileHelpers_OverwriteAndDeleteReadOnlyDestinationCleanly()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"pc_ro_inst_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string src = Path.Combine(dir, "ProjectCrystalSetup.exe");
+            string dst = Path.Combine(dir, "Uninstall.exe");
+            File.WriteAllText(src, "new-binary");
+            File.WriteAllText(dst, "old-readonly-binary");
+            File.SetAttributes(src, FileAttributes.ReadOnly);
+            File.SetAttributes(dst, FileAttributes.ReadOnly);
+
+            ProjectCrystal.Installer.Program.CopyFileOverwritingReadOnly(src, dst);
+
+            Assert.Equal("new-binary", File.ReadAllText(dst));
+            Assert.False(File.GetAttributes(dst).HasFlag(FileAttributes.ReadOnly));
+
+            File.SetAttributes(dst, FileAttributes.ReadOnly);
+            ProjectCrystal.Installer.Program.DeleteFileIfPresent(dst);
+            Assert.False(File.Exists(dst));
+        }
+        finally
+        {
+            try
+            {
+                foreach (var f in Directory.GetFiles(dir))
+                    File.SetAttributes(f, FileAttributes.Normal);
+                Directory.Delete(dir, true);
+            }
+            catch { }
+        }
+    }
+
     private static void SavePreview(Form form, string name)
     {
         var dir = Environment.GetEnvironmentVariable("CRYSTAL_UI_PROOFS");
