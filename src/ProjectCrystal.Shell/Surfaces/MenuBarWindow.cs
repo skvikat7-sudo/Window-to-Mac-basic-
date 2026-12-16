@@ -272,6 +272,9 @@ public sealed class MenuBarWindow : GlassWindowBase
         }
     }
 
+    protected override double PassiveBackdropMinIntervalMs =>
+        IsMouseInside ? 28.0 : 250.0;
+
     protected override bool StepAnimations(float dtSeconds)
     {
         bool moving = false;

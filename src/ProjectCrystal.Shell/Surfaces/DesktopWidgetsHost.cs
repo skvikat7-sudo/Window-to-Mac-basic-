@@ -93,17 +93,17 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
 
     public bool IsWidgetOccluded { get; internal set; }
     public bool HasFastMotion => Visible && !IsWidgetOccluded && !_host.IsOccluded &&
-        (IsPointerInside || LastTickAnimated || (_placement.Kind == WidgetKind.Media && _host.Media.HasSession && _host.Media.IsPlaying));
+        (IsPointerInside || LastTickAnimated);
 
     protected override double PassiveBackdropMinIntervalMs =>
-        (_host.IsOccluded || IsWidgetOccluded) ? 1500.0 : (IsMouseInside ? 42.0 : 240.0);
+        (_host.IsOccluded || IsWidgetOccluded) ? 1500.0 : (IsMouseInside ? 42.0 : 320.0);
 
     protected override bool StepAnimations(float dtSeconds)
     {
         if (_placement.Kind == WidgetKind.Clock && Visible && !_host.IsOccluded && !IsWidgetOccluded && !ShouldReduceMotion())
         {
             _clockPulseAccum += dtSeconds;
-            if (_clockPulseAccum >= 0.25f)
+            if (_clockPulseAccum >= 1.0f)
             {
                 _clockPulseAccum = 0f;
                 return true;
@@ -112,7 +112,7 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
         if (_placement.Kind == WidgetKind.Media && Visible && !_host.IsOccluded && !IsWidgetOccluded && _host.Media.HasSession && _host.Media.IsPlaying && !ShouldReduceMotion())
         {
             _mediaPulseAccum += dtSeconds;
-            if (_mediaPulseAccum >= 0.065f)
+            if (_mediaPulseAccum >= 0.14f)
             {
                 _mediaPulseAccum = 0f;
                 return true;

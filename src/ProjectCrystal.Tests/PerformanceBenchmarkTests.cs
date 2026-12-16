@@ -98,4 +98,34 @@ public sealed class PerformanceBenchmarkTests
         foreach (var w in cfg.Widgets.Items.Where(w => w.Kind is WidgetKind.Telemetry or WidgetKind.Weather))
             Assert.False(w.Enabled);
     }
+
+    [Fact]
+    public void DeviceCalibration_And_AutoTuneReport_CapDesktopCaptureRateToPreventGpuChurn()
+    {
+        var ultraHw = HardwareInspector.Inspect("Test Discrete GPU", 4096, 1920, 1080, 120) with
+        {
+            LogicalProcessors = 12,
+            TotalRamGb = 16.0
+        };
+        var cfg = ConfigManager.CreateDefaults();
+
+        var fastCal = DeviceCalibration.Select(ultraHw, 1.5, 2.5, false);
+        Assert.Equal(QualityPreset.Ultra, fastCal.Quality);
+        fastCal.ApplyTo(cfg);
+        Assert.Equal(30, cfg.Performance.CaptureRateFps);
+        Assert.Equal(cfg.Performance.CaptureRateFps, new AutoTuneReport(ultraHw, fastCal).SelectedCaptureFps);
+
+        var balancedHw = ultraHw with { LogicalProcessors = 8, TotalRamGb = 8.0, GpuDedicatedOrAdapterMb = 512 };
+        var balCal = DeviceCalibration.Select(balancedHw, 5.0, 8.0, false);
+        Assert.Equal(QualityPreset.Balanced, balCal.Quality);
+        balCal.ApplyTo(cfg);
+        Assert.Equal(24, cfg.Performance.CaptureRateFps);
+        Assert.Equal(cfg.Performance.CaptureRateFps, new AutoTuneReport(balancedHw, balCal).SelectedCaptureFps);
+
+        var ecoCal = DeviceCalibration.Select(ultraHw, 16.0, 22.0, true);
+        Assert.Equal(QualityPreset.Eco, ecoCal.Quality);
+        ecoCal.ApplyTo(cfg);
+        Assert.Equal(20, cfg.Performance.CaptureRateFps);
+        Assert.Equal(cfg.Performance.CaptureRateFps, new AutoTuneReport(ultraHw, ecoCal).SelectedCaptureFps);
+    }
 }

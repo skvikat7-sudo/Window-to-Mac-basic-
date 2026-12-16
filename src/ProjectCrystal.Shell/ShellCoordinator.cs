@@ -112,6 +112,9 @@ public sealed class ShellCoordinator : IDisposable
     private int _pollCycleCount;
     private int _activeRenderIntervalMs;
     private bool _highResTimerActive;
+    private Rectangle _cachedEdgeScreenBounds;
+    private DateTime _lastInteractiveGlassUtc = DateTime.UtcNow;
+    private bool _wasIdleCapturePaused;
     private NetworkStatusInfo _lastNetStatus = new(false, false, false, false, "Checking...", "Offline", "-", 0, 0);
     private BluetoothStatusInfo _lastBtStatus = new(false, false, "Unavailable", 0);
     private BatteryStatusInfo _lastBatStatus = new(false, true, 100, -1, "AC Desktop");
@@ -606,7 +609,9 @@ public sealed class ShellCoordinator : IDisposable
         foreach (var mb in _menuBars) mb.PollEdgeTrigger(cursor);
         foreach (var d in _docks) d.PollEdgeTrigger(cursor);
 
-        var scr = Screen.FromPoint(cursor).Bounds;
+        var scr = _cachedEdgeScreenBounds.Contains(cursor)
+            ? _cachedEdgeScreenBounds
+            : (_cachedEdgeScreenBounds = Screen.FromPoint(cursor).Bounds);
         UpdateDragSnapBar(cursor, scr);
 
         var hc = _configMgr.Current.WindowManagement.HotCorners;
@@ -709,9 +714,9 @@ public sealed class ShellCoordinator : IDisposable
         var q = perf.Quality == QualityPreset.Auto ? _hardware.RecommendedQuality : perf.Quality;
         return q switch
         {
-            QualityPreset.Eco => Math.Min(perf.CaptureRateFps, 20),
-            QualityPreset.Balanced => Math.Min(perf.CaptureRateFps, 30),
-            _ => perf.CaptureRateFps
+            QualityPreset.Eco => Math.Min(perf.CaptureRateFps, 15),
+            QualityPreset.Balanced => Math.Min(perf.CaptureRateFps, 24),
+            _ => Math.Min(perf.CaptureRateFps, 30)
         };
     }
 
@@ -809,6 +814,7 @@ public sealed class ShellCoordinator : IDisposable
     {
         bool anyRendered = false;
         bool barVisible = false;
+        bool dockVisible = false;
         bool popupVisible = false;
         bool anyAnimating = false;
         bool anyPointer = false;
@@ -829,6 +835,7 @@ public sealed class ShellCoordinator : IDisposable
             if (d.Visible)
             {
                 barVisible = true;
+                dockVisible = true;
                 anyAnimating |= d.LastTickAnimated;
                 anyPointer |= d.IsPointerInside;
             }
@@ -867,7 +874,14 @@ public sealed class ShellCoordinator : IDisposable
         }
 
         bool unoccludedWidget = _widgetsHost?.HasVisibleUnoccludedWidget ?? false;
-        _backdrop.SetIdleCapturePaused(!(barVisible || popupVisible || unoccludedWidget));
+        bool needsLiveCapture = dockVisible || popupVisible || anyAnimating || anyPointer;
+        if (needsLiveCapture)
+            _lastInteractiveGlassUtc = DateTime.UtcNow;
+        bool idlePauseCapture = !needsLiveCapture && (DateTime.UtcNow - _lastInteractiveGlassUtc).TotalMilliseconds > 650;
+        _backdrop.SetIdleCapturePaused(idlePauseCapture);
+        if (idlePauseCapture && !_wasIdleCapturePaused)
+            _gpu.TrimGraphicsMemory();
+        _wasIdleCapturePaused = idlePauseCapture;
 
         bool interactivePopupOpen = (_launcher?.Visible ?? false)
             || (_snipOverlay?.Visible ?? false)
@@ -877,7 +891,7 @@ public sealed class ShellCoordinator : IDisposable
 
         int nextInterval = (anyAnimating || anyPointer || interactivePopupOpen)
             ? _activeRenderIntervalMs
-            : (popupVisible ? 32 : ((barVisible || unoccludedWidget) ? 48 : 120));
+            : (popupVisible ? 32 : ((barVisible || unoccludedWidget) ? 100 : 120));
         nextInterval = Math.Max(nextInterval, _activeRenderIntervalMs);
         SetHighResTimerActive(anyAnimating || anyPointer || interactivePopupOpen);
         if (_renderTimer.Enabled && _renderTimer.Interval != nextInterval)
@@ -2006,24 +2020,31 @@ public sealed class ShellCoordinator : IDisposable
 
         TrackHiddenWindow(hwnd, prevExStyle, usedDwmCloak, failsafeMs: 2600);
         Win32Interop.ShowWindow(hwnd, Win32Interop.SW_RESTORE);
-        _ = Task.Delay(55).ContinueWith(_ =>
+        _ = Task.Run(async () =>
         {
-            if (_uiMarshaler.IsDisposed) return;
+            await Task.Delay(55).ConfigureAwait(false);
+            if (_disposed || _uiMarshaler.IsDisposed)
+                return;
+
+            // Execute slow GDI PrintWindow off the UI thread so Genie animations and mouse input never stall.
+            var snap = Win32Interop.IsWindow(hwnd)
+                ? WindowSnapshotService.CaptureWindow(hwnd, allowScreenFallback: false)
+                : null;
+            if (snap != null && WindowSnapshotService.TryGetRenderBounds(hwnd, out var liveBounds))
+                snap = AlignSnapshotBoundsToMonitor(snap, liveBounds);
+
+            if (_disposed || _uiMarshaler.IsDisposed) return;
             _uiMarshaler.BeginInvoke(() =>
             {
-                if (!Win32Interop.IsWindow(hwnd))
+                if (_disposed || !Win32Interop.IsWindow(hwnd))
                 {
                     _pendingRestoreHwnds.Remove(hwnd);
                     _hiddenTempWindows.Remove(hwnd);
                     return;
                 }
 
-                var snap = WindowSnapshotService.CaptureWindow(hwnd, allowScreenFallback: false);
                 if (snap != null)
                 {
-                    if (WindowSnapshotService.TryGetRenderBounds(hwnd, out var liveBounds))
-                        snap = AlignSnapshotBoundsToMonitor(snap, liveBounds);
-
                     CrystalLogger.Info("Genie", $"Restore (uncached PrintWindow) hwnd=0x{hwnd:X} bounds={snap.ScreenBounds} target={fallbackIconRect}");
                     _genieOverlay.PlayGenieEmerge(
                         snap,

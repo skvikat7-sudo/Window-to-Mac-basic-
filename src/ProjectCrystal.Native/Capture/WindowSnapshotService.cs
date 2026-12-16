@@ -18,7 +18,7 @@ public sealed record WindowSnapshot(
 
 public static class WindowSnapshotService
 {
-    private const int MaxCachedSnapshots = 3;
+    private const int MaxCachedSnapshots = 8;
     private static readonly ConcurrentDictionary<nint, WindowSnapshot> _cache = new();
 
     public static WindowSnapshot? GetCached(nint hwnd, TimeSpan maxAge)

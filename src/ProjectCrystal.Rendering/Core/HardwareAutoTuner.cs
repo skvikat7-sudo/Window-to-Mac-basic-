@@ -14,7 +14,7 @@ public sealed record AutoTuneReport(HardwareProfile Profile, DeviceCalibration R
     public double P95GlassFrameMs => Result.P95Ms;
     public QualityPreset SelectedQuality => Result.Quality;
     public int SelectedTargetFps => Result.TargetFps;
-    public int SelectedCaptureFps => Result.Quality switch { QualityPreset.Ultra => 60, QualityPreset.Balanced => 30, _ => 20 };
+    public int SelectedCaptureFps => Result.Quality switch { QualityPreset.Ultra => 30, QualityPreset.Balanced => 24, _ => 20 };
     public string FormatReadableSummary() =>
         $"{Profile.GpuName} · {Profile.PrimaryWidth} × {Profile.PrimaryHeight} at {Profile.RefreshRateHz} Hz\n" +
         $"Dock and panel frame time (60 samples): median {Result.MedianMs:F2} ms, p95 {Result.P95Ms:F2} ms\n" +

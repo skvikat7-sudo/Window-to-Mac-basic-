@@ -37,7 +37,7 @@ public sealed record DeviceCalibration(string Adapter, int RefreshHz, int Displa
         var settings = config.Performance;
         settings.Quality = Quality;
         settings.TargetFps = TargetFps;
-        settings.CaptureRateFps = Quality switch { QualityPreset.Ultra => 60, QualityPreset.Balanced => 30, _ => 20 };
+        settings.CaptureRateFps = Quality switch { QualityPreset.Ultra => 30, QualityPreset.Balanced => 24, _ => 20 };
         settings.PauseWhenIdle = true;
         settings.PauseWhenFullscreenGame = true;
         settings.HasCompletedAutoTune = true;

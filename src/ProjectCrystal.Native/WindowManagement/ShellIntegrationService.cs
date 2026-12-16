@@ -315,18 +315,18 @@ public sealed class ShellIntegrationService
         {
             // Throttle taskbar re-hiding so Windows 11 Explorer notifications/focus transitions cannot trigger a DWM/CPU fight loop
             long nowMs = Environment.TickCount64;
-            long minCooldownMs = _rehideStreak >= 5 ? 10000 : 1500;
+            long minCooldownMs = _rehideStreak >= 3 ? 15000 : 5000;
             if (nowMs - _lastRehideTickMs < minCooldownMs)
                 return;
 
             _lastRehideTickMs = nowMs;
             _rehideStreak++;
             SetAllTaskbarWindowsVisible(false);
-            _workAreaFixCount = 0;
             if (!_loggedTaskbarRehideOnce)
             {
                 _loggedTaskbarRehideOnce = true;
-                CrystalLogger.Info("Shell", "Taskbar reappeared; re-hiding and resetting work-area fix pass.");
+                _workAreaFixCount = 0;
+                CrystalLogger.Info("Shell", "Taskbar reappeared; re-hiding and checking work area.");
             }
             else
             {
