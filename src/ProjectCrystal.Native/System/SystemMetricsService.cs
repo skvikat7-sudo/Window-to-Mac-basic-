@@ -18,6 +18,8 @@ public sealed class SystemMetricsService
     private DateTime _prevNetTime = DateTime.MinValue;
 
     private uint[] _pidBuffer = new uint[1024];
+    private int _cachedProcessCount;
+    private DateTime _lastProcessCountUtc = DateTime.MinValue;
     private IReadOnlyList<DriveUsageInfo> _cachedDrives = Array.Empty<DriveUsageInfo>();
     private DateTime _lastDrivesSampleUtc = DateTime.MinValue;
 
@@ -30,7 +32,7 @@ public sealed class SystemMetricsService
         var (ramUsedGb, ramTotalGb, ramPct) = SampleMemory();
         var (downKbps, upKbps) = SampleNetworkKbps();
         var drives = SampleDrivesCached();
-        int procCount = SampleProcessCount();
+        int procCount = SampleProcessCountCached();
         var uptime = TimeSpan.FromMilliseconds(Environment.TickCount64);
 
         return new SystemMetricsSnapshot(
@@ -43,6 +45,17 @@ public sealed class SystemMetricsService
             drives,
             procCount,
             uptime);
+    }
+
+    private int SampleProcessCountCached()
+    {
+        var now = DateTime.UtcNow;
+        if (_cachedProcessCount == 0 || (now - _lastProcessCountUtc).TotalSeconds >= 8.0)
+        {
+            _cachedProcessCount = SampleProcessCount();
+            _lastProcessCountUtc = now;
+        }
+        return _cachedProcessCount;
     }
 
     private int SampleProcessCount()

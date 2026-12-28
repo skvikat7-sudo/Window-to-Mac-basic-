@@ -272,8 +272,13 @@ public sealed class MenuBarWindow : GlassWindowBase
         }
     }
 
+    private bool _lastStepHadActiveMotion;
+
     protected override double PassiveBackdropMinIntervalMs =>
         IsMouseInside ? 28.0 : 250.0;
+
+    public override bool KeepsHighFreqRenderAlive =>
+        Visible && (LastPanelMotionActive || _lastStepHadActiveMotion || IsMouseInside);
 
     protected override bool StepAnimations(float dtSeconds)
     {
@@ -288,6 +293,7 @@ public sealed class MenuBarWindow : GlassWindowBase
         if (!_wantVisible && Config.MenuBar.AutoHide && _revealSlide.Value <= hiddenY + 1.5f && Visible)
         {
             // Fully hide HWND so ZERO pixels overlap application title bars or close/min/max controls!
+            _lastStepHadActiveMotion = false;
             Hide();
             return false;
         }
@@ -312,12 +318,13 @@ public sealed class MenuBarWindow : GlassWindowBase
         moving |= _hoverPillX.Step(dtSeconds, 540f, 34f, instant);
         moving |= _hoverPillW.Step(dtSeconds, 540f, 34f, instant);
         moving |= _hoverPillAlpha.Step(dtSeconds, 480f, 32f, instant);
+        _lastStepHadActiveMotion = moving;
 
         if (Visible && _media.HasSession && _media.IsPlaying && !instant)
         {
             _mediaPulseSec += dtSeconds;
             _mediaPulseAccum += dtSeconds;
-            if (_mediaPulseAccum >= 0.14f)
+            if (_mediaPulseAccum >= 0.25f)
             {
                 _mediaPulseAccum = 0f;
                 moving = true;

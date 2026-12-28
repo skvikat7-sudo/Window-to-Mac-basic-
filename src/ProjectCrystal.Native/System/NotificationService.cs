@@ -9,8 +9,10 @@ public sealed class NotificationService
 {
     private UserNotificationListener? _listener;
     private readonly List<NotificationItem> _items = new();
+    private readonly Dictionary<uint, NotificationItem> _parsedCache = new();
     private readonly HashSet<uint> _locallyDismissed = new();
     private int _refreshing;
+    private long _lastEventRefreshTickMs;
 
     public bool IsSupportedAndAllowed { get; private set; }
     public string StatusNote { get; private set; } = "Not initialized";
@@ -28,7 +30,7 @@ public sealed class NotificationService
             {
                 try { _listener.NotificationChanged += OnPlatformNotificationChanged; }
                 catch { /* Unpackaged Win32 apps fall back to periodic polling in ShellCoordinator */ }
-                await RefreshAsync();
+                await RefreshAsync().ConfigureAwait(false);
             }
             CrystalLogger.Info("Notifications", $"{StatusNote} ({_items.Count} active)");
         }
@@ -42,60 +44,109 @@ public sealed class NotificationService
 
     private void OnPlatformNotificationChanged(UserNotificationListener sender, UserNotificationChangedEventArgs args)
     {
+        long nowMs = Environment.TickCount64;
+        long prev = Interlocked.Read(ref _lastEventRefreshTickMs);
+        if (nowMs - prev < 700) return;
+        Interlocked.Exchange(ref _lastEventRefreshTickMs, nowMs);
         _ = RefreshAsync();
     }
 
     public async Task RefreshAsync()
     {
-        if (!IsSupportedAndAllowed || _listener is null) return;
+        var listener = _listener;
+        if (!IsSupportedAndAllowed || listener is null) return;
         if (Interlocked.Exchange(ref _refreshing, 1) == 1) return;
         try
         {
-            var platformNotifs = await _listener.GetNotificationsAsync(NotificationKinds.Toast);
-            var list = new List<NotificationItem>();
-
-            foreach (var n in platformNotifs)
+            // Keep WinRT notification enumeration and COM property parsing strictly off the UI thread.
+            bool changed = await Task.Run(async () =>
             {
-                bool dismissed;
-                lock (_items) dismissed = _locallyDismissed.Contains(n.Id);
-                if (dismissed) continue;
-                string appName = n.AppInfo?.DisplayInfo?.DisplayName ?? "Windows";
-                string appId = n.AppInfo?.AppUserModelId ?? "windows";
+                var platformNotifs = await listener.GetNotificationsAsync(NotificationKinds.Toast);
+                var list = new List<NotificationItem>(platformNotifs.Count);
+                var activeIds = new HashSet<uint>(platformNotifs.Count);
 
-                string title = "";
-                string body = "";
-                try
+                foreach (var n in platformNotifs)
                 {
-                    var binding = n.Notification?.Visual?.GetBinding(KnownNotificationBindings.ToastGeneric);
-                    if (binding != null)
+                    activeIds.Add(n.Id);
+                    bool dismissed;
+                    NotificationItem? cached;
+                    lock (_items)
                     {
-                        var textElements = binding.GetTextElements();
-                        title = textElements.ElementAtOrDefault(0)?.Text ?? "";
-                        body = string.Join(" — ", textElements.Skip(1).Select(t => t.Text).Where(s => !string.IsNullOrWhiteSpace(s)));
+                        dismissed = _locallyDismissed.Contains(n.Id);
+                        _parsedCache.TryGetValue(n.Id, out cached);
                     }
+                    if (dismissed) continue;
+
+                    if (cached != null)
+                    {
+                        list.Add(cached);
+                        continue;
+                    }
+
+                    string appName = n.AppInfo?.DisplayInfo?.DisplayName ?? "Windows";
+                    string appId = n.AppInfo?.AppUserModelId ?? "windows";
+
+                    string title = "";
+                    string body = "";
+                    try
+                    {
+                        var binding = n.Notification?.Visual?.GetBinding(KnownNotificationBindings.ToastGeneric);
+                        if (binding != null)
+                        {
+                            var textElements = binding.GetTextElements();
+                            title = textElements.ElementAtOrDefault(0)?.Text ?? "";
+                            body = string.Join(" — ", textElements.Skip(1).Select(t => t.Text).Where(s => !string.IsNullOrWhiteSpace(s)));
+                        }
+                    }
+                    catch { }
+
+                    if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(body))
+                        title = appName;
+
+                    var parsed = new NotificationItem(
+                        Id: $"win-{n.Id}",
+                        PlatformId: n.Id,
+                        AppName: appName,
+                        AppId: appId,
+                        Title: title,
+                        Body: body,
+                        Timestamp: n.CreationTime);
+
+                    lock (_items) _parsedCache[n.Id] = parsed;
+                    list.Add(parsed);
                 }
-                catch { }
 
-                if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(body))
-                    title = appName;
+                list.Sort((a, b) => b.Timestamp.CompareTo(a.Timestamp));
+                lock (_items)
+                {
+                    if (_parsedCache.Count > activeIds.Count)
+                    {
+                        foreach (uint staleId in _parsedCache.Keys.Where(id => !activeIds.Contains(id)).ToArray())
+                            _parsedCache.Remove(staleId);
+                    }
 
-                list.Add(new NotificationItem(
-                    Id: $"win-{n.Id}",
-                    PlatformId: n.Id,
-                    AppName: appName,
-                    AppId: appId,
-                    Title: title,
-                    Body: body,
-                    Timestamp: n.CreationTime));
-            }
+                    bool isSame = _items.Count == list.Count;
+                    if (isSame)
+                    {
+                        for (int i = 0; i < list.Count; i++)
+                        {
+                            if (_items[i].PlatformId != list[i].PlatformId || _items[i].Title != list[i].Title || _items[i].Body != list[i].Body)
+                            {
+                                isSame = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (isSame) return false;
 
-            list.Sort((a, b) => b.Timestamp.CompareTo(a.Timestamp));
-            lock (_items)
-            {
-                _items.Clear();
-                _items.AddRange(list);
-            }
-            NotificationsChanged?.Invoke();
+                    _items.Clear();
+                    _items.AddRange(list);
+                    return true;
+                }
+            }).ConfigureAwait(false);
+
+            if (changed)
+                NotificationsChanged?.Invoke();
         }
         catch (Exception ex)
         {

@@ -128,4 +128,27 @@ public sealed class PerformanceBenchmarkTests
         Assert.Equal(20, cfg.Performance.CaptureRateFps);
         Assert.Equal(cfg.Performance.CaptureRateFps, new AutoTuneReport(ultraHw, ecoCal).SelectedCaptureFps);
     }
+
+    [Fact]
+    public async Task NotificationService_And_WgcIdlePause_DoNotTriggerSpuriousUpdates()
+    {
+        var notif = new ProjectCrystal.Native.System.NotificationService();
+        int changedCount = 0;
+        notif.NotificationsChanged += () => Interlocked.Increment(ref changedCount);
+        await notif.InitializeAsync();
+        int afterInit = Volatile.Read(ref changedCount);
+        await notif.RefreshAsync();
+        Assert.Equal(afterInit, Volatile.Read(ref changedCount));
+
+        using var gpu = new GpuDeviceContext();
+        using var wgc = new ProjectCrystal.Native.Capture.WgcDesktopCaptureService(gpu.D3DDevice, gpu.D3DContext, 0, gpu.DeviceLock);
+        byte[] bg = new byte[64 * 64 * 4];
+        wgc.UploadStaticBgraBackdrop(bg, 64, 64);
+        long seqBefore = wgc.FrameSequence;
+        wgc.SetIdleCapturePaused(true);
+        wgc.SetIdleCapturePaused(false);
+        wgc.RequestRefreshIfStale(120);
+        Assert.True(wgc.HasValidCaptureFrame);
+        Assert.Equal(seqBefore, wgc.FrameSequence);
+    }
 }

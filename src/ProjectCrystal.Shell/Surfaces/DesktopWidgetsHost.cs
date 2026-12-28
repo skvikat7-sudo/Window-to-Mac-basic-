@@ -93,7 +93,9 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
 
     public bool IsWidgetOccluded { get; internal set; }
     public bool HasFastMotion => Visible && !IsWidgetOccluded && !_host.IsOccluded &&
-        (IsPointerInside || LastTickAnimated);
+        (IsPointerInside || LastPanelMotionActive);
+
+    public override bool KeepsHighFreqRenderAlive => HasFastMotion;
 
     protected override double PassiveBackdropMinIntervalMs =>
         (_host.IsOccluded || IsWidgetOccluded) ? 1500.0 : (IsMouseInside ? 42.0 : 320.0);
@@ -112,7 +114,7 @@ public sealed class DesktopWidgetWindow : GlassWindowBase
         if (_placement.Kind == WidgetKind.Media && Visible && !_host.IsOccluded && !IsWidgetOccluded && _host.Media.HasSession && _host.Media.IsPlaying && !ShouldReduceMotion())
         {
             _mediaPulseAccum += dtSeconds;
-            if (_mediaPulseAccum >= 0.14f)
+            if (_mediaPulseAccum >= 0.35f)
             {
                 _mediaPulseAccum = 0f;
                 return true;

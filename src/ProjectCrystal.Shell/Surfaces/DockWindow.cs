@@ -507,7 +507,7 @@ public sealed class DockWindow : GlassWindowBase
     }
 
     protected override double PassiveBackdropMinIntervalMs =>
-        IsMouseInside ? 16.0 : 28.0;
+        IsMouseInside ? 16.0 : 110.0;
 
     private void RevealNow()
     {
@@ -1059,7 +1059,8 @@ public sealed class DockWindow : GlassWindowBase
                 }
             }
         }
-        MarkDirty();
+        if (_isDragging)
+            MarkDirty();
     }
 
     private void OnDockMouseUp(object? sender, MouseEventArgs e)

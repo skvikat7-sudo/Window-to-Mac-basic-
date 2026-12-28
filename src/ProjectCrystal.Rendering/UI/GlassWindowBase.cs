@@ -170,6 +170,8 @@ public abstract class GlassWindowBase : Form
     protected virtual bool ReleaseSurfaceWhenHidden => false;
     public bool IsPointerInside => _isMouseInside;
     public bool LastTickAnimated { get; private set; }
+    protected bool LastPanelMotionActive { get; private set; }
+    public virtual bool KeepsHighFreqRenderAlive => LastTickAnimated;
 
     /// <summary>
     /// Renders Frame 1 into the DirectComposition swap chain while still hidden so
@@ -333,8 +335,9 @@ public abstract class GlassWindowBase : Form
             }
         }
 
-        bool animActive = PanelMotion.Step(dt, Config.Glass.AnimationSpeed, ShouldReduceMotion());
-        animActive |= StepAnimations(dt);
+        bool panelMoving = PanelMotion.Step(dt, Config.Glass.AnimationSpeed, ShouldReduceMotion());
+        LastPanelMotionActive = panelMoving;
+        bool animActive = panelMoving | StepAnimations(dt);
         LastTickAnimated = animActive;
         long seq = _backdrop?.FrameSequence ?? 0;
         bool backdropChanged = seq != _lastBackdropSeq;

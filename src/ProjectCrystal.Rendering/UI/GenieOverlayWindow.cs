@@ -78,6 +78,7 @@ public sealed class GenieOverlayWindow : Form
     private volatile nint _cachedHandle;
     private int _vblankPosted;
     private long _lastVBlankRenderTicks;
+    private long _lastVBlankPostTicks;
 
     private const int WM_GENIE_VBLANK = 0x8041; // WM_APP + 0x41
 
@@ -477,9 +478,20 @@ public sealed class GenieOverlayWindow : Form
             {
                 Win32Interop.DwmFlush();
                 if (!_highResTimerActive || _vsyncDisposed) break;
+                int targetFps = Math.Clamp(_configMgr.Current.Performance.TargetFps, 30, 120);
+                double minGapMs = (1000.0 / targetFps) - 2.0;
+                long nowTicks = Stopwatch.GetTimestamp();
+                double sincePostMs = _lastVBlankPostTicks != 0
+                    ? (nowTicks - _lastVBlankPostTicks) * 1000.0 / Stopwatch.Frequency
+                    : minGapMs;
+                if (sincePostMs < minGapMs)
+                    continue;
                 nint h = _cachedHandle;
                 if (h != 0 && Interlocked.Exchange(ref _vblankPosted, 1) == 0)
+                {
+                    _lastVBlankPostTicks = nowTicks;
                     Win32Interop.PostMessage(h, WM_GENIE_VBLANK, 0, 0);
+                }
             }
         }
     }

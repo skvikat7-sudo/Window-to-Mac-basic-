@@ -17,16 +17,16 @@ public sealed class NetworkRadioService
 
     private async Task EnsureRadioCacheAsync()
     {
-        if ((DateTime.UtcNow - _lastRadioQueryUtc).TotalSeconds < 10.0)
+        if ((DateTime.UtcNow - _lastRadioQueryUtc).TotalSeconds < 20.0)
             return;
 
         await _radioGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if ((DateTime.UtcNow - _lastRadioQueryUtc).TotalSeconds < 10.0)
+            if ((DateTime.UtcNow - _lastRadioQueryUtc).TotalSeconds < 20.0)
                 return;
 
-            var radios = await Radio.GetRadiosAsync();
+            var radios = await Radio.GetRadiosAsync().AsTask().ConfigureAwait(false);
             var wifiRadio = radios.FirstOrDefault(r => r.Kind == RadioKind.WiFi);
             _cachedHasWifi = wifiRadio != null;
             _cachedWifiEnabled = wifiRadio != null && wifiRadio.State == RadioState.On;
@@ -57,76 +57,86 @@ public sealed class NetworkRadioService
 
     public async Task<NetworkStatusInfo> GetNetworkStatusAsync()
     {
-        bool isConnected = false;
-        bool hasWifi = false;
-        bool isWifiConnected = false;
-        bool isWifiEnabled = false;
-        string activeName = "Disconnected";
-        string connType = "Offline";
-        string ip = "-";
-        long speedMbps = 0;
-        int signalPercent = 0;
-
         try
         {
-            var interfaces = await Task.Run(() => NetworkInterface.GetAllNetworkInterfaces()
-                .Where(n => n.NetworkInterfaceType != NetworkInterfaceType.Loopback
-                         && n.NetworkInterfaceType != NetworkInterfaceType.Tunnel
-                         && !n.Description.Contains("Virtual", StringComparison.OrdinalIgnoreCase)
-                         && !n.Description.Contains("WAN Miniport", StringComparison.OrdinalIgnoreCase))
-                .ToArray());
-
-            foreach (var ni in interfaces)
+            var result = await Task.Run(() =>
             {
-                if (ni.NetworkInterfaceType == NetworkInterfaceType.Wireless80211)
-                    hasWifi = true;
-            }
+                bool isConnected = false;
+                bool hasWifi = false;
+                bool isWifiConnected = false;
+                string activeName = "Disconnected";
+                string connType = "Offline";
+                string ip = "-";
+                long speedMbps = 0;
+                int signalPercent = 0;
 
-            var active = interfaces.FirstOrDefault(n => n.OperationalStatus == OperationalStatus.Up);
-            if (active != null)
-            {
-                isConnected = true;
-                activeName = active.Name;
-                speedMbps = active.Speed > 0 ? active.Speed / 1_000_000 : 0;
-                connType = active.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ? "Wi-Fi" : "Ethernet";
-                if (active.NetworkInterfaceType == NetworkInterfaceType.Wireless80211)
-                    isWifiConnected = true;
+                var interfaces = NetworkInterface.GetAllNetworkInterfaces()
+                    .Where(n => n.NetworkInterfaceType != NetworkInterfaceType.Loopback
+                             && n.NetworkInterfaceType != NetworkInterfaceType.Tunnel
+                             && !n.Description.Contains("Virtual", StringComparison.OrdinalIgnoreCase)
+                             && !n.Description.Contains("WAN Miniport", StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
 
-                var ipProps = active.GetIPProperties();
-                var v4 = ipProps.UnicastAddresses.FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork);
-                if (v4 != null) ip = v4.Address.ToString();
-            }
-
-            try
-            {
-                var profile = NetworkInformation.GetInternetConnectionProfile();
-                if (profile != null)
+                foreach (var ni in interfaces)
                 {
-                    activeName = profile.ProfileName ?? activeName;
-                    if (profile.IsWlanConnectionProfile)
-                    {
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Wireless80211)
                         hasWifi = true;
+                }
+
+                var active = interfaces.FirstOrDefault(n => n.OperationalStatus == OperationalStatus.Up);
+                if (active != null)
+                {
+                    isConnected = true;
+                    activeName = active.Name;
+                    speedMbps = active.Speed > 0 ? active.Speed / 1_000_000 : 0;
+                    connType = active.NetworkInterfaceType == NetworkInterfaceType.Wireless80211 ? "Wi-Fi" : "Ethernet";
+                    if (active.NetworkInterfaceType == NetworkInterfaceType.Wireless80211)
                         isWifiConnected = true;
-                        byte? bars = profile.GetSignalBars();
-                        if (bars.HasValue) signalPercent = Math.Clamp(bars.Value * 20, 0, 100);
+
+                    var ipProps = active.GetIPProperties();
+                    var v4 = ipProps.UnicastAddresses.FirstOrDefault(a => a.Address.AddressFamily == AddressFamily.InterNetwork);
+                    if (v4 != null) ip = v4.Address.ToString();
+                }
+
+                try
+                {
+                    var profile = NetworkInformation.GetInternetConnectionProfile();
+                    if (profile != null)
+                    {
+                        activeName = profile.ProfileName ?? activeName;
+                        if (profile.IsWlanConnectionProfile)
+                        {
+                            hasWifi = true;
+                            isWifiConnected = true;
+                            byte? bars = profile.GetSignalBars();
+                            if (bars.HasValue) signalPercent = Math.Clamp(bars.Value * 20, 0, 100);
+                        }
                     }
                 }
-            }
-            catch { }
+                catch { }
+
+                return (isConnected, hasWifi, isWifiConnected, activeName, connType, ip, speedMbps, signalPercent);
+            }).ConfigureAwait(false);
 
             await EnsureRadioCacheAsync().ConfigureAwait(false);
-            if (_cachedHasWifi)
-            {
-                hasWifi = true;
-                isWifiEnabled = _cachedWifiEnabled;
-            }
+            bool finalHasWifi = result.hasWifi || _cachedHasWifi;
+            bool finalWifiEnabled = _cachedHasWifi && _cachedWifiEnabled;
+            return new NetworkStatusInfo(
+                result.isConnected,
+                finalHasWifi,
+                result.isWifiConnected,
+                finalWifiEnabled,
+                result.activeName,
+                result.connType,
+                result.ip,
+                result.speedMbps,
+                result.signalPercent);
         }
         catch (Exception ex)
         {
             CrystalLogger.Debug("Network", $"GetNetworkStatusAsync error: {ex.Message}");
+            return new NetworkStatusInfo(false, false, false, false, "Disconnected", "Offline", "-", 0, 0);
         }
-
-        return new NetworkStatusInfo(isConnected, hasWifi, isWifiConnected, isWifiEnabled, activeName, connType, ip, speedMbps, signalPercent);
     }
 
     public async Task<bool> SetWifiEnabledAsync(bool enable)

@@ -83,7 +83,7 @@ public sealed class NotificationCenterWindow : GlassWindowBase
     {
         _notifSvc = notifSvc;
         _dndSwitchSpring = new SpringFloat(Config.Notifications.DoNotDisturb ? 1f : 0f);
-        _notifSvc.NotificationsChanged += () => { if (!IsDisposed && IsHandleCreated) BeginInvoke(MarkDirty); };
+        _notifSvc.NotificationsChanged += () => { if (!IsDisposed && Visible && IsHandleCreated) BeginInvoke(MarkDirty); };
         SetBounds(0, 0, 384, 650);
 
         Deactivate += (_, __) => HideAnimated(-10f);

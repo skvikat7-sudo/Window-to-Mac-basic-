@@ -173,7 +173,7 @@ public sealed class ShellCoordinator : IDisposable
         _renderTimer = new System.Windows.Forms.Timer { Interval = _activeRenderIntervalMs };
         _renderTimer.Tick += (_, __) => TickRenderLoop();
 
-        _edgeSensorTimer = new System.Windows.Forms.Timer { Interval = 28 };
+        _edgeSensorTimer = new System.Windows.Forms.Timer { Interval = 42 };
         _edgeSensorTimer.Tick += (_, __) => PollGlobalScreenEdges();
 
         _statusTimer = new System.Windows.Forms.Timer { Interval = Math.Clamp(_configMgr.Current.Performance.MetricsPollIntervalMs, 500, 5000) };
@@ -795,7 +795,6 @@ public sealed class ShellCoordinator : IDisposable
     {
         if (_disposed) return;
         foreach (var d in _docks) d.TickAndRenderIfNeeded(commitDComp: false);
-        foreach (var mb in _menuBars) mb.TickAndRenderIfNeeded(commitDComp: false);
     }
 
     private static void TickPopupSurface(GlassWindowBase? win, ref bool anyRendered, ref bool popupVisible, ref bool anyAnimating, ref bool anyPointer)
@@ -805,7 +804,7 @@ public sealed class ShellCoordinator : IDisposable
         if (win.Visible)
         {
             popupVisible = true;
-            anyAnimating |= win.LastTickAnimated;
+            anyAnimating |= win.KeepsHighFreqRenderAlive;
             anyPointer |= win.IsPointerInside;
         }
     }
@@ -813,7 +812,6 @@ public sealed class ShellCoordinator : IDisposable
     private void TickRenderLoop()
     {
         bool anyRendered = false;
-        bool barVisible = false;
         bool dockVisible = false;
         bool popupVisible = false;
         bool anyAnimating = false;
@@ -824,8 +822,7 @@ public sealed class ShellCoordinator : IDisposable
             anyRendered |= mb.TickAndRenderIfNeeded(commitDComp: false);
             if (mb.Visible)
             {
-                barVisible = true;
-                anyAnimating |= mb.LastTickAnimated;
+                anyAnimating |= mb.KeepsHighFreqRenderAlive;
                 anyPointer |= mb.IsPointerInside;
             }
         }
@@ -834,9 +831,8 @@ public sealed class ShellCoordinator : IDisposable
             anyRendered |= d.TickAndRenderIfNeeded(commitDComp: false);
             if (d.Visible)
             {
-                barVisible = true;
                 dockVisible = true;
-                anyAnimating |= d.LastTickAnimated;
+                anyAnimating |= d.KeepsHighFreqRenderAlive;
                 anyPointer |= d.IsPointerInside;
             }
         }
@@ -891,7 +887,7 @@ public sealed class ShellCoordinator : IDisposable
 
         int nextInterval = (anyAnimating || anyPointer || interactivePopupOpen)
             ? _activeRenderIntervalMs
-            : (popupVisible ? 32 : ((barVisible || unoccludedWidget) ? 100 : 120));
+            : (popupVisible ? 32 : 120);
         nextInterval = Math.Max(nextInterval, _activeRenderIntervalMs);
         SetHighResTimerActive(anyAnimating || anyPointer || interactivePopupOpen);
         if (_renderTimer.Enabled && _renderTimer.Interval != nextInterval)
@@ -948,9 +944,9 @@ public sealed class ShellCoordinator : IDisposable
             CleanupExpiredHiddenWindows();
             _notificationCenter?.TickFocusBackground();
 
-            bool needNetBtBat = force || !_seededTelemetry || anyMenuBarVisible || ccVisible || (cycle % 10 == 0);
-            bool needMedia = force || !_seededTelemetry || anyMenuBarVisible || ccVisible || (_widgetsHost?.IsMediaWidgetActive ?? false) || (cycle % 3 == 0);
-            bool needNotif = force || !_seededTelemetry || anyMenuBarVisible || ncVisible || (cycle % 3 == 0);
+            bool needNetBtBat = force || !_seededTelemetry || ccVisible || (anyMenuBarVisible && (cycle % 3 == 0)) || (cycle % 10 == 0);
+            bool needMedia = force || !_seededTelemetry || ccVisible || (_widgetsHost?.IsMediaWidgetActive ?? false) || (anyMenuBarVisible && (cycle % 2 == 0)) || (cycle % 5 == 0);
+            bool needNotif = force || !_seededTelemetry || ncVisible || (anyMenuBarVisible && (cycle % 3 == 0)) || (cycle % 8 == 0);
             bool needMetrics = _widgetsHost?.IsTelemetryActive ?? false;
 
             float prevVolume = _lastVolumeScalar;
@@ -2257,19 +2253,6 @@ public sealed class ShellCoordinator : IDisposable
         {
             foreach (var d in _docks) d.RebuildItems(openWins);
         }
-
-        _ = Task.Delay(140).ContinueWith(_ =>
-        {
-            if (!_disposed
-                && !(_genieOverlay?.HasActiveAnimations ?? false)
-                && Win32Interop.IsWindow(hwnd)
-                && !Win32Interop.IsIconic(hwnd)
-                && !_hiddenTempWindows.ContainsKey(hwnd)
-                && WindowSnapshotService.GetCached(hwnd, TimeSpan.FromSeconds(15)) == null)
-            {
-                WindowSnapshotService.CaptureWindow(hwnd, allowScreenFallback: true, wgcFallback: _backdrop);
-            }
-        });
     }
 
     private void OnExternalMinimizeStarted(nint hwnd)

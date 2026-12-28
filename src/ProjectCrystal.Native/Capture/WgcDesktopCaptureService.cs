@@ -217,28 +217,48 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
         else if (!paused && _missedFrameWhileIdle)
         {
             _missedFrameWhileIdle = false;
-            RequestRefreshIfStale(0);
+            if (!_hasValidNonBlackFrame)
+                RequestRefreshIfStale(0);
         }
     }
 
     public void RequestRefreshIfStale(int maxAgeMs = 120)
     {
+        Direct3D11CaptureFrame? drained = null;
         lock (_sessionLock)
         {
             if (_disposed || !IsLiveCaptureActive || _framePool == null || _winrtDevice == null || _itemSize.Width <= 0)
                 return;
 
-            if (maxAgeMs > 0 && (DateTime.UtcNow - _lastFrameCopiedUtc).TotalMilliseconds < maxAgeMs)
+            double ageMs = (DateTime.UtcNow - _lastFrameCopiedUtc).TotalMilliseconds;
+            if (maxAgeMs > 0 && ageMs < maxAgeMs)
                 return;
 
-            try
+            // Drain any already-pending frame first without tearing down the WGC capture pool.
+            drained = DrainLatestFrame(_framePool);
+            if (drained == null && (_hasValidNonBlackFrame && ageMs < 4000.0))
+                return;
+
+            if (drained == null)
             {
-                _framePool.Recreate(_winrtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, _itemSize);
+                try
+                {
+                    _framePool.Recreate(_winrtDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, _itemSize);
+                }
+                catch (Exception ex)
+                {
+                    CrystalLogger.Debug("Capture", $"FramePool recreate skipped: {ex.Message}");
+                }
             }
-            catch (Exception ex)
+        }
+
+        if (drained != null)
+        {
+            Task.Run(() =>
             {
-                CrystalLogger.Debug("Capture", $"FramePool recreate skipped: {ex.Message}");
-            }
+                using (drained)
+                    ProcessFrame(drained);
+            });
         }
     }
 
@@ -345,12 +365,6 @@ public sealed class WgcDesktopCaptureService : IDesktopBackdropSource
                     }
                     _loggedBlankFrameSkip = false;
                     _lastBlankCheckUtc = now;
-                }
-                else if ((now - _lastBlankCheckUtc).TotalMilliseconds >= 15000)
-                {
-                    _lastBlankCheckUtc = now;
-                    if (IsFrameBlankBlack(srcTex, (int)srcDesc.Width, (int)srcDesc.Height, checkAlphaOnlyZero: false))
-                        return;
                 }
 
                 lock (SyncRoot)

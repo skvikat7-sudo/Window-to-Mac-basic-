@@ -14,7 +14,7 @@ public sealed class MediaSessionService
     {
         try
         {
-            _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            _manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync().AsTask().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -33,7 +33,7 @@ public sealed class MediaSessionService
             if (session is null)
                 return new MediaSessionInfo(false, "", "No Media Playing", "", "", false, false, false, false, null);
 
-            var props = await session.TryGetMediaPropertiesAsync();
+            var props = await session.TryGetMediaPropertiesAsync().AsTask().ConfigureAwait(false);
             var playback = session.GetPlaybackInfo();
             bool playing = playback.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
             var controls = playback.Controls;
@@ -57,10 +57,10 @@ public sealed class MediaSessionService
                     {
                         try
                         {
-                            using var stream = await props.Thumbnail.OpenReadAsync();
+                            using var stream = await props.Thumbnail.OpenReadAsync().AsTask().ConfigureAwait(false);
                             using var netStream = stream.AsStreamForRead();
                             using var ms = new MemoryStream();
-                            await netStream.CopyToAsync(ms);
+                            await netStream.CopyToAsync(ms).ConfigureAwait(false);
                             thumb = ms.ToArray();
                         }
                         catch { }
